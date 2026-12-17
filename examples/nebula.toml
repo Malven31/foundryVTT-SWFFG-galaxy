@@ -1,0 +1,21 @@
+# A nebula backdrop:
+#
+#   spacegen nebula examples/nebula.toml -o nebula.webp --width 2560 --height 1440
+
+seed = 7
+background = "#020306"
+
+[stars]
+density = 3000
+
+[[nebulas]]
+gradient = ["#2a1450", "#7a2a6a", "#e0607a", "#f0c080"]
+intensity = 0.9
+coverage = 0.65
+filaments = 0.5
+
+[[nebulas]]
+gradient = ["#0a2a4a", "#1a5a8a"]
+intensity = 0.5
+scale = 1.4
+coverage = 0.5
