@@ -2,7 +2,7 @@
 //! asteroid belts scattered from a small library of pre-rendered variants
 //! (rendering each rock individually would be wasted work at belt sizes).
 
-use rayon::prelude::*;
+use crate::par::*;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::TAU;
 
@@ -29,6 +29,8 @@ pub struct AsteroidParams {
     pub elongation: f32,
     /// Crater density (0..1).
     pub craters: f32,
+    /// Strength of the shadows lumps and crater rims cast on the rock (0..1).
+    pub shadows: f32,
 }
 
 impl Default for AsteroidParams {
@@ -36,11 +38,12 @@ impl Default for AsteroidParams {
         Self {
             seed: 0,
             color: Color::hex("#a29d96").expect("valid color"),
-            color_variation: 0.3,
+            color_variation: 0.4,
             lumpiness: 0.35,
             roughness: 0.06,
             elongation: 1.35,
-            craters: 0.4,
+            craters: 0.45,
+            shadows: 1.0,
         }
     }
 }
@@ -75,7 +78,9 @@ impl Shape {
     fn radius(&self, d: Vec3) -> f32 {
         let mut r = 1.0 + self.lump * self.shape.fbm(d * 1.1, 3, 2.0, 0.5) * 2.0;
         if self.rough > 0.0 {
-            r += self.rough * self.detail.fbm(d * 4.5, 4, 2.0, 0.5) * 2.0;
+            r += self.rough * self.detail.fbm(d * 4.5, 4, 2.0, 0.5) * 1.6;
+            // Fine grit: barely moves the outline, but catches the light.
+            r += self.rough * self.detail.fbm(d * 12.0 + Vec3::new(3.1, 7.4, 1.9), 2, 2.1, 0.55) * 0.35;
         }
         if self.craters > 0.0 {
             r += self.crater.craters(d * 3.0, self.craters) * 0.3;
@@ -93,7 +98,27 @@ impl Shape {
 
     /// Radius of a sphere that contains the whole rock.
     fn bound(&self) -> f32 {
-        (1.0 + self.lump * 1.25 + self.rough * 1.25 + 0.15) * self.stretch
+        (1.0 + self.lump * 1.25 + self.rough * 1.7 + 0.15) * self.stretch
+    }
+
+    /// Light reaching surface point `p` along `light` (body space): 0 in the
+    /// shadow of a lump or crater rim, soft at the edges.
+    fn shadow(&self, p: Vec3, light: Vec3, bound: f32) -> f32 {
+        let mut lit: f32 = 1.0;
+        let mut t = 0.02 * bound;
+        for _ in 0..40 {
+            let q = p + light * t;
+            if q.length_squared() > bound * bound {
+                break;
+            }
+            let d = self.sdf(q);
+            if d < 1e-4 * bound {
+                return 0.0;
+            }
+            lit = lit.min(10.0 * d / t);
+            t += (d * 0.7).max(0.01 * bound);
+        }
+        smoothstep(0.0, 1.0, lit)
     }
 }
 
@@ -114,10 +139,14 @@ pub fn render_asteroid(params: &AsteroidParams, diameter: f32, lighting: &Lighti
     let scale = 2.0 * bound / (diameter * ss as f32); // body units per supersampled pixel
     let c = size as f32 * 0.5;
     let light = lighting.vector();
+    let light_body = to_body.transform(light);
     let dir = to_body.transform(Vec3::new(0.0, 0.0, -1.0));
     let eps = 1e-3 * bound;
-    let soft = lighting.softness.max(0.02) * 3.0;
-    let ambient = Color::gray(lighting.ambient);
+    // Rocks are small: a slightly softer terminator than the planets' keeps
+    // them from aliasing, but they get a real dark side.
+    let soft = lighting.softness.max(0.04) * 1.2;
+    let shadows = params.shadows.clamp(0.0, 1.0);
+    let ambient = Color::gray(lighting.ambient.max(0.0) + 0.012);
 
     let mut sprite = Sprite::new(size, size);
     sprite.pixels.par_chunks_mut(size).enumerate().for_each(|(py, row)| {
@@ -158,8 +187,16 @@ pub fn render_asteroid(params: &AsteroidParams, diameter: f32, lighting: &Lighti
             .normalize();
             let n = to_view.transform(nb);
             let geo = n.dot(light);
-            let diffuse = smoothstep(-soft, soft, geo) * lerp(1.0, geo.max(0.0), 0.75);
-            let mottling = 1.0 + params.color_variation * shape.albedo.fbm(p * 2.5, 3, 2.0, 0.5) * 2.0;
+            // Contrasty stone: facets turned to the light catch it brightly,
+            // the rest falls off fast into shadow.
+            let mut diffuse = smoothstep(-soft, soft, geo) * (0.06 + 1.6 * geo.max(0.0).powf(1.6));
+            if shadows > 0.0 && diffuse > 0.0 {
+                diffuse *= lerp(1.0, shape.shadow(p + nb * (eps * 6.0), light_body, bound), shadows);
+            }
+            // Broad patches and fine dark specks of darker rock.
+            let speck = shape.albedo.perlin(p * 9.0 + Vec3::new(4.2, 1.7, 8.3));
+            let mottling = 1.0
+                + params.color_variation * (shape.albedo.fbm(p * 2.5, 3, 2.0, 0.5) * 2.0 - smoothstep(0.1, 0.45, speck) * 0.6);
             let col = params.color * mottling.max(0.2) * (lighting.color * diffuse + ambient);
             *out = [col.r, col.g, col.b, 1.0];
         }
@@ -189,8 +226,8 @@ pub struct BeltParams {
     pub variants: usize,
     /// Per-rock brightness variation (0..1).
     pub brightness_variation: f32,
-    /// Light phase for the rocks, in degrees (see `Lighting::phase`). Lower
-    /// than the planets' 90 so small rocks read as lit shapes, not slivers.
+    /// Light phase for the rocks, in degrees (see `Lighting::phase`): about
+    /// the planets', so rocks show a lit side and a shadowed one.
     pub phase: f32,
     pub asteroid: AsteroidParams,
 }
@@ -207,7 +244,7 @@ impl Default for BeltParams {
             size_max: 11.0,
             variants: 24,
             brightness_variation: 0.25,
-            phase: 60.0,
+            phase: 66.0,
             asteroid: AsteroidParams::default(),
         }
     }
@@ -220,18 +257,32 @@ impl BeltParams {
     }
 }
 
-/// Renders a belt along `orbit` (in units). `units` = pixels per unit.
-pub fn render_belt(canvas: &mut Canvas, belt: &BeltParams, orbit: &OrbitArc, units: f32, lighting: &Lighting) {
-    if belt.count == 0 {
-        return;
-    }
-    let variants = belt.variants.max(1);
-    let lib_px = (belt.size_max * units).ceil().max(12.0);
+/// One rock of a belt, in units: center, bounding diameter, brightness and
+/// which [library](belt_library) sprite it uses.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+pub struct Rock {
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub tint: f32,
+    pub variant: usize,
+}
+
+/// Library sprite size (bounding diameter, pixels) for a belt drawn at
+/// `units` pixels per unit.
+pub fn library_px(belt: &BeltParams, units: f32) -> f32 {
+    (belt.size_max * units).ceil().max(12.0)
+}
+
+/// The belt's distinct rock shapes, rendered at `lib_px` pixels of bounding
+/// diameter. Sprites carry a margin: a rock of size `s` is drawn
+/// `s * sprite.width / lib_px` wide.
+pub fn belt_library(belt: &BeltParams, lib_px: f32, lighting: &Lighting) -> Vec<Sprite> {
     let lighting = &Lighting {
         phase: belt.phase,
         ..lighting.clone()
     };
-    let library: Vec<Sprite> = (0..variants)
+    (0..belt.variants.max(1))
         .into_par_iter()
         .map(|i| {
             let mut rng = Rng::new(derive_seed(belt.seed, 500 + i as u64));
@@ -241,13 +292,30 @@ pub fn render_belt(canvas: &mut Canvas, belt: &BeltParams, orbit: &OrbitArc, uni
             a.lumpiness *= rng.range(0.7, 1.3);
             render_asteroid(&a, lib_px, lighting, 3)
         })
-        .collect();
+        .collect()
+}
+
+/// Renders a belt along `orbit` (in units). `units` = pixels per unit.
+pub fn render_belt(canvas: &mut Canvas, belt: &BeltParams, orbit: &OrbitArc, units: f32, lighting: &Lighting) {
+    if belt.count == 0 {
+        return;
+    }
+    let lib_px = library_px(belt, units);
+    let library = belt_library(belt, lib_px, lighting);
     // Library sprites carry a margin around the rock's bounding diameter.
     let sprite_ratio = library[0].width as f32 / lib_px;
+    for r in belt_rocks(belt, orbit) {
+        canvas.composite_scaled(&library[r.variant], r.x * units, r.y * units, r.size * units * sprite_ratio, r.tint);
+    }
+}
 
+/// Where a belt's rocks sit along `orbit` (units), smallest first so large
+/// rocks are drawn on top.
+pub fn belt_rocks(belt: &BeltParams, orbit: &OrbitArc) -> Vec<Rock> {
+    let variants = belt.variants.max(1);
     let mut rng = Rng::new(derive_seed(belt.seed, 1));
     let spread_y = belt.spread_y.max(1e-3);
-    let mut rocks: Vec<(f32, f32, f32, f32, usize)> = (0..belt.count)
+    let mut rocks: Vec<Rock> = (0..belt.count)
         .map(|_| {
             let sigma = if rng.chance(belt.core) { 0.22 } else { 0.55 };
             // Resample instead of clamping, which would line rocks up at the ends.
@@ -263,14 +331,18 @@ pub fn render_belt(canvas: &mut Canvas, belt: &BeltParams, orbit: &OrbitArc, uni
             let falloff = (-(sn / 0.45).powi(2)).exp();
             let size = belt.size_min + (belt.size_max - belt.size_min) * rng.f32().powf(1.3) * (0.45 + 0.55 * falloff);
             let tint = 1.0 + (rng.f32() * 2.0 - 1.0) * belt.brightness_variation;
-            (x, y, size, tint, rng.range_usize(0, variants - 1))
+            Rock {
+                x,
+                y,
+                size,
+                tint,
+                variant: rng.range_usize(0, variants - 1),
+            }
         })
         .collect();
     // Small rocks first so the large ones sit on top.
-    rocks.sort_by(|a, b| a.2.total_cmp(&b.2));
-    for (x, y, size, tint, v) in rocks {
-        canvas.composite_scaled(&library[v], x * units, y * units, size * units * sprite_ratio, tint);
-    }
+    rocks.sort_by(|a, b| a.size.total_cmp(&b.size));
+    rocks
 }
 
 #[cfg(test)]

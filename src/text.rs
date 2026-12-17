@@ -58,6 +58,15 @@ impl TextRenderer {
         Ok(None)
     }
 
+    /// A font from the bytes of a .ttf/.otf file.
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Self> {
+        let font = FontVec::try_from_vec(bytes).map_err(|_| anyhow!("invalid font file (expected .ttf or .otf)"))?;
+        Ok(Self {
+            font,
+            path: PathBuf::new(),
+        })
+    }
+
     /// Sets the weight of variable fonts (no effect on static fonts).
     pub fn set_weight(&mut self, weight: f32) {
         let _ = self.font.set_variation(b"wght", weight);

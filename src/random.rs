@@ -16,21 +16,26 @@
 //! 4. Sizes follow the orbit too ([`planet_radius`]).
 //! 5. Moons follow their planet's zone and can be worlds of their own
 //!    (Mars-like, earthlike...), sized after their planet.
-//! 6. Settled worlds get city lights ([`random_lights`]).
-//! 7. Planets shrink if the bodies would crowd the map.
+//! 6. Each world varies its preset: colors, flora and seas, lakes, cracks,
+//!    dunes, terraces, climate zones, storms ([`random_look`]).
+//! 7. Settled worlds get city lights in various patterns ([`random_lights`]).
+//! 8. Planets shrink if the bodies would crowd the map (at their drawn size,
+//!    global adjustments included).
 //!
 //! Nothing is written on the image: the system, sector and planet names are
-//! kept in the config as metadata.
+//! kept in the config as metadata. The starry sky is the same for every
+//! system; only the nebulas change.
 
 use crate::asteroid::BeltParams;
 use crate::color::{Color, Gradient};
 use crate::math::{lerp, smoothstep};
 use crate::names;
 use crate::nebula::NebulaParams;
-use crate::planet::{LightsParams, PlanetParams, RingParams};
+use crate::planet::{LightPattern, LightsParams, PlanetParams, RingParams, SurfaceStyle};
 use crate::presets::{self, PlanetKind};
 use crate::rng::Rng;
-use crate::system::{BeltEntry, Body, MoonEntry, PlanetEntry, Side, Spacing, SystemConfig};
+use crate::sun::SunParams;
+use crate::system::{Background, BeltEntry, Body, MoonEntry, PlanetEntry, Side, Spacing, SystemConfig};
 
 /// Star colors with their luminosity (Sun = 1), weighted by how common they
 /// should be.
@@ -42,21 +47,20 @@ const STARS: &[((&str, f32), f32)] = &[
     (("#d2defa", 8.0), 0.6), // blue-white
 ];
 
-/// Kinds that form on an orbit of their own.
-const PLANET_KINDS: [PlanetKind; 12] = [
-    PlanetKind::Lava,
-    PlanetKind::Toxic,
-    PlanetKind::Desert,
-    PlanetKind::Terran,
-    PlanetKind::Forest,
-    PlanetKind::Mountain,
-    PlanetKind::Ocean,
-    PlanetKind::City,
-    PlanetKind::Ice,
-    PlanetKind::GasGiant,
-    PlanetKind::IceGiant,
-    PlanetKind::Barren,
-];
+/// Kinds that form on an orbit of their own: every kind but bare moons.
+const PLANET_KINDS: [PlanetKind; 29] = {
+    let mut out = [PlanetKind::Terran; 29];
+    let mut i = 0;
+    let mut j = 0;
+    while i < PlanetKind::ALL.len() {
+        if !matches!(PlanetKind::ALL[i], PlanetKind::Moon) {
+            out[j] = PlanetKind::ALL[i];
+            j += 1;
+        }
+        i += 1;
+    }
+    out
+};
 
 /// Where water freezes (K): rock forms inside, ice and giants outside. The
 /// main asteroid belt sits here.
@@ -91,8 +95,102 @@ const RING_PALETTES: &[[&str; 3]] = &[
 const ROCK_COLORS: &[&str] = &["#8f8a84", "#857a70", "#9a948e", "#7a746e"];
 const ICY_ROCK_COLORS: &[&str] = &["#8e969e", "#9aa2a8", "#868c94"];
 
-/// City light colors, from sodium orange to white.
-const LIGHT_COLORS: &[&str] = &["#ffb45c", "#ffc070", "#ffd49a", "#f4e4c8"];
+/// City light colors: mostly sodium orange to white, sometimes cool or neon.
+const LIGHT_COLORS: &[(&str, f32)] = &[
+    ("#ffb45c", 3.0),
+    ("#ffc070", 3.0),
+    ("#ffd49a", 2.0),
+    ("#f4e4c8", 2.0),
+    ("#ff9a3c", 1.5), // deep amber
+    ("#bfe0ff", 1.0), // cool white
+    ("#9fd0ff", 0.6), // blue
+    ("#ff6a4a", 0.4), // red
+    ("#ff7ad8", 0.3), // magenta neon
+    ("#8cffc0", 0.3), // green neon
+    ("#c0a0ff", 0.3), // violet
+];
+
+/// Second light colors: whites, and accents among the districts.
+const SECOND_LIGHT_COLORS: &[(&str, f32)] = &[
+    ("#f4f6ff", 3.0),
+    ("#fff0d0", 2.0),
+    ("#bfe0ff", 2.0),
+    ("#ffd27a", 1.0),
+    ("#7ae8ff", 1.0),
+    ("#ff5a3c", 1.0),
+    ("#ff7ae0", 0.6),
+    ("#8cffb0", 0.6),
+];
+
+/// Ecumenopolis surfaces: land and district colors.
+const CITY_PALETTES: &[([&str; 5], [&str; 3])] = &[
+    // Grey steel and concrete.
+    (["#4a4c52", "#66666a", "#8a8780", "#a9a59c", "#c9c5bb"], ["#3a414e", "#6a707c", "#a49c8c"]),
+    // Sandstone.
+    (["#4e463c", "#6e6252", "#8e806a", "#aa9c84", "#c8bca2"], ["#5a5044", "#8a7a62", "#b0a088"]),
+    // Dark steel and smog.
+    (["#16191e", "#22272e", "#323a44", "#4a5462", "#6a7584"], ["#1c2028", "#3a4250", "#5a6070"]),
+    // Violet haze.
+    (["#2c2632", "#443c4c", "#5e5468", "#7c7086", "#9c90a6"], ["#352e3c", "#5a4e64", "#857890"]),
+    // Pale marble.
+    (["#7a7874", "#97948e", "#b0aca4", "#c8c4ba", "#e0dcd2"], ["#8a8680", "#aaa69c", "#cfc9bc"]),
+    // Black glass and bronze.
+    (["#120e0c", "#24201c", "#3c3228", "#5a4a38", "#7c6a52"], ["#1a1612", "#4a3c2c", "#6e5a42"]),
+];
+
+/// Alternative flora for verdant worlds (biome colors).
+const FLORA: &[[&str; 3]] = &[
+    ["#7a6a2a", "#5a4a1a", "#8a7a3a"], // olive and gold
+    ["#8a3a2a", "#5a2418", "#a0562e"], // red
+    ["#2a6a5a", "#1a4a44", "#3a7a6a"], // teal
+    ["#6a3a7a", "#3a2050", "#8a4a8a"], // purple
+    ["#9a8a4a", "#6a6a30", "#b0a060"], // dry grass
+    ["#3a5a7a", "#22384e", "#4a6a8a"], // blue
+    ["#a0602a", "#704018", "#c08040"], // autumn
+];
+
+/// Vivid alien flora (fungal worlds).
+const VIVID: &[[&str; 3]] = &[
+    ["#d0567a", "#2c9c8a", "#c8b030"],
+    ["#e07030", "#8a3c9a", "#30a0c0"],
+    ["#40c070", "#c040a0", "#e0d040"],
+    ["#ff8a60", "#5060d0", "#60d0b0"],
+];
+
+/// Alternative seas, deep to shallow.
+const SEAS: &[[&str; 3]] = &[
+    ["#06201e", "#0e4a44", "#3a8a7a"], // green-teal
+    ["#141a2e", "#2a2a5a", "#5a5a9a"], // indigo
+    ["#1e1a10", "#3a3420", "#6a6440"], // murky
+    ["#0a1830", "#1a4a7a", "#3a90b8"], // bright blue
+    ["#200a18", "#4a1a3a", "#7a3a5a"], // wine
+];
+
+/// Glowing veins and lightning.
+const GLOWS: &[&str] = &["#7cf0ff", "#b080ff", "#ff60c0", "#80ff90", "#ffd060", "#60a0ff"];
+
+/// Soils showing through salt flats.
+const SALT_SOILS: &[&str] = &["#b23a24", "#8a3a5a", "#3a6a8a", "#c07a2a"];
+
+const STORM_COLORS: &[&str] = &["#c4683e", "#f0e0c0", "#5a3a2a", "#8a2a2a", "#2e4a7a", "#e8c070", "#fff4e0"];
+
+/// Band colors of gas giants.
+const GIANT_PALETTES: &[[&str; 5]] = &[
+    ["#a88a5a", "#d8c08a", "#f0e4c0", "#c8a870", "#9a7a50"], // pale gold
+    ["#3a6a5a", "#6a9a7a", "#b0d0b0", "#7aa088", "#4a7060"], // green
+    ["#6a3a5a", "#9a5a7a", "#d8a8c0", "#a86a8a", "#704060"], // rose
+    ["#2a3a6a", "#4a6a9a", "#a0b8d8", "#5a7aaa", "#33467a"], // blue
+    ["#7a3a1a", "#b86a3a", "#f0c080", "#c87a40", "#8a4a24"], // rust
+    ["#4a4a50", "#7a7a80", "#c8c8cc", "#8a8a90", "#5a5a60"], // silver
+    ["#5a4a2a", "#8a7a4a", "#c8b88a", "#6a6a3a", "#4a3a20"], // khaki
+];
+
+/// Band colors of ice giants.
+const ICE_GIANT_PALETTES: &[[&str; 5]] = &[
+    ["#2a4a8a", "#3a6ab0", "#6a9ad0", "#4a7ab8", "#2e5296"], // deep blue
+    ["#5a9a8a", "#7ab8a8", "#a8d8c8", "#88c0b0", "#6aa898"], // sea green
+    ["#6a7aa0", "#8a9ac0", "#b8c8e0", "#98a8c8", "#7888b0"], // lavender
+];
 
 fn hex(s: &str) -> Color {
     Color::hex(s).expect("valid built-in color")
@@ -100,6 +198,15 @@ fn hex(s: &str) -> Color {
 
 fn gradient3(p: &[&str; 3]) -> Gradient {
     Gradient::from_hex(&[(0.0, p[0]), (0.5, p[1]), (1.0, p[2])])
+}
+
+fn gradient5(p: &[&str; 5]) -> Gradient {
+    Gradient::from_hex(&[(0.0, p[0]), (0.25, p[1]), (0.5, p[2]), (0.75, p[3]), (1.0, p[4])])
+}
+
+/// `lo..hi` with probability `chance`, else 0.
+fn maybe(rng: &mut Rng, chance: f32, lo: f32, hi: f32) -> f32 {
+    if rng.chance(chance) { rng.range(lo, hi) } else { 0.0 }
 }
 
 /// Equilibrium temperature (K) of a dark body `distance` AU from a star of
@@ -115,18 +222,33 @@ pub fn kind_weight(kind: PlanetKind, kelvin: f32) -> f32 {
     use PlanetKind::*;
     match kind {
         Lava => 2.0 + 4.0 * smoothstep(500.0, 900.0, kelvin),
+        Volcanic => 1.5 + 1.5 * smoothstep(400.0, 700.0, kelvin),
+        HotGiant => 1.2,
         Toxic => 1.4,
         Desert => 1.8,
+        // Sand seas take over the warm side of the dry zone.
+        Dune => 0.6 + 1.2 * smoothstep(300.0, 380.0, kelvin),
+        Canyon | Oasis => 0.8,
+        Salt => 0.5,
         Terran => 3.2,
         Forest => 2.0,
         Ocean => 1.8,
         Mountain => 1.4,
-        City => 0.5,
+        Savanna | Jungle => 1.4,
+        Swamp | Archipelago => 1.0,
+        Storm | Fungal => 0.8,
+        City | Industrial => 0.5,
+        // Tundra fades out past the frost line, where ice takes over.
+        Tundra => 1.4 * smoothstep(150.0, 200.0, kelvin),
         Ice => 1.4,
+        Crystal => 0.6,
         GasGiant if kelvin > 190.0 => 0.6,
         GasGiant => 3.0,
+        CloudGiant if kelvin > 190.0 => 0.3,
+        CloudGiant => 1.5,
         IceGiant => 2.6,
         Barren => 1.0,
+        Dark => 0.4,
         Moon => 0.0,
     }
 }
@@ -143,17 +265,9 @@ pub fn random_system(seed: u64) -> SystemConfig {
         ..SystemConfig::default()
     };
     cfg.orbit.spacing = Spacing::Log;
-
-    let &(color, luminosity) = rng.weighted(STARS);
-    cfg.sun.seed = rng.seed();
-    cfg.sun.color = hex(color);
-    cfg.sun.radius = rng.range(170.0, 240.0);
-    cfg.sun.x = -cfg.sun.radius * rng.range(0.0, 0.2);
-    cfg.sun.spots = rng.range(0.0, 0.3);
-
-    cfg.background.stars.seed = rng.seed();
-    let layers = rng.range_usize(1, 2);
-    cfg.background.nebulas = (0..layers).map(|_| random_nebula(&mut rng, 0.02)).collect();
+    cfg.sun = star(&mut rng);
+    let luminosity = cfg.sun.luminosity;
+    backdrop(&mut rng, &mut cfg.background);
 
     let planets = rng.range_usize(4, 8);
     let main_belt = rng.chance(0.65);
@@ -180,6 +294,7 @@ pub fn random_system(seed: u64) -> SystemConfig {
                 name: format!("{name} {}", if outer { "Outer Belt" } else { "Belt" }),
                 x: None,
                 distance,
+                locked: false,
                 belt: random_belt(&mut rng, outer),
             }));
         } else {
@@ -203,9 +318,94 @@ pub fn random_system(seed: u64) -> SystemConfig {
             p.look.lights = settle(&mut rng, p.look.kind, coverage);
         }
     }
-    fit_to_span(&mut cfg);
-    fit_moons(&mut cfg);
+    fit_system(&mut cfg);
     cfg
+}
+
+/// A random star: type (color and luminosity), size, position and spots.
+fn star(rng: &mut Rng) -> SunParams {
+    let &(color, luminosity) = rng.weighted(STARS);
+    let mut sun = SunParams {
+        seed: rng.seed(),
+        color: hex(color),
+        luminosity,
+        ..SunParams::default()
+    };
+    sun.radius = rng.range(170.0, 240.0);
+    sun.x = -sun.radius * rng.range(0.0, 0.2);
+    sun.spots = rng.range(0.0, 0.3);
+    sun
+}
+
+/// Random nebula layers, keeping the background's other settings: the starry
+/// sky stays the same from one system to the next.
+fn backdrop(rng: &mut Rng, bg: &mut Background) {
+    let layers = rng.range_usize(1, 2);
+    bg.nebulas = (0..layers).map(|_| random_nebula(rng, 0.02)).collect();
+}
+
+// Seeded pieces of a random system, for editors: each re-rolls one part and
+// leaves the rest of the system alone.
+
+/// A random star.
+pub fn random_star(seed: u64) -> SunParams {
+    star(&mut Rng::new(seed))
+}
+
+/// `bg` with new random nebulas (the stars stay).
+pub fn random_background(seed: u64, bg: &Background) -> Background {
+    let mut out = bg.clone();
+    backdrop(&mut Rng::new(seed), &mut out);
+    out
+}
+
+/// A random planet for an orbit at `kelvin`, with its moons. Without `kind`,
+/// the kind is picked by the placement rule.
+pub fn random_planet_entry(seed: u64, kind: Option<PlanetKind>, kelvin: f32) -> PlanetEntry {
+    let mut rng = Rng::new(seed);
+    let kind = kind.unwrap_or_else(|| pick_kind(&mut rng, kelvin));
+    let mut p = random_planet(&mut rng, kind, kelvin);
+    let max = (p.radius * 0.5).max(MIN_MOON_RADIUS);
+    for m in &mut p.moons {
+        m.radius = m.radius.min(max);
+    }
+    p
+}
+
+/// A random moon for a planet of `host` kind and radius, at `kelvin`.
+/// Without `kind`, the kind is picked like in random systems.
+pub fn random_moon_entry(seed: u64, kind: Option<PlanetKind>, host: PlanetKind, host_radius: f32, kelvin: f32) -> MoonEntry {
+    let mut rng = Rng::new(seed);
+    let mut m = random_moon(&mut rng, host, host_radius, kelvin);
+    if let Some(k) = kind {
+        m.look = random_look_with(&mut rng, k, kelvin);
+    }
+    m.radius = m.radius.min((host_radius * 0.5).max(MIN_MOON_RADIUS));
+    m
+}
+
+/// A random look for a world of `kind` at `kelvin`: same kind, new colors,
+/// terrain, clouds and city lights. Orientation and rings are kept by callers.
+pub fn random_look(seed: u64, kind: PlanetKind, kelvin: f32) -> PlanetParams {
+    random_look_with(&mut Rng::new(seed), kind, kelvin)
+}
+
+/// A random asteroid belt (`outer`: sparse icy debris).
+pub fn random_belt_entry(seed: u64, outer: bool) -> BeltParams {
+    random_belt(&mut Rng::new(seed), outer)
+}
+
+/// A random name for a system, sector or world.
+pub fn random_name(seed: u64) -> String {
+    names::name(&mut Rng::new(seed))
+}
+
+/// Sizes bodies to fit the map, like random systems: planets shrink when the
+/// bodies would crowd it, moons stay at most half their planet's size, and
+/// moons that would run off the image are dropped.
+pub fn fit_system(cfg: &mut SystemConfig) {
+    fit_to_span(cfg);
+    fit_moons(cfg);
 }
 
 /// Orbital distances (AU), innermost first: from a scorched inner orbit to the
@@ -301,17 +501,19 @@ fn fill_share(bodies: usize) -> f32 {
 /// (`r' = c·r^p`, with `p` falling from 1 toward 0.6): big worlds give up the
 /// most, small ones stay readable (never below [`MIN_RADIUS`]) and the order
 /// of sizes holds. Moons shrink with their planet, down to [`MIN_MOON_RADIUS`].
+/// Sizes are judged as drawn, with the global size adjustments applied.
 fn fit_to_span(cfg: &mut SystemConfig) {
     let (start, end) = cfg.placement_span();
     let span = end - start;
     let n = cfg.bodies.len();
     let budget = (fill_share(n) * span).min(span - cfg.orbit.clearance * n.saturating_sub(1) as f32);
+    let (ps, ms) = drawn_scales(cfg);
     let mut belts = 0.0;
-    // (radius, visible width per unit of radius)
+    // (drawn radius, visible width per unit of radius)
     let mut planets = Vec::new();
     for b in &cfg.bodies {
         match b {
-            Body::Planet(p) => planets.push((p.radius, 2.0 * b.half_width() / p.radius)),
+            Body::Planet(p) => planets.push((p.radius * ps, 2.0 * b.half_width() / p.radius)),
             Body::Belt(_) => belts += 2.0 * b.half_width(),
         }
     }
@@ -335,28 +537,38 @@ fn fit_to_span(cfg: &mut SystemConfig) {
     }
     for b in &mut cfg.bodies {
         if let Body::Planet(pl) = b {
-            let r = sized(lo, pl.radius);
-            let k = r / pl.radius;
-            pl.radius = r;
+            let shown = pl.radius * ps;
+            let r = sized(lo, shown);
+            let k = r / shown;
+            pl.radius = r / ps;
             for m in &mut pl.moons {
-                m.radius = (m.radius * k).max(m.radius.min(MIN_MOON_RADIUS));
+                let shown = m.radius * ms;
+                m.radius = (shown * k).max(shown.min(MIN_MOON_RADIUS)) / ms;
             }
         }
     }
 }
 
+/// The global planet and moon size adjustments.
+fn drawn_scales(cfg: &SystemConfig) -> (f32, f32) {
+    (cfg.adjust.planet_size.max(0.01), cfg.adjust.moon_size.max(0.01))
+}
+
 /// Keeps moons at most half their planet's size (but readable), and drops the
-/// outermost ones when the stack would run off the image.
+/// outermost ones when the stack would run off the image. The size cap holds
+/// on the bodies' own sizes, the global adjustments sit on top; the stack is
+/// measured as drawn.
 fn fit_moons(cfg: &mut SystemConfig) {
     let spacing = cfg.orbit.moon_spacing;
+    let (ps, ms) = drawn_scales(cfg);
     for b in &mut cfg.bodies {
         if let Body::Planet(p) = b {
-            let max = (p.radius * 0.5).max(MIN_MOON_RADIUS);
-            let mut edge = p.radius;
+            let max = (p.radius * 0.5).max(MIN_MOON_RADIUS / ms);
+            let mut edge = p.radius * ps;
             let mut kept = 0;
             for m in &mut p.moons {
                 m.radius = m.radius.min(max);
-                edge += spacing + 2.0 * m.radius;
+                edge += spacing + 2.0 * m.radius * ms;
                 if edge > MAX_MOON_REACH {
                     break;
                 }
@@ -383,7 +595,9 @@ pub fn planet_radius(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> f32 {
         (-0.5 * x * x).exp()
     };
     let (small, large, zone) = match kind {
-        PlanetKind::GasGiant => (46.0, 74.0, bell(130.0, 0.8)),
+        PlanetKind::GasGiant | PlanetKind::CloudGiant => (46.0, 74.0, bell(130.0, 0.8)),
+        // Hot giants are puffed up by their star.
+        PlanetKind::HotGiant => (48.0, 66.0, bell(1200.0, 0.7)),
         PlanetKind::IceGiant => (32.0, 48.0, bell(70.0, 0.8)),
         _ => (17.0, 34.0, bell(290.0, 0.35)),
     };
@@ -400,46 +614,226 @@ pub fn planet_radius(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> f32 {
 }
 
 /// Varied looks for a kind at `kelvin`. Colder worlds grow ice caps and snow,
-/// hotter ones dry out.
-fn random_look(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetParams {
+/// hotter ones dry out. Beyond its preset, each kind may take other flora,
+/// seas or band colors, and the features of its relatives: lakes on deserts,
+/// rivers in jungles, canyons, dunes, glowing veins, storms on giants...
+fn random_look_with(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetParams {
     use PlanetKind::*;
     let mut look = presets::planet(kind);
     look.seed = rng.seed();
     look.rotation = rng.range(0.0, 360.0);
     look.hue_shift = match kind {
-        Barren | Ice if rng.chance(0.3) => rng.range(-80.0, 80.0),
-        GasGiant | IceGiant => rng.range(-25.0, 25.0),
-        Forest => rng.range(-16.0, 16.0), // teal to olive canopies
+        Barren | Ice | Moon if rng.chance(0.3) => rng.range(-80.0, 80.0),
+        Crystal | Fungal => rng.range(-70.0, 70.0),
+        Dark | Toxic | Salt => rng.range(-35.0, 35.0),
+        GasGiant | IceGiant | CloudGiant | HotGiant => rng.range(-25.0, 25.0),
+        Forest | Jungle | Swamp => rng.range(-16.0, 16.0), // teal to olive canopies
         _ => rng.range(-8.0, 8.0),
     };
     look.saturation = rng.range(0.85, 1.15);
+    look.brightness = rng.range(0.92, 1.08);
     if look.clouds.opacity > 0.0 {
         look.clouds.coverage = (look.clouds.coverage * rng.range(0.7, 1.3)).clamp(0.05, 0.9);
     }
+    let warmth = ((kelvin - 285.0) / 35.0).clamp(-1.0, 1.0);
     let s = &mut look.surface;
     s.scale *= rng.range(0.85, 1.2);
-    let warmth = ((kelvin - 285.0) / 35.0).clamp(-1.0, 1.0);
+    s.warp = (s.warp * rng.range(0.8, 1.25)).min(1.5);
+    if s.style == SurfaceStyle::Rocky {
+        s.ridged = (s.ridged + rng.range(-0.12, 0.12)).clamp(0.0, 1.0);
+    }
+    let flora = |rng: &mut Rng, s: &mut crate::planet::SurfaceParams, chance: f32| {
+        if rng.chance(chance) {
+            s.biome_gradient = gradient3(rng.pick(FLORA));
+        }
+    };
+    let seas = |rng: &mut Rng, s: &mut crate::planet::SurfaceParams, chance: f32| {
+        if rng.chance(chance) {
+            s.ocean_gradient = gradient3(rng.pick(SEAS));
+        }
+    };
     match kind {
         Terran => {
             s.ocean_coverage = rng.range(0.38, 0.8);
             s.ice_caps = (0.12 - 0.07 * warmth + rng.range(-0.03, 0.05)).clamp(0.03, 0.3);
             s.biome_mix = (0.5 + 0.25 * warmth + rng.range(-0.15, 0.15)).clamp(0.15, 0.85);
             s.biome_scale *= rng.range(0.8, 1.3);
+            s.zones = maybe(rng, 0.5, 0.2, 0.8);
+            s.lakes = maybe(rng, 0.4, 0.01, 0.05);
+            flora(rng, s, 0.3);
+            seas(rng, s, 0.2);
         }
         Forest => {
             s.ocean_coverage = rng.range(0.18, 0.45);
             s.ice_caps = (0.07 - 0.04 * warmth + rng.range(-0.02, 0.03)).clamp(0.0, 0.2);
             s.biome_mix = rng.range(0.3, 0.65);
+            s.lakes = rng.range(0.0, 0.06);
+            flora(rng, s, 0.3);
+        }
+        Jungle => {
+            s.ocean_coverage = rng.range(0.2, 0.5);
+            s.cracks = rng.range(0.15, 0.45);
+            s.zones = rng.range(0.0, 0.5);
+            flora(rng, s, 0.3);
+        }
+        Savanna => {
+            s.ocean_coverage = rng.range(0.1, 0.35);
+            s.zones = rng.range(0.3, 0.8);
+            s.lakes = maybe(rng, 0.5, 0.01, 0.05);
+            s.terraces = maybe(rng, 0.2, 0.2, 0.5);
+            flora(rng, s, 0.35);
+        }
+        Swamp => {
+            s.ocean_coverage = rng.range(0.05, 0.3);
+            s.lakes = rng.range(0.1, 0.28);
+            flora(rng, s, 0.3);
+        }
+        Fungal => {
+            s.ocean_coverage = rng.range(0.1, 0.35);
+            s.biome_mix = rng.range(0.5, 0.85);
+            s.lakes = rng.range(0.0, 0.08);
+            if rng.chance(0.6) {
+                s.biome_gradient = gradient3(rng.pick(VIVID));
+            }
+            seas(rng, s, 0.4);
         }
         Mountain => {
             s.ocean_coverage = rng.range(0.1, 0.35);
             s.snow_line = (0.64 + 0.08 * warmth + rng.range(-0.05, 0.05)).clamp(0.5, 0.8);
             s.ice_caps = (0.16 - 0.06 * warmth).clamp(0.05, 0.3);
+            s.lakes = rng.range(0.0, 0.07);
+            s.terraces = maybe(rng, 0.15, 0.2, 0.5);
+            flora(rng, s, 0.2);
         }
-        Ocean => s.ocean_coverage = rng.range(0.93, 0.99),
-        City => s.ocean_coverage = rng.range(0.0, 0.06),
-        _ if s.ocean_coverage > 0.0 => {
-            s.ocean_coverage = (s.ocean_coverage * rng.range(0.85, 1.08)).min(0.97);
+        Ocean => {
+            s.ocean_coverage = rng.range(0.93, 0.99);
+            seas(rng, s, 0.35);
+        }
+        Archipelago => {
+            s.ocean_coverage = rng.range(0.82, 0.94);
+            s.scale *= rng.range(1.0, 1.4);
+        }
+        Storm => s.ocean_coverage = rng.range(0.96, 1.0),
+        City => {
+            s.ocean_coverage = rng.range(0.0, 0.08);
+            // Rust (the preset) or another face of the ecumenopolis.
+            if rng.chance(0.6) {
+                let (land, districts) = rng.pick(CITY_PALETTES);
+                s.gradient = gradient5(land);
+                s.biome_gradient = gradient3(districts);
+            }
+        }
+        Industrial => {
+            s.ocean_coverage = rng.range(0.1, 0.4);
+            s.terraces = rng.range(0.15, 0.6);
+        }
+        Desert => {
+            s.lakes = maybe(rng, 0.2, 0.01, 0.04);
+            s.dunes = maybe(rng, 0.4, 0.3, 0.8);
+            s.terraces = maybe(rng, 0.25, 0.2, 0.6);
+            s.cracks = maybe(rng, 0.25, 0.3, 0.7);
+        }
+        Oasis => {
+            s.lakes = rng.range(0.03, 0.12);
+            s.dunes = maybe(rng, 0.3, 0.3, 0.7);
+            seas(rng, s, 0.3);
+        }
+        Dune => {
+            s.dunes = rng.range(0.6, 1.0);
+            s.dune_scale *= rng.range(0.8, 1.3);
+            s.terraces = rng.range(0.0, 0.6);
+            s.lakes = maybe(rng, 0.1, 0.005, 0.02);
+        }
+        Canyon => {
+            s.cracks = rng.range(0.5, 0.9);
+            s.crack_width = rng.range(0.3, 0.6);
+            s.terraces = rng.range(0.4, 0.9);
+        }
+        Salt => {
+            s.cracks = rng.range(0.4, 0.8);
+            s.crack_color = hex(rng.pick(SALT_SOILS));
+        }
+        Lava => {
+            s.ocean_coverage = (s.ocean_coverage * rng.range(0.7, 1.3)).min(0.8);
+            if rng.chance(0.4) {
+                s.cracks = rng.range(0.3, 0.7);
+                s.crack_color = hex("#ff7a1a");
+                s.crack_glow = rng.range(0.8, 1.4);
+            }
+        }
+        Volcanic => {
+            s.cracks = rng.range(0.6, 0.95);
+            s.crack_glow = rng.range(1.0, 1.8);
+            s.lakes = rng.range(0.0, 0.06);
+        }
+        Toxic => {
+            s.bands = rng.range(2.0, 5.0);
+            s.turbulence *= rng.range(0.7, 1.4);
+            s.storms = maybe(rng, 0.3, 0.1, 0.4);
+        }
+        Tundra => {
+            s.lakes = rng.range(0.03, 0.1);
+            s.ice_caps = (0.32 - 0.1 * warmth + rng.range(-0.08, 0.1)).clamp(0.15, 0.5);
+            flora(rng, s, 0.25);
+        }
+        Ice => {
+            s.cracks = maybe(rng, 0.6, 0.2, 0.6);
+            if rng.chance(0.15) {
+                s.crack_color = hex(rng.pick(GLOWS));
+                s.crack_glow = rng.range(0.3, 0.8);
+            }
+        }
+        Crystal => {
+            s.cracks = rng.range(0.4, 0.85);
+            s.crack_color = hex(rng.pick(GLOWS));
+            s.crack_glow = rng.range(0.6, 1.3);
+        }
+        Barren | Moon => {
+            s.craters = (s.craters * rng.range(0.6, 1.2)).min(1.0);
+            s.cracks = maybe(rng, 0.2, 0.15, 0.4);
+            s.terraces = maybe(rng, 0.1, 0.2, 0.5);
+        }
+        Dark => {
+            s.cracks = rng.range(0.15, 0.5);
+            s.crack_color = hex(rng.pick(GLOWS));
+            s.crack_glow = rng.range(0.0, 0.8);
+        }
+        GasGiant | CloudGiant => {
+            s.bands = rng.range(4.0, 12.0);
+            s.turbulence *= rng.range(0.6, 1.6);
+            s.storms = rng.range(0.0, 0.7);
+            s.storm_size = rng.range(0.6, 1.5);
+            s.storm_color = hex(rng.pick(STORM_COLORS));
+            if rng.chance(0.5) {
+                s.gradient = gradient5(rng.pick(GIANT_PALETTES));
+            }
+        }
+        HotGiant => {
+            s.bands = rng.range(3.0, 8.0);
+            s.emission = rng.range(0.2, 0.5);
+            s.storms = rng.range(0.0, 0.4);
+        }
+        IceGiant => {
+            s.bands = rng.range(3.0, 7.0);
+            s.storms = maybe(rng, 0.4, 0.1, 0.4);
+            if rng.chance(0.3) {
+                s.gradient = gradient5(rng.pick(ICE_GIANT_PALETTES));
+            }
+        }
+    }
+    // Weather.
+    let c = &mut look.clouds;
+    match kind {
+        Storm => c.coverage = rng.range(0.65, 0.88),
+        Jungle => c.coverage = rng.range(0.5, 0.8),
+        // Some giants carry a high cloud deck (Bespin).
+        GasGiant if rng.chance(0.25) => {
+            c.opacity = rng.range(0.5, 0.8);
+            c.coverage = rng.range(0.2, 0.45);
+            c.scale = 3.5;
+            c.stretch = 4.0;
+            c.sharpness = 0.4;
+            c.color = hex("#fff4e4");
         }
         _ => {}
     }
@@ -449,7 +843,7 @@ fn random_look(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetParams {
 
 fn random_planet(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetEntry {
     use PlanetKind::*;
-    let mut look = random_look(rng, kind, kelvin);
+    let mut look = random_look_with(rng, kind, kelvin);
     look.tilt = rng.range(-14.0, 14.0);
     look.inclination = rng.range(4.0, 18.0);
     let ringed = (kind.is_giant() && rng.chance(0.5)) || (kind == Ice && rng.chance(0.1));
@@ -466,7 +860,7 @@ fn random_planet(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetEntry {
     }
     let radius = planet_radius(rng, kind, kelvin);
     let moon_count = match kind {
-        GasGiant | IceGiant => rng.range_usize(0, 3),
+        _ if kind.is_giant() => rng.range_usize(0, 3),
         _ if kind.is_habitable() && rng.chance(0.6) => rng.range_usize(1, 2),
         _ if rng.chance(0.3) => 1,
         _ => 0,
@@ -478,37 +872,53 @@ fn random_planet(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetEntry {
         distance: None,
         label: false,
         highlight: false,
+        locked: false,
         moons: (0..moon_count).map(|_| random_moon(rng, kind, radius, kelvin)).collect(),
         look,
     }
 }
 
 /// Moons follow the placement rule of their planet's orbit and can be worlds
-/// of their own: Mars-like deserts, earthlike or ocean moons (more often
-/// around giants, like Endor), lava moons heated by a giant's tides (Io).
+/// of their own: Mars-like deserts, earthlike or jungle moons (more often
+/// around giants, like Endor or Yavin IV), lava and volcanic moons heated by
+/// a giant's tides (Io), crystal and tundra moons out in the cold.
 /// They are sized after their planet: worlds with air at a third to a half
 /// of it, airless moons smaller; never below [`MIN_MOON_RADIUS`].
 fn random_moon(rng: &mut Rng, host: PlanetKind, host_radius: f32, kelvin: f32) -> MoonEntry {
     use PlanetKind::*;
     let giant = host.is_giant();
+    let around_giant = |w: f32, other: f32| if giant { w } else { other };
     let options = [
         (Moon, 6.0),
         (Barren, 1.5),
         (Ice, 1.5),
-        (Lava, if giant { 0.4 } else { 0.2 }),
+        (Dark, 0.15),
+        (Lava, around_giant(0.4, 0.2)),
+        (Volcanic, around_giant(0.4, 0.15)),
         (Desert, 1.0),
-        (Terran, if giant { 1.4 } else { 0.6 }),
-        (Forest, if giant { 1.0 } else { 0.4 }),
-        (Ocean, if giant { 0.7 } else { 0.3 }),
+        (Dune, 0.5),
+        (Canyon, 0.4),
+        (Oasis, 0.4),
+        (Salt, 0.3),
+        (Terran, around_giant(1.4, 0.6)),
+        (Forest, around_giant(1.0, 0.4)),
+        (Jungle, around_giant(0.8, 0.2)),
+        (Savanna, 0.4),
+        (Swamp, 0.3),
+        (Fungal, 0.2),
+        (Ocean, around_giant(0.7, 0.3)),
         (Mountain, 0.4),
+        (Tundra, 0.6),
+        (Crystal, 0.4),
         (Toxic, 0.3),
     ];
+    let tidal = |k: PlanetKind| giant && matches!(k, Lava | Volcanic);
     let allowed: Vec<(PlanetKind, f32)> = options
         .into_iter()
-        .filter(|&(k, _)| k.allows(kelvin) || (k == Lava && giant))
+        .filter(|&(k, _)| k.allows(kelvin) || tidal(k))
         .collect();
     let kind = *rng.weighted(&allowed);
-    let airless = matches!(kind, Moon | Barren | Ice | Lava);
+    let airless = matches!(kind, Moon | Barren | Ice | Lava | Volcanic);
     let share = if !airless {
         rng.range(0.34, 0.5)
     } else if giant {
@@ -522,7 +932,7 @@ fn random_moon(rng: &mut Rng, host: PlanetKind, host_radius: f32, kelvin: f32) -
         distance: None,
         side: Side::Below,
         label: false,
-        look: random_look(rng, kind, kelvin),
+        look: random_look_with(rng, kind, kelvin),
     }
 }
 
@@ -532,50 +942,176 @@ fn lights_rule(kind: PlanetKind) -> Option<(f32, (f32, f32))> {
     use PlanetKind::*;
     match kind {
         Terran => Some((0.6, (0.25, 0.6))),
+        Savanna => Some((0.55, (0.2, 0.5))),
         Forest => Some((0.4, (0.12, 0.35))),
+        Jungle => Some((0.35, (0.08, 0.25))),
         Mountain => Some((0.45, (0.15, 0.4))),
-        Ocean => Some((0.5, (0.3, 0.6))),
-        Desert => Some((0.25, (0.06, 0.2))),
-        Ice => Some((0.12, (0.04, 0.12))),
+        Ocean | Archipelago => Some((0.5, (0.3, 0.6))),
+        Storm => Some((0.45, (0.2, 0.5))),
+        Swamp => Some((0.2, (0.04, 0.12))),
+        Fungal => Some((0.25, (0.06, 0.2))),
+        Tundra => Some((0.3, (0.06, 0.2))),
+        Desert | Dune | Canyon => Some((0.3, (0.04, 0.15))),
+        Oasis => Some((0.3, (0.06, 0.18))),
+        Salt | Dark => Some((0.15, (0.03, 0.1))),
+        Ice | Crystal => Some((0.12, (0.04, 0.12))),
+        Volcanic => Some((0.1, (0.02, 0.06))),
         Barren | Moon => Some((0.08, (0.03, 0.08))),
-        Lava | Toxic | GasGiant | IceGiant | City => None,
+        Lava | Toxic | GasGiant | IceGiant | CloudGiant | HotGiant | City | Industrial => None,
     }
 }
 
 /// City lights, by kind of world:
 ///
-/// - city worlds glow everywhere (their preset);
+/// - city worlds are lit everywhere, most of them over the sea too, in any
+///   pattern (most often a Coruscant-like filigree, arcs or rings), often seen by day;
+/// - industrial worlds are half covered by grids, circuits and highways;
 /// - earthlike worlds are often settled, lights crowding lowlands and coasts;
 ///   a quarter of settled terran worlds also build out over the sea;
-/// - ocean worlds hold floating cities, their lights spread over the water;
-/// - deserts, ice worlds and airless rock sometimes hold sparse outposts;
-/// - lava, toxic and giant worlds stay dark.
+/// - ocean, archipelago and storm worlds hold floating cities;
+/// - deserts, ice worlds and airless rock sometimes hold outposts;
+/// - a few gas giants hold cities aloft in their clouds;
+/// - lava, toxic and other giant worlds stay dark.
+///
+/// Settled worlds then vary: a second color among the districts, a second
+/// pattern over the first, lights showing by day.
 fn random_lights(rng: &mut Rng, kind: PlanetKind) -> LightsParams {
+    use LightPattern::*;
     let preset = presets::planet(kind).lights;
-    if kind == PlanetKind::City {
-        return LightsParams {
-            color: hex(rng.pick(LIGHT_COLORS)),
+    let mut lights = match kind {
+        PlanetKind::City => LightsParams {
+            pattern: *rng.weighted(&[
+                (Filigree, 3.0),
+                (Arcs, 2.0),
+                (Rings, 2.0),
+                (Grid, 1.2),
+                (Hive, 1.0),
+                (Circuit, 1.0),
+                (Radial, 1.0),
+                (Lanes, 1.0),
+                (Web, 0.8),
+                (Bands, 0.8),
+                (Spirals, 0.6),
+                (Veins, 0.6),
+                (Clusters, 0.6),
+                (Contours, 0.5),
+            ]),
+            pattern_scale: rng.range(0.75, 1.35),
+            sea: if rng.chance(0.7) { 1.0 } else { rng.range(0.2, 0.5) },
+            // The overlay is rolled with the rest of the dress below.
+            overlay_mix: 0.0,
             ..preset
-        };
-    }
-    match lights_rule(kind) {
-        Some((chance, coverage)) if rng.chance(chance) => settle(rng, kind, coverage),
-        _ => preset,
-    }
+        },
+        PlanetKind::Industrial => LightsParams {
+            coverage: rng.range(0.4, 0.85),
+            sea: rng.range(0.0, 0.3),
+            pattern: *rng.weighted(&[
+                (Grid, 3.0),
+                (Circuit, 2.5),
+                (Web, 2.0),
+                (Lanes, 1.0),
+                (Hive, 1.0),
+                (Bands, 1.0),
+                (Veins, 0.6),
+                (Filigree, 0.5),
+            ]),
+            pattern_scale: rng.range(0.75, 1.3),
+            ..preset
+        },
+        PlanetKind::GasGiant | PlanetKind::CloudGiant if rng.chance(0.08) => LightsParams {
+            coverage: rng.range(0.03, 0.1),
+            scale: rng.range(3.0, 6.0),
+            pattern: *rng.weighted(&[(Clusters, 2.0), (Dots, 2.0), (Rings, 0.6), (Spirals, 0.4)]),
+            pattern_scale: rng.range(0.8, 1.4),
+            ..LightsParams::default()
+        },
+        _ => match lights_rule(kind) {
+            Some((chance, coverage)) if rng.chance(chance) => settle(rng, kind, coverage),
+            _ => return preset,
+        },
+    };
+    let urban = match kind {
+        PlanetKind::City => 1.0,
+        PlanetKind::Industrial => 0.7,
+        _ => (lights.coverage * 1.5).min(0.6),
+    };
+    dress_lights(rng, &mut lights, urban);
+    lights
 }
 
-/// Lights of a settled world.
+/// Lights of a settled world. Harsh worlds mostly hold outposts; rugged ones
+/// often build in terraces.
 fn settle(rng: &mut Rng, kind: PlanetKind, (lo, hi): (f32, f32)) -> LightsParams {
+    use LightPattern::*;
+    use PlanetKind::*;
+    let harsh = matches!(kind, Desert | Dune | Canyon | Salt | Oasis | Ice | Crystal | Barren | Moon | Dark | Volcanic | Tundra);
+    let pattern = if harsh && rng.chance(0.6) {
+        *rng.weighted(&[(Dots, 4.0), (Clusters, 2.0), (Veins, 0.6), (Hive, 0.6), (Rings, 0.5), (Circuit, 0.4)])
+    } else {
+        let rugged = matches!(kind, Mountain | Canyon | Tundra | Crystal);
+        *rng.weighted(&[
+            (Sprawl, 6.0),
+            (Clusters, 2.5),
+            (Web, 2.0),
+            (Grid, 1.0),
+            (Lanes, 0.8),
+            (Radial, 0.6),
+            (Dots, 0.6),
+            (Rings, 0.5),
+            (Contours, if rugged { 2.5 } else { 0.4 }),
+            (Veins, 0.4),
+            (Arcs, 0.4),
+            (Hive, 0.3),
+            (Bands, 0.3),
+            (Spirals, 0.2),
+            (Circuit, 0.2),
+            (Filigree, 0.3),
+        ])
+    };
     LightsParams {
         coverage: rng.range(lo, hi),
         sea: match kind {
-            PlanetKind::Ocean => rng.range(0.5, 1.0),
-            PlanetKind::Terran if rng.chance(0.25) => rng.range(0.15, 0.4),
+            Ocean | Archipelago => rng.range(0.25, 0.6),
+            Storm => rng.range(0.2, 0.5),
+            Terran if rng.chance(0.25) => rng.range(0.1, 0.35),
             _ => 0.0,
         },
-        color: hex(rng.pick(LIGHT_COLORS)),
         scale: rng.range(2.0, 3.5),
+        pattern,
+        pattern_scale: rng.range(0.75, 1.35),
         ..LightsParams::default()
+    }
+}
+
+/// Variety on settled worlds, the more the more `urban` (0..1) they are: the
+/// light color, the size and unevenness of the points of light, a second
+/// color among the districts, a second pattern drawn over the first, lights
+/// showing by day.
+fn dress_lights(rng: &mut Rng, l: &mut LightsParams, urban: f32) {
+    use LightPattern::*;
+    l.color = hex(rng.weighted(LIGHT_COLORS));
+    l.spot_size = rng.range(0.7, 1.4);
+    l.variation = rng.range(0.4, 0.95);
+    if rng.chance(0.2 + 0.4 * urban) {
+        l.color2 = hex(rng.weighted(SECOND_LIGHT_COLORS));
+        l.color_mix = rng.range(0.1, 0.5);
+    }
+    if rng.chance(0.15 + 0.45 * urban) {
+        l.overlay = *rng.weighted(&[
+            (Clusters, 3.0),
+            (Lanes, 2.0),
+            (Dots, 1.5),
+            (Web, 1.0),
+            (Veins, 1.0),
+            (Sprawl, 1.0),
+            (Arcs, 0.8),
+            (Filigree, 0.8),
+            (Radial, 0.6),
+        ]);
+        l.overlay_mix = rng.range(0.35, 0.9);
+    }
+    if rng.chance(0.04 + 0.6 * urban * urban) {
+        l.day = rng.range(0.15, 0.6);
     }
 }
 
@@ -644,10 +1180,52 @@ mod tests {
     }
 
     #[test]
+    fn every_system_shares_the_sky_and_the_default_sizes() {
+        for seed in 0..10 {
+            let cfg = random_system(seed);
+            assert_eq!(cfg.background.stars, crate::starfield::StarfieldParams::default());
+            assert_eq!((cfg.adjust.planet_size, cfg.adjust.moon_size), (1.25, 1.55));
+        }
+        let bg = random_background(3, &Background::default());
+        assert_eq!(bg.stars, Background::default().stars);
+    }
+
+    #[test]
+    fn worlds_are_diverse() {
+        use std::collections::HashSet;
+        let systems: Vec<SystemConfig> = (0..120).map(random_system).collect();
+        let worlds: Vec<&PlanetParams> = systems
+            .iter()
+            .flat_map(planets)
+            .flat_map(|p| std::iter::once(&p.look).chain(p.moons.iter().map(|m| &m.look)))
+            .collect();
+        let kinds: HashSet<PlanetKind> = worlds.iter().map(|l| l.kind).collect();
+        assert!(kinds.len() >= 24, "only {} kinds: {kinds:?}", kinds.len());
+        let count = |f: fn(&PlanetParams) -> bool| worlds.iter().filter(|l| f(l)).count();
+        assert!(count(|l| l.surface.lakes > 0.0 && l.surface.ocean_coverage == 0.0) >= 5, "dry worlds with lakes");
+        assert!(count(|l| l.surface.cracks > 0.0) >= 10, "cracked worlds");
+        assert!(count(|l| l.surface.crack_glow > 0.0) >= 3, "glowing veins");
+        assert!(count(|l| l.surface.dunes > 0.0) >= 5, "dune seas");
+        assert!(count(|l| l.surface.storms > 0.0) >= 10, "giant storms");
+        assert!(count(|l| l.kind.is_giant() && l.clouds.opacity > 0.0) >= 3, "cloudy giants");
+        let lit: Vec<_> = worlds.iter().filter(|l| l.lights.coverage > 0.0).map(|l| &l.lights).collect();
+        let patterns: HashSet<_> = lit.iter().map(|l| l.pattern).collect();
+        assert!(patterns.len() >= 12, "light patterns {patterns:?}");
+        let colors: HashSet<_> = lit.iter().map(|l| format!("{:?}", l.color)).collect();
+        assert!(colors.len() >= 8, "light colors {}", colors.len());
+        let share = |f: fn(&LightsParams) -> bool| lit.iter().filter(|l| f(l)).count() as f32 / lit.len() as f32;
+        assert!((0.05..0.5).contains(&share(|l| l.day > 0.0)), "lit by day {}", share(|l| l.day > 0.0));
+        assert!((0.1..0.6).contains(&share(|l| l.color_mix > 0.0)), "two colors {}", share(|l| l.color_mix > 0.0));
+        assert!((0.1..0.6).contains(&share(|l| l.overlay_mix > 0.0)), "overlays {}", share(|l| l.overlay_mix > 0.0));
+        assert!(lit.iter().any(|l| l.sea >= 1.0), "no paved seas");
+    }
+
+    #[test]
     fn bodies_stay_readable_and_inside_the_image() {
         let (mut smallest, mut largest) = (f32::INFINITY, 0.0f32);
         for seed in 0..80 {
             let cfg = random_system(seed);
+            let cfg = cfg.adjusted();
             for p in planets(&cfg) {
                 assert!(p.radius >= MIN_RADIUS - 1e-3, "seed {seed}: planet radius {}", p.radius);
                 smallest = smallest.min(p.radius);
@@ -677,6 +1255,7 @@ mod tests {
     fn random_systems_fit_between_the_paddings() {
         for seed in 0..60 {
             let cfg = random_system(seed);
+            let cfg = cfg.adjusted();
             let (start, end) = cfg.placement_span();
             let b = &cfg.bodies;
             let xs = cfg.body_positions();
@@ -703,7 +1282,7 @@ mod tests {
     fn crowded_systems_keep_room_but_stay_uneven() {
         let mut crowded = 0;
         for seed in 0..120 {
-            let cfg = random_system(seed);
+            let cfg = random_system(seed).adjusted().into_owned();
             if cfg.bodies.len() < 9 {
                 continue;
             }
@@ -740,8 +1319,10 @@ mod tests {
             let total: f32 = allowed.iter().map(|&k| kind_weight(k, kelvin)).sum();
             allowed.iter().filter(|&&k| pick(k)).map(|&k| kind_weight(k, kelvin)).sum::<f32>() / total
         };
-        assert!(share(800.0, |k| k == PlanetKind::Lava) > 0.75);
-        assert!(share(500.0, |k| k == PlanetKind::Lava) > 0.3);
+        let molten = |k| matches!(k, PlanetKind::Lava | PlanetKind::Volcanic | PlanetKind::HotGiant);
+        assert!(share(800.0, molten) > 0.75);
+        assert!(share(500.0, molten) > 0.4);
+        assert!(share(800.0, |k| k == PlanetKind::Lava) > 0.4);
         assert!(share(285.0, PlanetKind::is_habitable) > 0.65);
         assert!(share(150.0, PlanetKind::is_giant) > 0.5);
     }
@@ -780,14 +1361,19 @@ mod tests {
         assert!(lit >= 20, "only {lit} lit planets");
         for p in all() {
             let k = p.look.kind;
-            if matches!(k, PlanetKind::Lava | PlanetKind::Toxic) || k.is_giant() {
+            if matches!(k, PlanetKind::Lava | PlanetKind::Toxic | PlanetKind::IceGiant | PlanetKind::HotGiant) {
                 assert_eq!(p.look.lights.coverage, 0.0, "{k} should stay dark");
+            }
+            if k.is_giant() {
+                // At most a few cities aloft.
+                assert!(p.look.lights.coverage <= 0.1, "{k} lit {}", p.look.lights.coverage);
             }
             if k == PlanetKind::City {
                 assert_eq!(p.look.lights.coverage, 1.0);
             }
             if p.look.lights.sea > 0.0 {
-                assert!(matches!(k, PlanetKind::Ocean | PlanetKind::Terran), "{k} with sea cities");
+                use PlanetKind::*;
+                assert!(matches!(k, Ocean | Terran | Archipelago | Storm | Industrial | City), "{k} with sea cities");
             }
         }
     }

@@ -33,6 +33,70 @@ cargo build --release
 `--dump-config` writes the fully resolved config, with every parameter, so a
 random system can be edited and re-rendered.
 
+## Editor
+
+An interactive editor creates, edits, randomizes and exports systems. The same
+editor runs in two places:
+
+- **Standalone**: run `spacegen` (double-click `spacegen.exe`) or
+  `spacegen ui`. It serves the editor on `http://127.0.0.1:7878` and opens it in
+  an app window (Chrome or Edge, otherwise the default browser). Rendering is
+  native, on every core. Saved systems, looks and the last session stay in the
+  browser's storage. `--port` picks another port, `--no-open` skips the window.
+- **Foundry VTT** (v12): a module, `dist/space-system-generator.zip`. Foundry
+  modules run in the browser and cannot load native libraries (a `.dll`), so the
+  generator is compiled to WebAssembly and renders in a pool of workers. A **Star
+  System** button in the Scenes sidebar opens the editor (GM only). **Export ›
+  Create scene** uploads the map to the `star-systems` folder (a module setting)
+  and creates a gridless scene that stores the system; right-click that scene and
+  choose **Edit star system** to reopen it, then **Export › Update** to refresh
+  its map. Saved systems and looks are kept in the world.
+
+What it does:
+
+- **Map**: drag planets, belts and the star along the orbit line, and moons
+  along their arcs. A body dropped between two others takes its place in the
+  order and, with distance-based spacing, an orbital distance between theirs.
+  Hold Alt to pin it at an exact position. Wheel zooms, right-drag pans,
+  double-click edits a planet or fits the view.
+- **Bodies list**: reorder by dragging, lock bodies (a re-roll of the system
+  keeps them), add planets of any kind, belts and moons.
+- **Planet editor**: Enter (or double-click) zooms onto the planet and opens
+  every setting: 30 kind presets grouped by family, saved looks, colors,
+  surface and storms, seas and lakes, biomes and climate zones, terraces, dunes
+  and cracks, ice, clouds, atmosphere, city lights and their pattern, rings. A
+  low-resolution draft follows each slider and the sharp render lands when you
+  let go. Ctrl+Z and Ctrl+Shift+Z undo and redo inside the editor; Validate
+  (Ctrl+Enter) keeps the changes as one undo step; Cancel (Esc) restores the
+  planet. Moons are edited the same way.
+- **Random values everywhere**: every setting has a dice that re-rolls it
+  alone (or Alt+click its name), and every section a dice that re-rolls the
+  whole section at once.
+- **System settings**: image size, star, sky, orbit lines, lighting, text, and
+  **Adjust**: sizes, hues, saturation, brightness, clouds, air and city lights
+  of every body at once. Adjustments sit on top of the bodies' own settings
+  (`[adjust]` in the config). New maps draw planets ×1.25 and moons ×1.55;
+  reset to come back to that, or bake the adjustments into the bodies.
+- **Randomize**: the whole system (locked bodies stay, in the same temperature
+  zone), every look, the star, the nebulas, the names, or one body (R). The
+  starry sky stays the same on every map.
+- **Files**: open TOML or JSON configs (or drop them on the window), download
+  them, export WebP, PNG or JPEG at ½ to 2× size. Undo and redo everything.
+
+Building the editor needs the WebAssembly target and wasm-bindgen:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130   # the version pinned in wasm/Cargo.toml
+pwsh scripts/build-ui.ps1 -Package                 # wasm + ui/pkg, spacegen.exe, dist/*.zip
+```
+
+`ui/` is the editor and the Foundry module (`module.json` at its root). It has
+no build step: `ui/pkg` holds the generated WebAssembly and bindings, and
+`spacegen` embeds `ui/` when it is compiled. Set `SPACEGEN_UI_DIR=ui` to serve
+the files from disk while working on them. Any static web server can also serve
+`ui/` (the page then renders with WebAssembly).
+
 ## Commands
 
 | Command | What it renders |
@@ -44,6 +108,7 @@ random system can be edited and re-rendered.
 | `spacegen nebula [CONFIG]` | A nebula backdrop with stars (`--width --height --no-stars`) |
 | `spacegen example system\|planet\|nebula` | Prints an example config |
 | `spacegen presets` | Lists the planet kinds and where each may orbit |
+| `spacegen ui` (or no command) | Opens the editor (see [Editor](#editor)). Options: `--port --no-open` |
 
 All image commands accept `--quality` (lossy, default 90) or `--lossless`.
 
@@ -81,28 +146,44 @@ the star and cold ones far out:
 
 | Kind | Temperature | Zone |
 | --- | --- | --- |
+| `hot_giant` | 600 K and up | scorched inner orbits (a hot Jupiter) |
 | `lava` | 450 K and up | scorched inner orbits |
+| `volcanic` | 350-2000 K | hot inner orbits (Mustafar-like lava rivers) |
 | `toxic` | 300-750 K | hot, inside the habitable zone (Venus) |
-| `desert` | 200-450 K | warm to cool rock (Mars) |
+| `dune` | 260-480 K | warm sand seas (Tatooine, Jakku) |
+| `desert`, `canyon`, `salt` | 200-450 K | warm to cool rock (Mars, Geonosis, Crait) |
 | `terran`, `forest` | 240-320 K | habitable zone, liquid water |
-| `ocean` | 250-340 K | habitable zone, water world |
+| `jungle`, `fungal` | 270-360 K | warm side of the habitable zone (Yavin IV, Felucia) |
+| `savanna`, `swamp` | 250-340 K | habitable zone (Lothal, Dagobah) |
+| `ocean`, `archipelago` | 250-340 K | habitable zone, water worlds (Mon Cala, Scarif) |
+| `storm` | 230-330 K | stormy water world (Kamino) |
 | `mountain` | 200-320 K | habitable zone and its cold edge |
-| `city` | 200-360 K | climate-controlled, around the habitable zone |
-| `ice` | up to 210 K | past the frost line |
-| `gas_giant` | 40-300 K | past the frost line (Jupiter, Saturn), rarely warm |
+| `oasis` | 210-320 K | a Mars with lakes, on the cool side |
+| `city`, `industrial` | 200-380 K | climate-controlled, around the habitable zone (Coruscant, Corellia) |
+| `tundra` | 150-260 K | the cold edge (Kijimi, Jedha) |
+| `ice`, `crystal` | up to 220 K | past the frost line (Hoth, Ilum) |
+| `gas_giant`, `cloud_giant` | 40-320 K | past the frost line (Jupiter, Bespin), rarely warm |
 | `ice_giant` | up to 110 K | outer system (Uranus, Neptune) |
-| `barren`, `moon` | any | airless rock forms everywhere |
+| `barren`, `moon`, `dark` | any | airless or lifeless rock forms everywhere (Exegol) |
+
+`spacegen presets` lists every kind with a description.
 
 Random systems follow the rule. They place orbits from a scorched inner orbit
 to the cold outskirts, and most systems get one orbit in the temperate zone.
 Each orbit's temperature comes from the star's luminosity, and the generator
 picks a kind the rule allows there. Kinds are weighted by temperature:
 
-- Lava worlds take over the hottest orbits; the hotter the orbit, the likelier.
-- Earthlike worlds (`terran`, `forest`, `mountain`, `ocean`, rarely `city`)
-  make up about 70 % of temperate orbits.
+- Lava, volcanic and hot giant worlds take over the hottest orbits; the hotter
+  the orbit, the likelier.
+- Earthlike worlds (`terran`, `forest`, `jungle`, `savanna`, `ocean`...,
+  rarely `city`) make up about 70 % of temperate orbits; sand seas take over
+  the warm side of the dry zone.
 - Giants are common past the frost line but rarely drift into the warm zone,
   where they can hold habitable moons.
+
+Each world then varies its preset: other flora, seas or band colors, and the
+features of its relatives, such as lakes on deserts, rivers in jungles,
+canyons and mesas, glowing veins, storms and cloud decks on giants.
 
 The main asteroid belt sits near the frost line (about 170 K), and sometimes an
 icy debris belt rings the outskirts.
@@ -113,23 +194,61 @@ dwarfs), and about one in seven is a super-Earth or a dwarf. Gas giants are
 largest just past the frost line and shrink outward. Ice giants are mid-sized.
 When a system is crowded, planets shrink and their sizes are compressed, so
 big worlds give up the most and the order of sizes holds. Every body stays
-readable without zooming: planets are never smaller than 14 units in radius,
-moons never smaller than 8.
+readable without zooming: as drawn (global size adjustments included),
+planets are never smaller than 14 units in radius, moons never smaller than 8.
 
 **Moons** follow their planet's zone and can be worlds of their own: Mars-like
-deserts, earthlike or ocean moons (most often around warm giants), and lava
-moons heated by a giant's tides. Moons with air are a third to a half of their
-planet's size; airless moons are smaller. A planet keeps only the moons that
-fit inside the image.
+deserts, earthlike, jungle or ocean moons (most often around warm giants), lava
+and volcanic moons heated by a giant's tides, tundra and crystal moons out in
+the cold. Moons with air are a third to a half of their planet's size; airless
+moons are smaller. A planet keeps only the moons that fit inside the image.
 
 **City lights**, by kind of world:
 
 - Settled earthlike worlds glow on their lowlands and coasts.
-- Ocean worlds hold floating cities out on the sea, and some terran worlds
-  build out over the sea too.
-- Deserts, ice worlds and airless rock sometimes hold sparse outposts.
-- A `city` world (an ecumenopolis, like Coruscant) is lit everywhere.
-- Lava, toxic and giant worlds stay dark.
+- Ocean, archipelago and storm worlds hold floating cities out on the sea, and
+  some terran worlds build out over the sea too.
+- Deserts, ice worlds and airless rock sometimes hold outposts; rugged worlds
+  often build in terraces.
+- A `city` world (an ecumenopolis, like Coruscant) is lit everywhere, most
+  often over its seas too and in any pattern, with surfaces from rust (the
+  preset: a filigree of amber lights with rings and arcs over it, seen by day
+  too) to steel, sandstone, black glass or marble. `industrial` worlds are
+  half covered by grids, circuits and highways.
+- A few gas giants hold cities aloft in their clouds.
+- Lava, toxic and other giant worlds stay dark.
+
+Settled worlds then vary: one of eleven light colors (sodium to neon), the
+size and unevenness of the points of light, a second color among the
+districts, a second pattern drawn over the first, and lights that show by day.
+
+Cities are made of many points of light: large bright ones where the pattern
+is dense, many small faint ones wherever it is not empty, a few far brighter
+than the rest (`variation`). Streets and rings glow faintly between their
+points, so they read as threads of light. Points too small for a pixel blend
+into a glow of the same brightness, so a planet is as bright on the map as
+zoomed in the editor.
+
+Lights take a `pattern`:
+
+| Pattern | Looks like |
+| --- | --- |
+| `filigree` | a tangle of curling streets around warped cells (Coruscant) |
+| `sprawl` | towns and the roads between them |
+| `arcs` | rings, broken arcs and chains of circles strung on long lines |
+| `rings` | round districts with ring avenues and spokes |
+| `grid` | street blocks with bright avenues |
+| `web` | highways between bright hubs |
+| `lanes` | traffic lanes circling the world, bright where they cross |
+| `radial` | star-shaped capitals: avenues radiating from a bright core |
+| `clusters` | metropolises: points of light thinning out from a core |
+| `dots` | scattered outposts |
+| `hive` | a honeycomb of walled cells |
+| `veins` | branching glowing veins |
+| `circuit` | circuit-board traces and pads (factory worlds) |
+| `contours` | terraces along the elevation lines |
+| `bands` | city belts along the parallels |
+| `spirals` | spiral districts |
 
 The world the system is named after is the most likely to be settled.
 
@@ -142,10 +261,11 @@ Configs are TOML. Three rules make them short:
 
 - **Units.** System lengths are in units of 1/1000 of the image height, so a
   config renders identically at any resolution.
-- **Presets.** Each planet or moon starts from the preset of its `kind`
-  (`terran`, `forest`, `mountain`, `ocean`, `city`, `desert`, `lava`, `ice`,
-  `barren`, `moon`, `toxic`, `gas_giant`, `ice_giant`), and a table only lists
-  what it changes. Moons default to `kind = "moon"`, but any kind works.
+- **Presets.** Each planet or moon starts from the preset of its `kind` (see
+  the [placement rule](#placement-rule) for the 30 kinds), and a table only
+  lists what it changes. Every kind is made of the same settings, so any world
+  can be turned into any other. Moons default to `kind = "moon"`, but any kind
+  works.
 - **Seeds.** Anything without a `seed` derives one from the top-level `seed`,
   so the whole image is reproducible and `--seed` re-rolls everything at once.
 
@@ -173,6 +293,15 @@ radius = 210
 x = -10
 
 [background]        # color, stars, band (light along the orbit plane), nebulas
+
+[background.stars]  # the same sky on every map unless changed here
+density = 13000     # stars per (image height)²
+brightness = 0.95   # peak of the brightest ordinary stars
+variation = 0.72    # 0 = all alike; 1 = most stars faint, a few bright
+bright_fraction = 0.0008  # share of bright stars with a soft halo
+bright_intensity = 0.8    # their brightness
+size = 0.75         # stars keep their light whatever their size or the image size
+
 [[background.nebulas]]
 intensity = 0.015   # linear light: system nebulas should stay very faint
 
@@ -187,6 +316,13 @@ aspect = 1          # orbit ellipse ratio for belts and arcs
 opacity = 0.32
 
 [text]              # font (path), color, sizes, weights, positions, marker...
+
+[adjust]            # on top of every planet and moon; bodies keep their own settings
+planet_size = 1.25  # radius multipliers, here at their defaults
+moon_size = 1.55
+hue_shift = 0       # added to each body's hue_shift
+saturation = 1      # multiply each body's saturation, brightness, cloud opacity,
+brightness = 1      # atmosphere and city-light intensity (clouds, atmosphere, lights)
 
 [[bodies]]          # type = "planet" is the default
 name = "Eriadu"
@@ -219,18 +355,28 @@ Top level: `kind`, `seed`, `tilt`, `inclination`, `rotation`, `hue_shift`, `satu
 
 | Table | Fields |
 | --- | --- |
-| `surface` | `style` (`rocky`/`banded`), `scale`, `octaves`, `lacunarity`, `persistence`, `warp`, `ridged`, `gradient`, `biome_gradient`, `biome_mix`, `biome_scale`, `ocean_coverage`, `ocean_gradient`, `emission`, `specular`, `land_specular`, `ice_caps`, `snow_line`, `ice_color`, `craters`, `crater_scale`, `crater_depth`, `bump`, `bands`, `turbulence` |
+| `surface` | `style` (`rocky`/`banded`), `scale`, `octaves`, `lacunarity`, `persistence`, `warp`, `ridged`, `gradient`, `biome_gradient`, `biome_mix`, `biome_scale`, `zones` (biomes gather at the equator), `ocean_coverage`, `ocean_gradient`, `emission`, `specular`, `land_specular`, `lakes` (share of the land), `lake_scale`, `terraces`, `dunes`, `dune_scale`, `cracks`, `crack_scale`, `crack_width`, `crack_color`, `crack_glow`, `crack_depth`, `ice_caps`, `snow_line`, `ice_color`, `craters`, `crater_scale`, `crater_depth`, `bump`, `bands`, `turbulence`, `storms`, `storm_size`, `storm_color` |
 | `clouds` | `opacity`, `coverage`, `scale`, `octaves`, `warp`, `sharpness`, `stretch`, `color` |
 | `atmosphere` | `color`, `intensity`, `thickness` (scale height, planet radii), `density` (how opaque the air is), `haze`, `glow`, `glow_size` |
-| `lights` | `coverage` (share of the land that is settled; 1 = a world-city), `sea` (floating cities, 0..1), `color`, `intensity`, `scale` (size of settled regions) |
+| `lights` | `coverage` (share of the land that is settled; 1 = a world-city), `sea` (floating cities; at 1 the cities cover the sea like the land), `color`, `intensity`, `day` (how much the lights show by day, 0..1), `color2` and `color_mix` (share of the districts in the second color), `scale` (size of settled regions), `pattern` (see [city lights](#placement-rule)), `pattern_scale`, `overlay` and `overlay_mix` (a second pattern over the first, 0 = none), `spot_size` (size of the points of light; smaller = more of them), `variation` (0 = all points alike, 1 = a few bright among many faint) |
 | `rings` | `inner`, `outer`, `gradient`, `opacity`, `bands`, `gaps` |
+
+Lakes fill the land's hollows and take the liquid colors (`ocean_gradient`,
+`emission`: lava lakes glow). Cracks are a network of narrow lines: canyons
+and rivers, ice cracks, or with `crack_glow` lava rivers and glowing veins.
+Storms are oval swirls in the bands of giants. On banded worlds `emission`
+makes the bright bands glow (hot giants).
 
 The atmosphere is an exponential shell of air seen through. It lights the
 limb inside the disk, shows a bright thin rim just outside it, and adds a soft
 glow around the lit side.
 
-City lights show only on the night side, fading in across the terminator, and
-clouds veil them. By day, settled land shows as grey sprawl.
+City lights shine on the night side, fading in across the terminator, and
+clouds veil them. With `day`, their brightest points also show on the day
+side, in their own color. By day, settled land shows as grey sprawl, and a
+world-city takes the colors of its land. Thin lines stay smooth at any size:
+they are never drawn thinner than a pixel (dimmer instead), and they don't
+move between resolutions.
 
 `ocean_coverage` and cloud `coverage` are true area fractions of the sphere.
 Run `spacegen system --dump-config full.toml` to see every field with its value.
@@ -257,5 +403,13 @@ in about 0.35 s on a 32-thread CPU; WebP encoding takes about another 0.5 s.
 | `nebula`, `starfield`, `sun` | Backgrounds and the star |
 | `system` | System config, layout, cartography lines and text |
 | `config` | TOML loading with preset merging and seed derivation |
-| `random` | Random systems: kind weights, size rules, moons and city lights |
+| `random` | Random systems: kind weights, size rules, moons and city lights; random single bodies, stars and skies for the editor |
+| `scene` | A system's layout as data (positions, temperatures, cartography, rocks) for the editor |
+| `par` | rayon when the `parallel` feature is on, sequential stand-ins otherwise (WebAssembly) |
 | `canvas`, `color`, `noise`, `math`, `rng`, `text`, `output` | Shared building blocks |
+| `ui_server` (binary) | The standalone editor's local server: embedded UI and native render API |
+| `wasm/` | WebAssembly bindings for the editor (`spacegen-wasm`) |
+| `ui/` | The editor and Foundry VTT module (plain JavaScript modules, no build step) |
+
+The library builds without its default features (`default-features = false`)
+for WebAssembly: no threads, no WebP encoder, no command line.

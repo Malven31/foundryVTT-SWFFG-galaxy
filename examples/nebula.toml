@@ -5,9 +5,6 @@
 seed = 7
 background = "#020306"
 
-[stars]
-density = 3000
-
 [[nebulas]]
 gradient = ["#2a1450", "#7a2a6a", "#e0607a", "#f0c080"]
 intensity = 0.9

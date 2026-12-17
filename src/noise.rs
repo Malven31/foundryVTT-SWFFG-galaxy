@@ -152,6 +152,89 @@ impl Noise {
         h
     }
 
+    /// Nearest point of a jittered 3D grid (cellular / Worley noise): its
+    /// center, the distances to the nearest and second-nearest points, and a
+    /// hash for per-cell randomness. `p` must already be scaled.
+    pub fn cells(&self, p: Vec3) -> Cell {
+        let mut best = Cell {
+            center: p,
+            d1: f32::INFINITY,
+            d2: f32::INFINITY,
+            hash: 0,
+        };
+        self.neighbors(p, |c| {
+            if c.d1 < best.d1 {
+                best = Cell { d2: best.d1, ..c };
+            } else if c.d1 < best.d2 {
+                best.d2 = c.d1;
+            }
+        });
+        best
+    }
+
+    /// Visits the points of the 27 cells around `p`, as [`Noise::cells`]
+    /// sees them (`d1` = distance to `p`, `d2` unset): every point within
+    /// one unit of `p` is among them. `p` must already be scaled.
+    #[inline]
+    pub fn neighbors(&self, p: Vec3, mut visit: impl FnMut(Cell)) {
+        let (cx, cy, cz) = (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
+        for dz in -1..=1 {
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    let (ix, iy, iz) = (cx + dx, cy + dy, cz + dz);
+                    let h0 = self.hash3(ix, iy, iz);
+                    let h1 = hash32(h0 ^ 0x68E3_1DA4);
+                    let h2 = hash32(h1 ^ 0xB529_7A4D);
+                    let center = Vec3::new(ix as f32 + unit(h0), iy as f32 + unit(h1), iz as f32 + unit(h2));
+                    visit(Cell {
+                        center,
+                        d1: (p - center).length(),
+                        d2: f32::INFINITY,
+                        hash: hash32(h2 ^ 0x1B56_C4E9),
+                    });
+                }
+            }
+        }
+    }
+
+    /// Visits the points of [`Noise::cells`] within `reach` (below 1) of
+    /// `p`, skipping the cells too far to hold one (`d1` = squared distance
+    /// to `p` here, `d2` unset). `p` must already be scaled.
+    #[inline]
+    pub fn points_near(&self, p: Vec3, reach: f32, mut visit: impl FnMut(Cell)) {
+        let (fx, fy, fz) = (p.x.floor(), p.y.floor(), p.z.floor());
+        let span = |o: f32| (if o < reach { -1 } else { 0 }, if o > 1.0 - reach { 1 } else { 0 });
+        let ((x0, x1), (y0, y1), (z0, z1)) = (span(p.x - fx), span(p.y - fy), span(p.z - fz));
+        let (cx, cy, cz) = (fx as i32, fy as i32, fz as i32);
+        let r2 = reach * reach;
+        for dz in z0..=z1 {
+            for dy in y0..=y1 {
+                for dx in x0..=x1 {
+                    let (ix, iy, iz) = (cx + dx, cy + dy, cz + dz);
+                    let h0 = self.hash3(ix, iy, iz);
+                    let h1 = hash32(h0 ^ 0x68E3_1DA4);
+                    let h2 = hash32(h1 ^ 0xB529_7A4D);
+                    let center = Vec3::new(ix as f32 + unit(h0), iy as f32 + unit(h1), iz as f32 + unit(h2));
+                    let d = (p - center).length_squared();
+                    if d < r2 {
+                        visit(Cell {
+                            center,
+                            d1: d,
+                            d2: f32::INFINITY,
+                            hash: hash32(h2 ^ 0x1B56_C4E9),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    /// A number in `[0, 1)` for an integer lattice point (`k` picks which).
+    #[inline]
+    pub fn lattice(&self, x: i32, y: i32, z: i32, k: u32) -> f32 {
+        unit(hash32(self.hash3(x, y, z) ^ k.wrapping_mul(0x9E37_79B9)))
+    }
+
     #[inline]
     fn hash3(&self, x: i32, y: i32, z: i32) -> u32 {
         hash32(
@@ -160,6 +243,23 @@ impl Noise {
                 ^ (y as u32).wrapping_mul(0xD816_3841)
                 ^ (z as u32).wrapping_mul(0xCB1A_B31F),
         )
+    }
+}
+
+/// One cell of [`Noise::cells`].
+#[derive(Clone, Copy, Debug)]
+pub struct Cell {
+    pub center: Vec3,
+    pub d1: f32,
+    pub d2: f32,
+    pub hash: u32,
+}
+
+impl Cell {
+    /// A number in `[0, 1)` drawn from the cell's hash (`k` picks which).
+    #[inline]
+    pub fn rand(&self, k: u32) -> f32 {
+        unit(hash32(self.hash ^ k.wrapping_mul(0x9E37_79B9)))
     }
 }
 

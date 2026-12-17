@@ -7,7 +7,12 @@
 //! below their planets, and asteroid belts arcing around the star.
 //!
 //! Everything is parametrized through serde structs (TOML configs) and all
-//! heavy loops run in parallel with rayon.
+//! heavy loops run in parallel with rayon (feature `parallel`).
+//!
+//! The same crate builds for WebAssembly (`--no-default-features`): the
+//! `wasm/` crate wraps it for the editor UI, and [`scene`] exposes the layout
+//! as plain data so the UI can draw lines and belts itself while bodies and
+//! backgrounds render in workers.
 
 pub mod asteroid;
 pub mod canvas;
@@ -17,11 +22,14 @@ pub mod math;
 pub mod names;
 pub mod nebula;
 pub mod noise;
+#[cfg(feature = "cli")]
 pub mod output;
+pub mod par;
 pub mod planet;
 pub mod presets;
 pub mod random;
 pub mod rng;
+pub mod scene;
 pub mod starfield;
 pub mod sun;
 pub mod system;

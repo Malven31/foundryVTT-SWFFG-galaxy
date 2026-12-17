@@ -43,6 +43,11 @@ impl Vec3 {
         let l = self.length();
         if l > 0.0 { self * (1.0 / l) } else { self }
     }
+
+    #[inline]
+    pub fn cross(self, o: Vec3) -> Vec3 {
+        Vec3::new(self.y * o.z - self.z * o.y, self.z * o.x - self.x * o.z, self.x * o.y - self.y * o.x)
+    }
 }
 
 impl Add for Vec3 {

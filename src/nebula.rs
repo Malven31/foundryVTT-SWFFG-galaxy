@@ -3,7 +3,7 @@
 //! Gas is smooth, so it is computed at reduced resolution and bilinearly
 //! upsampled, then added to the canvas as light.
 
-use rayon::prelude::*;
+use crate::par::*;
 use serde::{Deserialize, Serialize};
 
 use crate::canvas::Canvas;

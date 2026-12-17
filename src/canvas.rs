@@ -4,7 +4,7 @@
 //! Premultiplied alpha lets one sprite carry both opaque content (a planet
 //! disk, alpha 1) and pure additive light (an atmosphere halo, alpha 0).
 
-use rayon::prelude::*;
+use crate::par::*;
 
 use crate::color::Color;
 use crate::rng::hash32;

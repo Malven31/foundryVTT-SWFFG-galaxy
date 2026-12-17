@@ -5,7 +5,7 @@
 //! emission, clouds, atmosphere rim + halo, and optional rings with mutual
 //! shadows. Rendering is supersampled and parallel over rows.
 
-use rayon::prelude::*;
+use crate::par::*;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::{PI, TAU};
 
@@ -96,20 +96,42 @@ pub struct PlanetParams {
     pub rings: Option<RingParams>,
 }
 
-/// City lights, glowing on the night side. Cities gather on lowlands and
-/// coasts, avoid ice, and spread over water only when `sea` allows it.
+/// City lights, glowing on the night side (and by day with `day`). Cities
+/// gather on lowlands and coasts, avoid ice, and spread over water only when
+/// `sea` allows it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct LightsParams {
     /// Share of the land in settled regions: 0 = uninhabited, 1 = one city
     /// covering the whole world (an ecumenopolis).
     pub coverage: f32,
-    /// How much cities spread over the sea (floating cities, sea platforms), 0..1.
+    /// How much cities spread over the sea, 0..1: sparse floating cities and
+    /// sea platforms at first; at 1 the cities cover the sea like the land.
     pub sea: f32,
     pub color: Color,
     pub intensity: f32,
+    /// How much the lights show on the day side, 0..1 (0 = only at night).
+    /// The brightest points show first.
+    pub day: f32,
+    /// A second light color, and the share of the districts that take it.
+    pub color2: Color,
+    pub color_mix: f32,
     /// Frequency of the settled regions: higher means more, smaller regions.
     pub scale: f32,
+    /// Shape of the cities inside settled regions.
+    pub pattern: LightPattern,
+    /// Size of the pattern: higher means smaller districts and blocks.
+    pub pattern_scale: f32,
+    /// A second pattern drawn over the first, at `overlay_mix` strength
+    /// (0 = none).
+    pub overlay: LightPattern,
+    pub overlay_mix: f32,
+    /// Size of the points of light the cities are made of (1 = default;
+    /// 0.5 = half as large, four times as many).
+    pub spot_size: f32,
+    /// How unequal the points are, 0..1: 0 = all alike, 1 = a few bright
+    /// ones among many faint ones.
+    pub variation: f32,
 }
 
 impl Default for LightsParams {
@@ -119,9 +141,79 @@ impl Default for LightsParams {
             sea: 0.0,
             color: Color::hex("#ffb45c").expect("valid color"),
             intensity: 1.2,
+            day: 0.0,
+            color2: Color::hex("#dfe8ff").expect("valid color"),
+            color_mix: 0.0,
             scale: 2.5,
+            pattern: LightPattern::Sprawl,
+            pattern_scale: 1.0,
+            overlay: LightPattern::Clusters,
+            overlay_mix: 0.0,
+            spot_size: 1.0,
+            variation: 0.7,
         }
     }
+}
+
+/// How city lights are laid out inside settled regions.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LightPattern {
+    /// Towns and the roads between them, grown organically.
+    #[default]
+    Sprawl,
+    /// Round districts with ring avenues and radial spokes.
+    Rings,
+    /// Square city blocks along a street grid.
+    Grid,
+    /// Highways linking bright hubs.
+    Web,
+    /// Scattered points: outposts, mining camps, landing fields.
+    Dots,
+    /// Glowing rings, broken arcs and chains of circles strung on long
+    /// lines.
+    Arcs,
+    /// Long traffic lanes circling the world, bright where they cross.
+    Lanes,
+    /// A honeycomb of walled cells (hive cities).
+    Hive,
+    /// Branching glowing veins (mines, undercities).
+    Veins,
+    /// Star-shaped capitals: long avenues radiating from bright cores.
+    Radial,
+    /// Circuit-board traces and pads (factory worlds).
+    Circuit,
+    /// Terraced cities following the elevation lines.
+    Contours,
+    /// Metropolises: dense clusters of lights fading out from bright cores.
+    Clusters,
+    /// City belts along the parallels, linked north to south.
+    Bands,
+    /// Spiral districts winding around their hubs.
+    Spirals,
+    /// A tangle of curling streets around warped cells (Coruscant-like).
+    Filigree,
+}
+
+impl LightPattern {
+    pub const ALL: [LightPattern; 16] = [
+        Self::Sprawl,
+        Self::Rings,
+        Self::Grid,
+        Self::Web,
+        Self::Dots,
+        Self::Arcs,
+        Self::Lanes,
+        Self::Hive,
+        Self::Veins,
+        Self::Radial,
+        Self::Circuit,
+        Self::Contours,
+        Self::Clusters,
+        Self::Bands,
+        Self::Spirals,
+        Self::Filigree,
+    ];
 }
 
 /// Terrain / band generation and coloring.
@@ -148,7 +240,8 @@ pub struct SurfaceParams {
     pub ocean_coverage: f32,
     /// Liquid colors from deep (0) to shallow (1).
     pub ocean_gradient: Gradient,
-    /// Liquid self-illumination (lava seas glow on the night side).
+    /// Liquid self-illumination (lava seas glow on the night side). On banded
+    /// worlds the bright bands glow instead (hot giants).
     pub emission: f32,
     /// Specular highlight strength on liquid and on land.
     pub specular: f32,
@@ -167,6 +260,33 @@ pub struct SurfaceParams {
     /// Banded style: band features from pole to pole, and band-edge turbulence.
     pub bands: f32,
     pub turbulence: f32,
+    /// Banded style: oval storms swirling the bands (0 = none, 1 = many),
+    /// their size, and the color of their cores.
+    pub storms: f32,
+    pub storm_size: f32,
+    pub storm_color: Color,
+    /// Lakes scattered over the land in local hollows: the share of the land
+    /// they cover (0..1). They take the liquid colors.
+    pub lakes: f32,
+    /// Lake frequency: higher means more, smaller lakes.
+    pub lake_scale: f32,
+    /// A network of narrow lines across the land (0..1): canyons and rifts,
+    /// ice cracks, lava rivers or glowing veins.
+    pub cracks: f32,
+    /// Line frequency, width (0..1), color, glow and how deep they cut.
+    pub crack_scale: f32,
+    pub crack_width: f32,
+    pub crack_color: Color,
+    pub crack_glow: f32,
+    pub crack_depth: f32,
+    /// Wind-blown ripples over the lowlands (sand seas), 0..1, and their frequency.
+    pub dunes: f32,
+    pub dune_scale: f32,
+    /// Elevation steps: mesas, plateaus and stratified colors (0..1).
+    pub terraces: f32,
+    /// Climate zones: 0 = biomes follow the noise only, 1 = biome colors
+    /// gather around the equator and fade toward the poles.
+    pub zones: f32,
 }
 
 impl Default for SurfaceParams {
@@ -215,6 +335,21 @@ impl Default for SurfaceParams {
             bump: 0.5,
             bands: 8.0,
             turbulence: 0.5,
+            storms: 0.0,
+            storm_size: 1.0,
+            storm_color: Color::hex("#c4683e").expect("valid color"),
+            lakes: 0.0,
+            lake_scale: 6.0,
+            cracks: 0.0,
+            crack_scale: 3.0,
+            crack_width: 0.3,
+            crack_color: Color::hex("#2a1c14").expect("valid color"),
+            crack_glow: 0.0,
+            crack_depth: 0.3,
+            dunes: 0.0,
+            dune_scale: 1.0,
+            terraces: 0.0,
+            zones: 0.0,
         }
     }
 }
@@ -280,8 +415,8 @@ impl Default for AtmosphereParams {
             thickness: 0.035,
             density: 0.09,
             haze: 0.06,
-            glow: 0.14,
-            glow_size: 0.13,
+            glow: 0.07,
+            glow_size: 0.08,
         }
     }
 }
@@ -544,6 +679,8 @@ struct Shader<'a> {
     bump: f32,
     cloud_color: Color,
     lights: Color,
+    lights2: Color,
+    lights_day: f32,
     atm: Option<AtmosphereLook>,
     ring: Option<RingLook>,
 }
@@ -589,6 +726,8 @@ impl<'a> Shader<'a> {
             bump: params.surface.bump.max(0.0),
             cloud_color: params.clouds.color,
             lights: params.lights.color * params.lights.intensity.max(0.0),
+            lights2: params.lights.color2 * params.lights.intensity.max(0.0),
+            lights_day: params.lights.day.clamp(0.0, 1.0),
             atm,
             ring: params.rings.as_ref().map(|r| RingLook::new(params, r)),
         }
@@ -657,9 +796,13 @@ impl<'a> Shader<'a> {
             col = col + t.albedo * (t.emission * (1.0 - 0.5 * term));
         }
         if t.lights > 0.0 {
-            // City lights show once the sun has set; clouds veil them below.
+            // City lights shine once the sun has set. By day (`day`) the
+            // brightest points show in their own color, the dense districts
+            // faintly. Clouds veil both below.
             let night = 1.0 - smoothstep(-0.2, 0.06, geo);
-            col = col + self.lights * (t.lights * night);
+            let color = self.lights.lerp(self.lights2, t.light_tint);
+            let by_day = (1.0 - night) * self.lights_day * (t.lights * 2.0).min(1.0).powf(1.5);
+            col = col.lerp(color, by_day) + color * (t.lights * night);
         }
         if t.cloud > 0.0 {
             let lit_cloud = self.cloud_color * (self.light_color * direct + ambient);
@@ -759,6 +902,24 @@ mod tests {
         assert!(left[0] > right[0] * 5.0, "left {left:?} right {right:?}");
         // Corners are empty.
         assert_eq!(s.pixels[0][3], 0.0);
+    }
+
+    #[test]
+    fn city_lights_can_show_by_day() {
+        let mut p = presets::planet(PlanetKind::City);
+        p.seed = 3;
+        p.clouds.opacity = 0.0;
+        p.lights.day = 0.0;
+        // Fully lit: no night side at all.
+        let day = Lighting {
+            phase: 0.0,
+            ..Lighting::default()
+        };
+        let red = |p: &PlanetParams| render_planet(p, 40.0, &day, 1).sprite.pixels.iter().map(|px| px[0]).sum::<f32>();
+        let night_only = red(&p);
+        p.lights.day = 0.6;
+        let by_day = red(&p);
+        assert!(by_day > night_only * 1.05, "night only {night_only}, by day {by_day}");
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! The system's star: limb-darkened disk with granulation, sunspots and a
 //! soft outer glow.
 
-use rayon::prelude::*;
+use crate::par::*;
 use serde::{Deserialize, Serialize};
 
 use crate::canvas::Canvas;
@@ -23,6 +23,9 @@ pub struct SunParams {
     /// Center y (units from the top). Defaults to the orbit line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub y: Option<f32>,
+    /// Luminosity (Sun = 1). Not drawn: it sets each orbit's temperature,
+    /// which decides what worlds belong there (see `spacegen presets`).
+    pub luminosity: f32,
     /// Edge darkening (0..1).
     pub limb_darkening: f32,
     /// Surface mottling contrast and frequency.
@@ -50,6 +53,7 @@ impl Default for SunParams {
             radius: 210.0,
             x: -10.0,
             y: None,
+            luminosity: 1.0,
             limb_darkening: 0.08,
             granulation: 0.06,
             granulation_scale: 80.0,

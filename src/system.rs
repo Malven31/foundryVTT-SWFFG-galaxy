@@ -13,16 +13,17 @@
 //! star.
 
 use anyhow::{bail, Result};
-use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::asteroid::{self, BeltParams};
-use crate::canvas::Canvas;
+use crate::canvas::{Canvas, Sprite};
 use crate::color::Color;
 use crate::math::{lerp, OrbitArc};
 use crate::nebula::{self, NebulaParams};
+use crate::par::*;
 use crate::planet::{self, Lighting, PlanetParams, RenderedBody};
 use crate::starfield::{self, StarfieldParams};
 use crate::sun::{self, SunParams};
@@ -30,6 +31,9 @@ use crate::text::TextRenderer;
 
 /// Image height in units.
 pub const UNITS_PER_HEIGHT: f32 = 1000.0;
+
+/// Largest image width/height (the WebP limit).
+pub const MAX_DIMENSION: u32 = 16383;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -56,8 +60,72 @@ pub struct SystemConfig {
     pub sun: SunParams,
     pub orbit: OrbitStyle,
     pub text: TextStyle,
+    /// Adjustments applied on top of every planet and moon.
+    pub adjust: Adjust,
     /// Orbits from the star outward: planets and asteroid belts.
     pub bodies: Vec<Body>,
+}
+
+/// System-wide adjustments, applied on top of every planet and moon when the
+/// map is laid out and rendered. Bodies keep their own settings: these only
+/// scale or shift them, so a whole map can be restyled at once (and set back)
+/// without touching any body.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Adjust {
+    /// Radius multipliers for planets and for moons.
+    pub planet_size: f32,
+    pub moon_size: f32,
+    /// Added to every body's `hue_shift` (degrees).
+    pub hue_shift: f32,
+    /// Multiply every body's `saturation` and `brightness`.
+    pub saturation: f32,
+    pub brightness: f32,
+    /// Multiply cloud opacity, atmosphere intensity and city-light intensity.
+    pub clouds: f32,
+    pub atmosphere: f32,
+    pub lights: f32,
+}
+
+/// New maps draw planets a quarter larger and moons half again as large as
+/// their own sizes: bodies read well at a glance, and moons hold their own
+/// next to their planet.
+impl Default for Adjust {
+    fn default() -> Self {
+        Self {
+            planet_size: 1.25,
+            moon_size: 1.55,
+            ..Self::IDENTITY
+        }
+    }
+}
+
+impl Adjust {
+    /// No adjustment at all: bodies drawn exactly as set.
+    pub const IDENTITY: Adjust = Adjust {
+        planet_size: 1.0,
+        moon_size: 1.0,
+        hue_shift: 0.0,
+        saturation: 1.0,
+        brightness: 1.0,
+        clouds: 1.0,
+        atmosphere: 1.0,
+        lights: 1.0,
+    };
+
+    pub fn is_identity(&self) -> bool {
+        *self == Self::IDENTITY
+    }
+
+    /// Applies the color and air adjustments to one body's look.
+    pub fn apply(&self, look: &mut PlanetParams) {
+        look.hue_shift += self.hue_shift;
+        look.saturation *= self.saturation.max(0.0);
+        look.brightness *= self.brightness.max(0.0);
+        look.clouds.opacity = (look.clouds.opacity * self.clouds.max(0.0)).clamp(0.0, 1.0);
+        look.atmosphere.intensity *= self.atmosphere.max(0.0);
+        look.lights.intensity *= self.lights.max(0.0);
+    }
 }
 
 impl Default for SystemConfig {
@@ -77,6 +145,7 @@ impl Default for SystemConfig {
             sun: SunParams::default(),
             orbit: OrbitStyle::default(),
             text: TextStyle::default(),
+            adjust: Adjust::default(),
             bodies: Vec::new(),
         }
     }
@@ -394,6 +463,9 @@ pub struct PlanetEntry {
     /// Write the name with a marker (the featured world of the map).
     #[serde(default)]
     pub highlight: bool,
+    /// Editor flag: re-rolling the whole system keeps this body. Not drawn.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moons: Vec<MoonEntry>,
     #[serde(flatten)]
@@ -436,8 +508,15 @@ pub struct BeltEntry {
     pub x: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distance: Option<f32>,
+    /// Editor flag: re-rolling the whole system keeps this belt. Not drawn.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
     #[serde(flatten)]
     pub belt: BeltParams,
+}
+
+fn is_false(v: &bool) -> bool {
+    !v
 }
 
 /// `v > 0`, false for NaN.
@@ -446,8 +525,30 @@ fn positive(v: f32) -> bool {
 }
 
 impl SystemConfig {
+    /// The config as drawn: with [`Adjust`] applied to every planet and moon.
+    /// Borrows when there is nothing to adjust.
+    pub fn adjusted(&self) -> Cow<'_, SystemConfig> {
+        let a = &self.adjust;
+        if a.is_identity() {
+            return Cow::Borrowed(self);
+        }
+        let mut cfg = self.clone();
+        cfg.adjust = Adjust::IDENTITY;
+        for body in &mut cfg.bodies {
+            if let Body::Planet(p) = body {
+                p.radius *= a.planet_size.max(0.01);
+                a.apply(&mut p.look);
+                for m in &mut p.moons {
+                    m.radius *= a.moon_size.max(0.01);
+                    a.apply(&mut m.look);
+                }
+            }
+        }
+        Cow::Owned(cfg)
+    }
+
     pub fn validate(&self) -> Result<()> {
-        let max = crate::output::MAX_DIMENSION;
+        let max = MAX_DIMENSION;
         if !(16..=max).contains(&self.width) || !(16..=max).contains(&self.height) {
             bail!("width and height must be within 16..={max} pixels (WebP limit), got {}x{}", self.width, self.height);
         }
@@ -593,7 +694,7 @@ fn fit_gaps(want: &[f32], need: &[f32], span: f32) -> Vec<f32> {
 
 /// Where each moon sits on its planet's orbital arc: signed arc length from
 /// the planet (units, positive = below the orbit line).
-fn moon_offsets(p: &PlanetEntry, spacing: f32) -> Vec<f32> {
+pub(crate) fn moon_offsets(p: &PlanetEntry, spacing: f32) -> Vec<f32> {
     let mut edge_below = p.radius;
     let mut edge_above = p.radius;
     p.moons
@@ -616,25 +717,29 @@ fn moon_offsets(p: &PlanetEntry, spacing: f32) -> Vec<f32> {
 /// Spacing of the points that trace arcs (units).
 const ARC_STEP: f32 = 3.0;
 
-/// Resolved geometry, in units.
-struct Layout {
-    units: f32,
-    line_y: f32,
-    sun_x: f32,
-    sun_y: f32,
-    sun_edge: f32,
-    aspect: f32,
-    xs: Vec<f32>,
+/// Resolved geometry, in units (of an already [adjusted](SystemConfig::adjusted) config).
+pub(crate) struct Layout {
+    /// Pixels per unit at the config's output size.
+    pub(crate) units: f32,
+    /// Image width in units.
+    pub(crate) width: f32,
+    pub(crate) line_y: f32,
+    pub(crate) sun_x: f32,
+    pub(crate) sun_y: f32,
+    pub(crate) sun_edge: f32,
+    pub(crate) aspect: f32,
+    pub(crate) xs: Vec<f32>,
     /// Per body, each moon's signed arc length along the body's orbit.
-    moons: Vec<Vec<f32>>,
+    pub(crate) moons: Vec<Vec<f32>>,
 }
 
 impl Layout {
-    fn new(cfg: &SystemConfig) -> Self {
+    pub(crate) fn new(cfg: &SystemConfig) -> Self {
         let units = cfg.height as f32 / UNITS_PER_HEIGHT;
         let line_y = cfg.orbit.y.unwrap_or(UNITS_PER_HEIGHT / 2.0);
         Self {
             units,
+            width: cfg.width_units(),
             line_y,
             sun_x: cfg.sun.x,
             sun_y: cfg.sun.y.unwrap_or(line_y),
@@ -653,7 +758,7 @@ impl Layout {
     }
 
     /// The orbit around the star through `x` on the orbit line.
-    fn orbit(&self, x: f32) -> OrbitArc {
+    pub(crate) fn orbit(&self, x: f32) -> OrbitArc {
         OrbitArc {
             x,
             y: self.line_y,
@@ -663,7 +768,7 @@ impl Layout {
     }
 
     /// Center of the moon `s` along the orbit of body `i`.
-    fn moon_center(&self, i: usize, s: f32) -> (f32, f32) {
+    pub(crate) fn moon_center(&self, i: usize, s: f32) -> (f32, f32) {
         self.orbit(self.xs[i]).point(s, 0.0)
     }
 }
@@ -675,35 +780,61 @@ pub struct RenderOutput {
     pub warnings: Vec<String>,
 }
 
+/// Wall-clock laps. WebAssembly has no clock in `std`: there, no laps.
 struct Stopwatch {
-    last: Instant,
+    last: Option<Instant>,
     laps: Vec<(&'static str, Duration)>,
+}
+
+fn clock() -> Option<Instant> {
+    if cfg!(target_arch = "wasm32") { None } else { Some(Instant::now()) }
 }
 
 impl Stopwatch {
     fn new() -> Self {
         Self {
-            last: Instant::now(),
+            last: clock(),
             laps: Vec::new(),
         }
     }
 
     fn lap(&mut self, name: &'static str) {
-        let now = Instant::now();
-        self.laps.push((name, now - self.last));
-        self.last = now;
+        if let (Some(last), Some(now)) = (self.last, clock()) {
+            self.laps.push((name, now - last));
+            self.last = Some(now);
+        }
     }
 }
 
-struct Job<'a> {
-    look: &'a PlanetParams,
-    radius: f32,
-    x: f32,
-    y: f32,
+/// Where the font for titles and labels comes from.
+#[derive(Clone, Copy, Debug)]
+pub enum FontSource<'a> {
+    /// `text.font` (a relative path is resolved from the directory given),
+    /// else a system font.
+    Files(Option<&'a Path>),
+    /// The bytes of a .ttf/.otf file (`text.font` is ignored).
+    Bytes(&'a [u8]),
+}
+
+/// One planet or moon of a system image: what to render and where, in pixels.
+#[derive(Clone, Debug)]
+pub struct BodyJob {
+    pub look: PlanetParams,
+    /// Body radius and center (pixels).
+    pub radius: f32,
+    pub x: f32,
+    pub y: f32,
+    pub supersample: usize,
+}
+
+impl BodyJob {
+    pub fn render(&self, lighting: &Lighting) -> RenderedBody {
+        planet::render_planet(&self.look, self.radius, lighting, self.supersample)
+    }
 }
 
 /// Small bodies need more supersampling to stay smooth.
-fn supersample_for(base: u32, radius_px: f32) -> usize {
+pub fn supersample_for(base: u32, radius_px: f32) -> usize {
     let base = base.max(1) as usize;
     if radius_px < 16.0 {
         base.max(4)
@@ -714,94 +845,141 @@ fn supersample_for(base: u32, radius_px: f32) -> usize {
     }
 }
 
-/// Renders a system. `base_dir` resolves a relative `text.font` path.
-pub fn render_system(cfg: &SystemConfig, base_dir: Option<&Path>) -> Result<RenderOutput> {
-    cfg.validate()?;
-    let mut sw = Stopwatch::new();
-    let layout = Layout::new(cfg);
-    let mut warnings = placement_warnings_at(cfg, &layout.xs);
-    warnings.extend(crowding_warning(cfg, &layout.xs));
-    let u = layout.units;
+/// The planets and moons of a system image, each planet before its moons:
+/// the jobs [`finish_system`] expects sprites for.
+pub fn body_jobs(cfg: &SystemConfig) -> Vec<BodyJob> {
+    let cfg = cfg.adjusted();
+    jobs_at(&cfg, &Layout::new(&cfg))
+}
 
+fn jobs_at(cfg: &SystemConfig, layout: &Layout) -> Vec<BodyJob> {
+    let u = layout.units;
+    let job = |look: &PlanetParams, radius: f32, (x, y): (f32, f32)| {
+        let r = radius * u;
+        BodyJob {
+            look: look.clone(),
+            radius: r,
+            x: x * u,
+            y: y * u,
+            supersample: supersample_for(cfg.supersample, r),
+        }
+    };
     let mut jobs = Vec::new();
     for (i, body) in cfg.bodies.iter().enumerate() {
         if let Body::Planet(p) = body {
-            jobs.push(Job {
-                look: &p.look,
-                radius: p.radius,
-                x: layout.xs[i],
-                y: layout.line_y,
-            });
+            jobs.push(job(&p.look, p.radius, (layout.xs[i], layout.line_y)));
             for (m, &s) in p.moons.iter().zip(&layout.moons[i]) {
-                let (x, y) = layout.moon_center(i, s);
-                jobs.push(Job {
-                    look: &m.look,
-                    radius: m.radius,
-                    x,
-                    y,
-                });
+                jobs.push(job(&m.look, m.radius, layout.moon_center(i, s)));
             }
         }
     }
+    jobs
+}
 
+/// Renders a system. `base_dir` resolves a relative `text.font` path.
+pub fn render_system(cfg: &SystemConfig, base_dir: Option<&Path>) -> Result<RenderOutput> {
+    render_system_with(cfg, FontSource::Files(base_dir))
+}
+
+/// Renders a system, taking titles and labels from `font`.
+pub fn render_system_with(cfg: &SystemConfig, font: FontSource) -> Result<RenderOutput> {
+    cfg.validate()?;
+    let cfg = &*cfg.adjusted();
+    let mut sw = Stopwatch::new();
+    let layout = Layout::new(cfg);
+    let jobs = jobs_at(cfg, &layout);
     // Background and bodies are independent: render them concurrently.
-    let mut canvas = Canvas::new(cfg.width as usize, cfg.height as usize, cfg.background.color);
-    let (rendered, ()) = rayon::join(
-        || {
-            jobs.par_iter()
-                .map(|j| {
-                    let r = j.radius * u;
-                    planet::render_planet(j.look, r, &cfg.lighting, supersample_for(cfg.supersample, r))
-                })
-                .collect::<Vec<RenderedBody>>()
-        },
-        || {
-            render_band(&mut canvas, &cfg.background.band, layout.line_y * u, u);
-            for neb in &cfg.background.nebulas {
-                nebula::render(&mut canvas, neb, u);
-            }
-            starfield::render(&mut canvas, &cfg.background.stars, u);
-            sun::render(&mut canvas, &cfg.sun, layout.sun_x * u, layout.sun_y * u, u);
-        },
+    let (sprites, mut canvas) = join(
+        || jobs.par_iter().map(|j| j.render(&cfg.lighting).sprite).collect::<Vec<Sprite>>(),
+        || render_backdrop(cfg, cfg.width as usize, cfg.height as usize),
     );
     sw.lap("background + bodies");
-
-    if cfg.orbit.visible {
-        draw_orbit_arcs(&mut canvas, cfg, &layout);
-        draw_orbit_line(&mut canvas, cfg, &layout);
-        draw_moon_lines(&mut canvas, cfg, &layout);
-    }
-    for (i, body) in cfg.bodies.iter().enumerate() {
-        if let Body::Belt(b) = body {
-            asteroid::render_belt(&mut canvas, &b.belt, &layout.orbit(layout.xs[i]), u, &cfg.lighting);
-        }
-    }
-    sw.lap("orbits + belts");
-
-    for (job, body) in jobs.iter().zip(&rendered) {
-        canvas.composite_centered(&body.sprite, job.x * u, job.y * u);
-    }
-
-    let wants_text = !cfg.title.is_empty()
-        || !cfg.subtitle.is_empty()
-        || cfg.bodies.iter().any(|b| match b {
-            Body::Planet(p) => p.label || p.highlight || p.moons.iter().any(|m| m.label),
-            Body::Belt(_) => false,
-        });
-    if wants_text {
-        let font_path = cfg.text.font.as_ref().map(|f| resolve(base_dir, f));
-        match TextRenderer::load(font_path.as_deref())? {
-            Some(mut text) => draw_text(&mut canvas, cfg, &layout, &mut text),
-            None => warnings.push("no usable font found, text skipped (set text.font to a .ttf/.otf file)".into()),
-        }
-    }
-    sw.lap("composite + text");
-
+    let warnings = finish_at(cfg, &layout, &mut canvas, &jobs, &sprites, font, &mut sw)?;
     Ok(RenderOutput {
         canvas,
         timings: sw.laps,
         warnings,
     })
+}
+
+/// Everything under the cartography, at `width` x `height` pixels: the
+/// background color, the light band, nebulas, stars and the star. Smaller
+/// sizes give previews (lengths scale with the height).
+pub fn render_backdrop(cfg: &SystemConfig, width: usize, height: usize) -> Canvas {
+    let u = height as f32 / UNITS_PER_HEIGHT;
+    let line_y = cfg.orbit.y.unwrap_or(UNITS_PER_HEIGHT / 2.0);
+    let mut canvas = Canvas::new(width, height, cfg.background.color);
+    render_band(&mut canvas, &cfg.background.band, line_y * u, u);
+    for neb in &cfg.background.nebulas {
+        nebula::render(&mut canvas, neb, u);
+    }
+    starfield::render(&mut canvas, &cfg.background.stars, u);
+    sun::render(&mut canvas, &cfg.sun, cfg.sun.x * u, cfg.sun.y.unwrap_or(line_y) * u, u);
+    canvas
+}
+
+/// Completes a system image over its [backdrop](render_backdrop): draws the
+/// cartography and belts, composites `sprites` (one per [`body_jobs`] entry,
+/// in order) and writes the text. Returns the warnings.
+pub fn finish_system(cfg: &SystemConfig, canvas: &mut Canvas, sprites: &[Sprite], font: FontSource) -> Result<Vec<String>> {
+    let cfg = &*cfg.adjusted();
+    let layout = Layout::new(cfg);
+    let jobs = jobs_at(cfg, &layout);
+    if sprites.len() != jobs.len() {
+        bail!("expected {} body sprites, got {}", jobs.len(), sprites.len());
+    }
+    finish_at(cfg, &layout, canvas, &jobs, sprites, font, &mut Stopwatch::new())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_at(
+    cfg: &SystemConfig,
+    layout: &Layout,
+    canvas: &mut Canvas,
+    jobs: &[BodyJob],
+    sprites: &[Sprite],
+    font: FontSource,
+    sw: &mut Stopwatch,
+) -> Result<Vec<String>> {
+    let mut warnings = placement_warnings_at(cfg, &layout.xs);
+    warnings.extend(crowding_warning(cfg, &layout.xs));
+    let u = layout.units;
+    draw_cartography(canvas, cfg, layout, &cartography(cfg, layout));
+    for (i, body) in cfg.bodies.iter().enumerate() {
+        if let Body::Belt(b) = body {
+            asteroid::render_belt(canvas, &b.belt, &layout.orbit(layout.xs[i]), u, &cfg.lighting);
+        }
+    }
+    sw.lap("orbits + belts");
+
+    for (job, sprite) in jobs.iter().zip(sprites) {
+        canvas.composite_centered(sprite, job.x, job.y);
+    }
+    if wants_text(cfg) {
+        let text = match font {
+            FontSource::Files(dir) => {
+                let path = cfg.text.font.as_ref().map(|f| resolve(dir, f));
+                TextRenderer::load(path.as_deref())?
+            }
+            FontSource::Bytes(bytes) => Some(TextRenderer::from_bytes(bytes.to_vec())?),
+        };
+        match text {
+            Some(mut text) => draw_text(canvas, cfg, layout, &mut text),
+            None => warnings.push("no usable font found, text skipped (set text.font to a .ttf/.otf file)".into()),
+        }
+    }
+    sw.lap("composite + text");
+    Ok(warnings)
+}
+
+/// Whether the config writes anything on the image.
+pub fn wants_text(cfg: &SystemConfig) -> bool {
+    !cfg.title.is_empty()
+        || !cfg.subtitle.is_empty()
+        || cfg.bodies.iter().any(|b| match b {
+            Body::Planet(p) => p.label || p.highlight || p.moons.iter().any(|m| m.label),
+            Body::Belt(_) => false,
+        })
 }
 
 fn resolve(base_dir: Option<&Path>, file: &str) -> PathBuf {
@@ -827,7 +1005,7 @@ pub fn placement_warnings(cfg: &SystemConfig) -> Vec<String> {
     placement_warnings_at(cfg, &Layout::new(cfg).xs)
 }
 
-fn placement_warnings_at(cfg: &SystemConfig, xs: &[f32]) -> Vec<String> {
+pub(crate) fn placement_warnings_at(cfg: &SystemConfig, xs: &[f32]) -> Vec<String> {
     let mut planets: Vec<(f32, usize, &PlanetEntry)> = cfg
         .bodies
         .iter()
@@ -860,7 +1038,7 @@ fn placement_warnings_at(cfg: &SystemConfig, xs: &[f32]) -> Vec<String> {
 }
 
 /// Reports bodies that had to overlap because the span is too small.
-fn crowding_warning(cfg: &SystemConfig, xs: &[f32]) -> Option<String> {
+pub(crate) fn crowding_warning(cfg: &SystemConfig, xs: &[f32]) -> Option<String> {
     let crowded = cfg
         .bodies
         .windows(2)
@@ -886,10 +1064,55 @@ fn subtract((a, b): (f32, f32), (g0, g1): (f32, f32)) -> Vec<(f32, f32)> {
     out
 }
 
-fn draw_orbit_line(canvas: &mut Canvas, cfg: &SystemConfig, layout: &Layout) {
+/// The cartography as vector data, in units: what system images draw, and
+/// what an editor can draw itself at any zoom.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct Cartography {
+    /// Dashes of the orbit line, `[x0, x1]` along the line.
+    pub dashes: Vec<[f32; 2]>,
+    /// Moon lines: polylines along each planet's orbital arc.
+    pub moon_lines: Vec<Vec<[f32; 2]>>,
+    /// Orbital arc dots: `[x, y, opacity]`.
+    pub dots: Vec<[f32; 3]>,
+}
+
+/// Lines and dots of the map (none when `orbit.visible` is off). `layout.units`
+/// sets the pixel thresholds: dashes at least a pixel long, no slivers.
+pub(crate) fn cartography(cfg: &SystemConfig, layout: &Layout) -> Cartography {
+    if !cfg.orbit.visible {
+        return Cartography::default();
+    }
+    Cartography {
+        dashes: orbit_dashes(cfg, layout),
+        moon_lines: moon_lines(cfg, layout),
+        dots: arc_dots(cfg, layout),
+    }
+}
+
+fn draw_cartography(canvas: &mut Canvas, cfg: &SystemConfig, layout: &Layout, carto: &Cartography) {
     let o = &cfg.orbit;
+    let a = &o.arcs;
     let u = layout.units;
+    let dot_r = (a.dot * 0.5 * u).max(0.5);
+    for &[x, y, alpha] in &carto.dots {
+        canvas.disc(x * u, y * u, dot_r, a.color, alpha);
+    }
     let y = layout.line_y * u;
+    let width = (o.width * u).max(0.6);
+    for &[x0, x1] in &carto.dashes {
+        canvas.line(x0 * u, y, x1 * u, y, width, o.color, o.opacity);
+    }
+    let width = (o.moon_line_width * u).max(0.6);
+    for line in &carto.moon_lines {
+        let pts: Vec<(f32, f32)> = line.iter().map(|&[x, y]| (x * u, y * u)).collect();
+        canvas.polyline(&pts, width, o.color, o.opacity);
+    }
+}
+
+/// Dashes of the orbit line, interrupted `margin` before each planet.
+fn orbit_dashes(cfg: &SystemConfig, layout: &Layout) -> Vec<[f32; 2]> {
+    let o = &cfg.orbit;
+    let px = 1.0 / layout.units; // one pixel, in units
     let gaps: Vec<(f32, f32)> = cfg
         .bodies
         .iter()
@@ -897,39 +1120,35 @@ fn draw_orbit_line(canvas: &mut Canvas, cfg: &SystemConfig, layout: &Layout) {
         .filter_map(|(b, &x)| match b {
             Body::Planet(p) => {
                 let half = p.radius * p.look.extents().0 + o.margin;
-                Some(((x - half) * u, (x + half) * u))
+                Some((x - half, x + half))
             }
             Body::Belt(_) => None,
         })
         .collect();
-    let start = ((layout.sun_edge + o.margin) * u).max(0.0);
-    let end = canvas.width as f32;
-    let dash = (o.dash * u).max(1.0);
-    let period = dash + (o.gap * u).max(0.0);
-    let width = (o.width * u).max(0.6);
+    let start = (layout.sun_edge + o.margin).max(0.0);
+    let end = layout.width;
+    let dash = o.dash.max(px);
+    let period = dash + o.gap.max(0.0);
+    let mut out = Vec::new();
     let mut s = start;
     while s < end {
         let mut pieces = vec![(s, (s + dash).min(end))];
         for &g in &gaps {
             pieces = pieces.into_iter().flat_map(|p| subtract(p, g)).collect();
         }
-        for (a, b) in pieces {
-            if b - a > 0.5 {
-                canvas.line(a, y, b, y, width, o.color, o.opacity);
-            }
-        }
+        out.extend(pieces.into_iter().filter(|(a, b)| b - a > 0.5 * px).map(|(a, b)| [a, b]));
         s += period;
     }
+    out
 }
 
 /// Moon lines follow the planet's orbital arc from the planet to each moon,
 /// leaving the same `margin` of empty space around every body as the dashed
 /// orbit line does.
-fn draw_moon_lines(canvas: &mut Canvas, cfg: &SystemConfig, layout: &Layout) {
+fn moon_lines(cfg: &SystemConfig, layout: &Layout) -> Vec<Vec<[f32; 2]>> {
     let o = &cfg.orbit;
-    let u = layout.units;
-    let width = (o.moon_line_width * u).max(0.6);
     let margin = o.margin.max(0.0);
+    let mut out = Vec::new();
     for (i, body) in cfg.bodies.iter().enumerate() {
         let Body::Planet(p) = body else {
             continue;
@@ -949,14 +1168,13 @@ fn draw_moon_lines(canvas: &mut Canvas, cfg: &SystemConfig, layout: &Layout) {
             for (s, r) in chain {
                 let to = s - sign * (r + margin);
                 if (to - from) * sign > 0.0 {
-                    let pts: Vec<(f32, f32)> =
-                        orbit.polyline(from, to, ARC_STEP).into_iter().map(|(x, y)| (x * u, y * u)).collect();
-                    canvas.polyline(&pts, width, o.color, o.opacity);
+                    out.push(orbit.polyline(from, to, ARC_STEP).into_iter().map(|(x, y)| [x, y]).collect());
                 }
                 from = s + sign * (r + margin);
             }
         }
     }
+    out
 }
 
 /// An area the orbital arcs keep clear of (units).
@@ -1029,15 +1247,14 @@ fn keepouts(cfg: &SystemConfig, layout: &Layout) -> Vec<Keepout> {
 
 /// Dotted arcs of each planet's orbit, brightest at the planet and fading out
 /// along the orbit. They stop short of every body and moon line.
-fn draw_orbit_arcs(canvas: &mut Canvas, cfg: &SystemConfig, layout: &Layout) {
+fn arc_dots(cfg: &SystemConfig, layout: &Layout) -> Vec<[f32; 3]> {
     let a = &cfg.orbit.arcs;
+    let mut out = Vec::new();
     if !a.visible || a.opacity <= 0.0 || a.length <= 0.0 || a.spacing <= 0.0 {
-        return;
+        return out;
     }
-    let u = layout.units;
     let keepouts = keepouts(cfg, layout);
-    let dot_r = (a.dot * 0.5 * u).max(0.5);
-    let (w, h) = (canvas.width as f32 / u, UNITS_PER_HEIGHT);
+    let (w, h) = (layout.width, UNITS_PER_HEIGHT);
     let steps = (a.length / a.spacing).ceil() as usize;
     for (i, body) in cfg.bodies.iter().enumerate() {
         if !matches!(body, Body::Planet(_)) {
@@ -1056,10 +1273,11 @@ fn draw_orbit_arcs(canvas: &mut Canvas, cfg: &SystemConfig, layout: &Layout) {
                 if keepouts.iter().any(|k| k.contains(x, y)) {
                     continue;
                 }
-                canvas.disc(x * u, y * u, dot_r, a.color, alpha);
+                out.push([x, y, alpha]);
             }
         }
     }
+    out
 }
 
 /// Outline of the highlight marker: a straight top edge from `cx - hw` to
@@ -1142,6 +1360,7 @@ mod tests {
             distance: None,
             label: false,
             highlight: false,
+            locked: false,
             moons: Vec::new(),
             look: presets::planet(kind),
         })

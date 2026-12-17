@@ -3,8 +3,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use std::path::Path;
 
-/// Largest width/height WebP supports.
-pub const MAX_DIMENSION: u32 = 16383;
+pub use crate::system::MAX_DIMENSION;
 
 #[derive(Clone, Copy, Debug)]
 pub struct WebpOptions {
@@ -51,6 +50,11 @@ fn write(path: &Path, bytes: &[u8]) -> Result<usize> {
     }
     std::fs::write(path, bytes).with_context(|| format!("cannot write {}", path.display()))?;
     Ok(bytes.len())
+}
+
+/// Encodes 8-bit RGB to WebP in memory.
+pub fn encode_rgb(rgb: &[u8], width: u32, height: u32, opts: WebpOptions) -> Result<Vec<u8>> {
+    encode(rgb, width, height, false, opts)
 }
 
 /// Encodes 8-bit RGB and writes it; returns the file size in bytes.

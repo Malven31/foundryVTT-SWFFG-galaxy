@@ -29,9 +29,7 @@ x = -10           # center just past the left edge
 
 [background]
 color = "#030303"
-
-[background.stars]
-density = 2200
+# The starry sky is the same on every map: [background.stars] tunes it.
 
 [background.band]   # faint light along the orbital plane
 intensity = 0.004
@@ -51,6 +49,10 @@ clearance = 45    # minimum empty space between neighbors
 [orbit.arcs]      # faint dotted orbits fading out from each planet
 opacity = 0.32
 length = 360
+
+[adjust]          # draw the bodies at exactly the sizes below
+planet_size = 1.0
+moon_size = 1.0
 
 [[bodies]]
 name = "Eriadu I"

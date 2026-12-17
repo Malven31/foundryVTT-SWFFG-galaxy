@@ -5,16 +5,28 @@
 //! poles) and can be exported for use in 3D tools. Thresholds such as sea
 //! level and cloud cover are given as area fractions and resolved with
 //! area-weighted quantiles, which keeps parameters intuitive.
+//!
+//! Every world is built from the same layers, each off by default:
+//!
+//! - terrain (height field) or latitude bands, colored by gradients;
+//! - biomes, optionally gathered by latitude (climate zones);
+//! - oceans, and lakes in local hollows;
+//! - terraces (mesas), dunes, craters, polar caps and snow;
+//! - a crack network (canyons, ice cracks, lava rivers, glowing veins);
+//! - storms swirling the bands of giants;
+//! - city lights: many points of light of uneven brightness, laid out in
+//!   sixteen patterns (plus an overlay), in two colors, on land, sea or sky;
+//! - and clouds.
 
-use rayon::prelude::*;
+use crate::par::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::canvas::Canvas;
 use crate::color::{Color, Ramp};
 use crate::math::{lerp, smoothstep, Vec3};
-use crate::noise::Noise;
-use crate::planet::{PlanetParams, SurfaceStyle};
-use crate::rng::derive_seed;
+use crate::noise::{Cell, Noise};
+use crate::planet::{LightPattern, LightsParams, PlanetParams, SurfaceStyle};
+use crate::rng::{derive_seed, Rng};
 
 /// One texel: surface color plus the maps the sphere shader needs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -24,8 +36,10 @@ pub struct Texel {
     pub height: f32,
     pub specular: f32,
     pub emission: f32,
-    /// City lights (night side only).
+    /// City lights (night side; by day too with `lights.day`).
     pub lights: f32,
+    /// Which light color: 0 = `lights.color`, 1 = `lights.color2`.
+    pub light_tint: f32,
     /// Cloud opacity.
     pub cloud: f32,
 }
@@ -39,6 +53,7 @@ impl Texel {
             specular: lerp(self.specular, o.specular, t),
             emission: lerp(self.emission, o.emission, t),
             lights: lerp(self.lights, o.lights, t),
+            light_tint: lerp(self.light_tint, o.light_tint, t),
             cloud: lerp(self.cloud, o.cloud, t),
         }
     }
@@ -57,6 +72,11 @@ pub struct PlanetTexture {
 pub fn sphere_point(u: f32, v: f32) -> Vec3 {
     let lon = (u - 0.5) * TAU;
     let lat = (0.5 - v) * PI;
+    from_lat_lon(lat, lon)
+}
+
+#[inline]
+fn from_lat_lon(lat: f32, lon: f32) -> Vec3 {
     let (slat, clat) = lat.sin_cos();
     let (slon, clon) = lon.sin_cos();
     Vec3::new(clat * slon, slat, clat * clon)
@@ -134,10 +154,70 @@ struct Fields {
     h: f32,
     m: f32,
     c: f32,
-    /// Settled regions, and the fine grain of towns and roads (0..1).
+    /// Settled regions; inside them, the city lights (spots), the density
+    /// of the pattern (0..1) and its second color share (0..1). Cities are
+    /// only drawn where settled.
     l: f32,
     d: f32,
+    g: f32,
+    t: f32,
+    /// Lake noise, crack lines (0..1), dune ripples (0..1), storm cores (0..1).
+    lk: f32,
+    k: f32,
+    u: f32,
+    s: f32,
 }
+
+/// An oval storm of a banded world (angles in radians).
+struct Storm {
+    lat: f32,
+    lon: f32,
+    size: f32,
+    spin: f32,
+}
+
+/// How strongly lakes prefer low ground over the lake noise alone.
+const LAKE_LOWLAND: f32 = 0.8;
+
+/// Width of the streets, avenues and rings of city patterns, in radians.
+const LINE: f32 = 0.006;
+/// Faint glow over settled regions, between the points of light.
+const CITY_GLOW: f32 = 0.02;
+/// Glow of the densest structures (streets, rings) between their points.
+const STREET_GLOW: f32 = 0.25;
+/// Share of the points of a district lit in the other color, when there
+/// are two.
+const SPOT_FLIP: f32 = 0.06;
+
+/// One size of the points of light cities are made of.
+struct SpotSize {
+    /// Points per radian (one per cell of a jittered grid).
+    freq: f32,
+    /// Share of the light this size gives at density `x`: `weight * x^power`
+    /// (before the shares are normalized).
+    weight: f32,
+    power: i32,
+    /// Mean brightness of a point.
+    gain: f32,
+}
+
+/// Large bright points where the pattern is dense, many small faint ones
+/// wherever it is not empty.
+const SPOT_SIZES: [SpotSize; 3] = [
+    SpotSize { freq: 45.0, weight: 0.55, power: 2, gain: 2.4 },
+    SpotSize { freq: 100.0, weight: 0.3, power: 1, gain: 1.5 },
+    SpotSize { freq: 220.0, weight: 0.15, power: 0, gain: 0.8 },
+];
+/// Mean light of the points at density 1; it goes as the density squared,
+/// like the glow of the streets, so lines too fine for a texel can be
+/// dimmed without losing light (see `Noises::line`).
+const SPOT_LIGHT: f32 = 0.35;
+/// Radius of a point, in cells of its grid.
+const SPOT_R: f32 = 0.25;
+/// Light of one point per unit volume of its grid (a Gaussian of radius
+/// `SPOT_R`, pi^1.5 r^3, cut off at twice that radius): the mean light of
+/// points lit everywhere.
+const SPOT_VOLUME: f32 = 5.568_328 * SPOT_R * SPOT_R * SPOT_R * 0.954;
 
 struct Noises {
     terrain: Noise,
@@ -149,10 +229,54 @@ struct Noises {
     cloud_warp: Noise,
     city: Noise,
     town: Noise,
+    lake: Noise,
+    crack: Noise,
+    dune: Noise,
+    /// Which districts take the second light color.
+    tint: Noise,
+    /// Where the spots of light of each size sit.
+    spot: [Noise; 3],
+    storms: Vec<Storm>,
+    /// Axes of the great circles traffic lanes follow.
+    lanes: Vec<Vec3>,
+    /// Angular size of a texel: thin lines are never thinner, so they stay
+    /// smooth at any resolution without moving.
+    px: f32,
+    /// City light goes as the pattern's value to the power 1 / `line_root`.
+    line_root: f32,
 }
 
 impl Noises {
-    fn new(seed: u64) -> Self {
+    fn new(params: &PlanetParams, width: usize) -> Self {
+        let seed = params.seed;
+        let mut rng = Rng::new(derive_seed(seed, 16));
+        let lanes = (0..24)
+            .map(|_| {
+                let z = rng.range(-1.0, 1.0);
+                let a = rng.range(0.0, TAU);
+                let r = (1.0 - z * z).max(0.0).sqrt();
+                Vec3::new(r * a.cos(), r * a.sin(), z)
+            })
+            .collect();
+        let s = &params.surface;
+        let storms = if s.style == SurfaceStyle::Banded && s.storms > 0.0 {
+            let mut rng = Rng::new(derive_seed(seed, 14));
+            let n = 1 + (s.storms.clamp(0.0, 1.0) * 7.0).round() as usize;
+            (0..n)
+                .map(|i| {
+                    // The first storm is the great one, the others smaller.
+                    let big = if i == 0 { 1.0 } else { rng.range(0.3, 0.65) };
+                    Storm {
+                        lat: rng.range(-0.9, 0.9),
+                        lon: rng.range(-PI, PI),
+                        size: s.storm_size.max(0.05) * 0.16 * big * rng.range(0.85, 1.15),
+                        spin: if rng.chance(0.75) { 1.0 } else { -1.0 },
+                    }
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         Self {
             terrain: Noise::new(derive_seed(seed, 1)),
             warper: Noise::new(derive_seed(seed, 2)),
@@ -163,6 +287,17 @@ impl Noises {
             cloud_warp: Noise::new(derive_seed(seed, 7)),
             city: Noise::new(derive_seed(seed, 8)),
             town: Noise::new(derive_seed(seed, 9)),
+            lake: Noise::new(derive_seed(seed, 10)),
+            crack: Noise::new(derive_seed(seed, 11)),
+            dune: Noise::new(derive_seed(seed, 12)),
+            tint: Noise::new(derive_seed(seed, 15)),
+            spot: [17, 18, 19].map(|k| Noise::new(derive_seed(seed, k))),
+            storms,
+            lanes,
+            px: TAU / width.max(16) as f32,
+            // Light goes as the density squared; the density as the pattern
+            // (world-cities) or its square (towns gather on it); see `city`.
+            line_root: 1.0 / (2.0 * (2.0 - smoothstep(0.6, 1.0, params.lights.coverage))),
         }
     }
 
@@ -187,21 +322,26 @@ impl Noises {
                         freq *= 2.1;
                     }
                 }
+                if s.cracks > 0.0 {
+                    out.k = self.cracks(p, params);
+                    h -= out.k * s.crack_depth * 0.2;
+                }
                 out.h = h;
-                if s.biome_mix > 0.0 || s.ice_caps > 0.0 {
+                if s.biome_mix > 0.0 || s.ice_caps > 0.0 || s.zones > 0.0 {
                     out.m = self.biome.fbm(p * s.biome_scale, 4, 2.0, 0.5);
                 }
-                let lt = &params.lights;
-                if lt.coverage > 0.0 {
-                    let q = self.city.warp(p * lt.scale.max(0.1), 0.5, 2);
-                    out.l = self.city.fbm(q, 4, 2.0, 0.5);
-                    // Towns and the roads between them, at a fixed size on the sphere.
-                    let towns = self.town.fbm(p * 48.0, 4, 2.1, 0.55);
-                    let roads = self.town.ridged(p * 16.0 + Vec3::new(5.3, -2.1, 7.7), 3, 2.2, 0.5);
-                    out.d = smoothstep(0.08, 0.4, towns).max(smoothstep(0.9, 0.98, roads) * 0.5);
+                if s.lakes > 0.0 {
+                    out.lk = self.lake.fbm(p * s.lake_scale.max(0.1), 4, 2.0, 0.5);
+                }
+                if s.dunes > 0.0 {
+                    let dq = self.dune.warp(p * (5.0 * s.dune_scale.max(0.05)), 0.5, 2);
+                    // Ridges long along the parallels, packed north to south.
+                    out.u = self.dune.ridged(Vec3::new(dq.x * 0.6, dq.y * 4.0, dq.z * 0.6) * 3.0, 3, 2.0, 0.5);
                 }
             }
             SurfaceStyle::Banded => {
+                let (p, storm) = self.swirl(p);
+                out.s = storm;
                 let lat_n = p.y.clamp(-1.0, 1.0).asin() / FRAC_PI_2;
                 // Zonal winds: eddies are long in longitude and thin in latitude.
                 let zonal = Vec3::new(p.x, p.y * 3.0, p.z);
@@ -213,6 +353,13 @@ impl Noises {
                 out.h = band + streak;
             }
         }
+        let lt = &params.lights;
+        if lt.coverage > 0.0 {
+            // Settled regions (on giants: cities aloft); their pattern is
+            // drawn later, only where they are settled.
+            let q = self.city.warp(p * lt.scale.max(0.1), 0.5, 2);
+            out.l = self.city.fbm(q, 4, 2.0, 0.5);
+        }
         let c = &params.clouds;
         if c.opacity > 0.0 {
             let cp = Vec3::new(p.x, p.y * c.stretch, p.z) * c.scale;
@@ -221,6 +368,637 @@ impl Noises {
         }
         out
     }
+
+    /// Crack lines (0..1): the zero crossings of a warped noise form a
+    /// meandering network; a second noise keeps only part of it unless
+    /// `cracks` is high.
+    fn cracks(&self, p: Vec3, params: &PlanetParams) -> f32 {
+        let s = &params.surface;
+        let scale = s.crack_scale.max(0.1);
+        let cq = self.crack.warp(p * scale, 0.5, 2);
+        let n = self.crack.fbm(cq, 4, 2.0, 0.5);
+        let width = 0.006 + 0.05 * s.crack_width.clamp(0.0, 1.0);
+        let line = 1.0 - smoothstep(width * 0.35, width, n.abs());
+        if line <= 0.0 {
+            return 0.0;
+        }
+        let reach = self.crack.fbm(p * (scale * 0.4) + Vec3::new(9.1, 3.3, -4.7), 3, 2.0, 0.5);
+        let mask = smoothstep(-0.08, 0.08, reach + (s.cracks.clamp(0.0, 1.0) - 0.5) * 0.7);
+        line * mask
+    }
+
+    /// Swirls `p` around the storms of a banded world: returns the point to
+    /// sample the bands at, and how deep inside a storm core it is (0..1).
+    fn swirl(&self, p: Vec3) -> (Vec3, f32) {
+        if self.storms.is_empty() {
+            return (p, 0.0);
+        }
+        let mut lat = p.y.clamp(-1.0, 1.0).asin();
+        let mut lon = p.x.atan2(p.z);
+        let mut core: f32 = 0.0;
+        for st in &self.storms {
+            let c = st.lat.cos().max(0.2);
+            let mut dlon = lon - st.lon;
+            dlon -= TAU * (dlon / TAU).round();
+            // Local frame in radians of arc: east, north. Ovals are twice as
+            // wide as tall; the swirl turns in the oval's own frame.
+            let (x, y) = (dlon * c * 0.5, lat - st.lat);
+            let d = (x * x + y * y).sqrt() / st.size;
+            if d >= 1.6 {
+                continue;
+            }
+            let a = st.spin * 2.6 * (-d * d * 1.8).exp();
+            let (sa, ca) = a.sin_cos();
+            let (rx, ry) = (x * ca - y * sa, x * sa + y * ca);
+            lon = st.lon + rx * 2.0 / c;
+            lat = st.lat + ry;
+            core = core.max(1.0 - smoothstep(0.3, 0.85, d));
+        }
+        (from_lat_lon(lat.clamp(-FRAC_PI_2, FRAC_PI_2), lon), core)
+    }
+
+    /// City lights inside a settled region, where `amount` (0..1) says how
+    /// settled: the light of the points the cities are made of, the density
+    /// of the pattern there (0..1), and the share of the second color (0..1).
+    fn city(&self, p: Vec3, h: f32, lt: &LightsParams, amount: f32) -> (f32, f32, f32) {
+        let ps = lt.pattern_scale.max(0.05);
+        let (mut d, mut k) = self.city_pattern(p, h, lt.pattern, ps);
+        let mix = lt.overlay_mix.clamp(0.0, 1.0);
+        if mix > 0.0 {
+            // The overlay is drawn finer, so a pattern can overlay itself.
+            let (d2, k2) = self.city_pattern(p, h, lt.overlay, ps * 1.6);
+            if d2 * mix > d {
+                (d, k) = (d2 * mix, k2);
+            }
+        }
+        // Towns gather on the pattern's structures; a world-city fills it.
+        // Some quarters are busier than others.
+        let d = d.clamp(0.0, 1.0);
+        let world_city = smoothstep(0.6, 1.0, lt.coverage);
+        let quarter = spread01(self.tint.perlin(p * 7.0 + Vec3::new(11.3, -4.2, 6.1)));
+        let density = d * lerp(d, 1.0, world_city) * amount * (0.55 + 0.45 * quarter);
+        // Districts drawn below `color_mix` take the second color, and a few
+        // points of every district the other one.
+        let m = lt.color_mix.clamp(0.0, 1.0);
+        let (tint, flip) = if m <= 0.0 {
+            (0.0, 0.0)
+        } else if m >= 1.0 {
+            (1.0, 0.0)
+        } else {
+            (1.0 - smoothstep(m - 0.01, m + 0.01, k), SPOT_FLIP)
+        };
+        let (spots, other) = self.spots(p, density, lt, flip);
+        // Streets and rings glow between their points, so they read as
+        // threads of light; a faint glow covers the whole settled region.
+        // Both glow in the first color: the second one is only in points.
+        let light = spots + STREET_GLOW * density * density + CITY_GLOW * amount;
+        let second = (spots - other) * tint + other * (1.0 - tint);
+        (light, density, (second / light.max(1e-6)).clamp(0.0, 1.0))
+    }
+
+    /// The points of light cities are made of, at `density` (0..1): more of
+    /// them, and larger ones, where it is high, of uneven brightness. Points
+    /// finer than a texel are drawn wider and dimmer, then averaged out, so
+    /// a city keeps its light at every resolution. Returns their light and
+    /// the part of it from the `flip` share of points in the other color.
+    fn spots(&self, p: Vec3, density: f32, lt: &LightsParams, flip: f32) -> (f32, f32) {
+        if density <= 0.0 {
+            return (0.0, 0.0);
+        }
+        let size = lt.spot_size.clamp(0.2, 5.0);
+        let var = lt.variation.clamp(0.0, 1.0);
+        let x = density.min(1.0);
+        let share = |s: &SpotSize| s.weight * x.powi(s.power);
+        let total = SPOT_LIGHT * x * x / SPOT_SIZES.iter().map(share).sum::<f32>();
+        let (mut light, mut other) = (0.0, 0.0);
+        for (s, noise) in SPOT_SIZES.iter().zip(&self.spot) {
+            // How many points of this size light, for its share of the light.
+            let chance = (total * share(s) / (s.gain * SPOT_VOLUME)).min(1.0);
+            if chance <= 0.0 {
+                continue;
+            }
+            let f = s.freq / size;
+            let mean = chance * s.gain * SPOT_VOLUME;
+            // Radius in cells of the grid: at least about half a texel.
+            let need = SPOT_R.max(0.55 * self.px * f);
+            let sharp = 1.0 - smoothstep(0.3, 0.42, need);
+            let (mut l, mut o) = (mean, mean * flip);
+            if sharp > 0.0 {
+                let r = need.min(0.42);
+                // Wider points are dimmer: the same light in all.
+                let gain = s.gain * (SPOT_R / r).powi(3);
+                let inv = 1.0 / (r * r);
+                let (mut sum, mut sec) = (0.0, 0.0);
+                noise.points_near(p * f, 2.0 * r, |c| {
+                    let gate = c.rand(1);
+                    let on = smoothstep(gate - 0.05, gate + 0.05, chance);
+                    if on > 0.0 {
+                        // Brightness averaging 1: a few bright, many faint.
+                        let b = 1.0 + var * (4.0 * c.rand(2).powi(3) - 1.0);
+                        let v = on * b * (-c.d1 * inv).exp();
+                        sum += v;
+                        if c.rand(3) < flip {
+                            sec += v;
+                        }
+                    }
+                });
+                l = lerp(mean, sum * gain, sharp);
+                o = lerp(mean * flip, sec * gain, sharp);
+            }
+            light += l;
+            other += o;
+        }
+        (light, other)
+    }
+
+    /// A line `w` wide at distance `d`, both in units of a pattern drawn at
+    /// `f` per radian: lines finer than a texel are drawn one texel wide and
+    /// dimmer, so they stay smooth and keep their light (light goes as a
+    /// power of the density, `line_root` undoes it).
+    #[inline]
+    fn line(&self, d: f32, w: f32, f: f32) -> f32 {
+        let min = self.px * f;
+        if w >= min {
+            hair(d, w)
+        } else {
+            hair(d, min) * (w / min).powf(self.line_root)
+        }
+    }
+
+    /// Two parts of a pattern that may overlap once drawn a texel wide (say
+    /// close rings): their lights add up. Apart, the brighter one shows.
+    #[inline]
+    fn add(&self, a: f32, b: f32) -> f32 {
+        let g = 1.0 / self.line_root;
+        (a.powf(g) + b.powf(g)).powf(self.line_root).min(1.0)
+    }
+
+    /// One city pattern at scale `ps`: its density (0..1; the points of
+    /// light follow it), and a number in 0..1 telling its districts apart.
+    fn city_pattern(&self, p: Vec3, h: f32, pattern: LightPattern, ps: f32) -> (f32, f32) {
+        // How busy the districts are, and which they are.
+        let busy = || spread01(self.town.fbm(p * (14.0 * ps), 2, 2.0, 0.5));
+        let region = || spread01(self.tint.fbm(p * (9.0 * ps), 3, 2.0, 0.5));
+        match pattern {
+            LightPattern::Sprawl => {
+                // Towns of every size and the roads between them.
+                let towns = smoothstep(-0.05, 0.35, self.town.fbm(p * (26.0 * ps), 3, 2.0, 0.5));
+                let roads = self.town.ridged(p * (34.0 * ps) + Vec3::new(5.3, -2.1, 7.7), 3, 2.2, 0.5);
+                let v = (towns * (0.35 + 0.65 * busy())).max(smoothstep(0.9, 0.98, roads) * 0.8);
+                (v, region())
+            }
+            LightPattern::Rings => {
+                let (v, k) = self.ring_districts(p, 18.0 * ps);
+                (v.max(0.15 * busy()), k)
+            }
+            LightPattern::Grid => {
+                // A 3D lattice, turned off the axes, cuts the sphere into
+                // blocks; every fourth street is a bright avenue.
+                let f = 32.0 * ps;
+                let q = turned(p) * f;
+                let off = |v: f32| (v - v.round()).abs();
+                let streets = |q: Vec3, w: f32, f: f32| {
+                    let (x, y, z) = (self.line(off(q.x), w, f), self.line(off(q.y), w, f), self.line(off(q.z), w, f));
+                    self.add(self.add(x, y), z)
+                };
+                let a = q * 0.25;
+                let block = self.town.lattice(q.x.floor() as i32, q.y.floor() as i32, q.z.floor() as i32, 1);
+                let fill = if block < 0.25 { 0.5 + 0.2 * busy() } else { 0.12 + 0.25 * block * busy() };
+                let v = fill.max(self.add(streets(q, LINE * f * 0.8, f) * 0.75, streets(a, LINE * f * 0.325, f * 0.25)));
+                (v, region())
+            }
+            LightPattern::Web => {
+                let roads = self.town.ridged(p * (26.0 * ps) + Vec3::new(5.3, -2.1, 7.7), 3, 2.2, 0.5);
+                let hub = self.city.cells(p * (16.0 * ps));
+                let hubs = (-(hub.d1 / 0.22).powi(2)).exp();
+                (smoothstep(0.86, 0.96, roads).max(hubs).max(0.12 * busy()), region())
+            }
+            LightPattern::Dots => {
+                // Outposts: small clusters of lights, far apart.
+                let c = self.town.cells(p * (24.0 * ps));
+                if c.rand(1) > 0.6 {
+                    (0.0, c.rand(4))
+                } else {
+                    let size = 0.2 + 0.25 * c.rand(2);
+                    ((-(c.d1 / size).powi(2)).exp() * (0.7 + 0.3 * c.rand(3)) * 1.2, c.rand(4))
+                }
+            }
+            LightPattern::Arcs => self.arcs(p, 16.0 * ps, busy()),
+            LightPattern::Lanes => {
+                let n = (10.0 + 10.0 * ps).round().clamp(6.0, 24.0) as usize;
+                let (line, near, cross, i) = self.lanes(p, n, LINE * 1.2, 0.25);
+                // Towns string along the lanes and crowd where they cross.
+                let v = line.max((near * cross).powi(6)).max(busy() * near.powi(3) * 0.6).max(0.08 * busy());
+                (v, lane_key(i))
+            }
+            LightPattern::Hive => {
+                let f = 30.0 * ps;
+                let c = self.town.cells(p * f);
+                // d2 - d1 grows twice as fast as the distance to the wall.
+                let wall = self.line(c.d2 - c.d1, 2.0 * LINE * f, f) * 0.85;
+                let fill = if c.rand(1) < 0.3 { 0.35 + 0.25 * c.rand(2) } else { 0.06 + 0.12 * c.rand(2) };
+                let fb = f * 0.3;
+                let big = self.city.cells(p * fb);
+                let rampart = self.line(big.d2 - big.d1, 3.0 * LINE * fb, fb);
+                let v = wall.max(fill * (0.6 + 0.4 * busy())).max(rampart);
+                (v, if rampart > wall { big.rand(3) } else { c.rand(3) })
+            }
+            LightPattern::Veins => {
+                // Zero crossings of two warped noises: trunks, and twigs
+                // branching off near them.
+                let s = 6.0 * ps;
+                let trunk = self.city.fbm(self.city.warp(p * s, 0.6, 2), 3, 2.0, 0.5);
+                let near = 1.0 - smoothstep(0.0, 0.1, trunk.abs());
+                let twig = self.town.fbm(self.town.warp(p * (s * 3.0), 0.5, 2), 3, 2.0, 0.5);
+                let v = self
+                    .line(trunk, LINE * s * 1.5, s)
+                    .max(self.line(twig, LINE * s * 3.0, s * 3.0) * near * 0.75)
+                    .max(near * 0.2 * busy())
+                    .max(0.05 * busy());
+                (v, region())
+            }
+            LightPattern::Radial => self.radial(p, 9.0 * ps, busy()),
+            LightPattern::Circuit => {
+                // Traces along a turned lattice, each stretch on or off,
+                // with pads where they meet and a few lit chips.
+                let f = 32.0 * ps;
+                let q = turned(p) * f;
+                let w = LINE * f;
+                let (ix, iy, iz) = (q.x.floor() as i32, q.y.floor() as i32, q.z.floor() as i32);
+                let (rx, ry, rz) = (q.x.round() as i32, q.y.round() as i32, q.z.round() as i32);
+                let (dx, dy, dz) = ((q.x - rx as f32).abs(), (q.y - ry as f32).abs(), (q.z - rz as f32).abs());
+                let on = |x, y, z, k| self.town.lattice(x, y, z, k) < 0.45;
+                let mut v: f32 = 0.0;
+                if on(rx, iy, iz, 1) {
+                    v = v.max(self.line(dx, w, f));
+                }
+                if on(ix, ry, iz, 2) {
+                    v = v.max(self.line(dy, w, f));
+                }
+                if on(ix, iy, rz, 3) {
+                    v = v.max(self.line(dz, w, f));
+                }
+                v *= 0.85;
+                let pad = |a: f32, b: f32, k| {
+                    if self.town.lattice(rx, ry, rz, k) < 0.3 {
+                        self.line(a.max(b), w * 2.0, f)
+                    } else {
+                        0.0
+                    }
+                };
+                v = v.max(pad(dx, dy, 4)).max(pad(dx, dz, 5)).max(pad(dy, dz, 6));
+                if self.town.lattice(ix, iy, iz, 7) < 0.08 {
+                    v = v.max(0.5 * smoothstep(0.15, 0.25, dx.min(dy).min(dz)));
+                }
+                (v.max(0.06 * busy()), self.town.lattice(ix, iy, iz, 8))
+            }
+            LightPattern::Contours => {
+                // Terraces: lit streets along the elevation lines, every
+                // fourth one a bright avenue.
+                let x = h * (14.0 * ps) + self.tint.perlin(p * 8.0) * 0.2;
+                let level = x.round();
+                let line = 1.0 - smoothstep(0.04, 0.11, (x - level).abs());
+                let major = if (level as i32).rem_euclid(4) == 0 { 1.0 } else { 0.6 };
+                ((line * major * (0.5 + 0.5 * busy())).max(0.1 * busy()), region())
+            }
+            LightPattern::Clusters => {
+                // Metropolises: lights thinning out from a dense core.
+                let c = self.city.cells(p * (12.0 * ps));
+                let size = 0.3 + 0.35 * c.rand(1);
+                let dens = if c.rand(0) < 0.8 { (-(c.d1 / size).powi(2) * 1.5).exp() } else { 0.0 };
+                ((dens * (0.75 + 0.25 * busy())).max(0.05 * busy()), c.rand(2))
+            }
+            LightPattern::Bands => {
+                // Belts of city along the parallels, lined by avenues; lit
+                // belts are linked north to south.
+                let n = 20.0 * ps;
+                let lat = p.y.clamp(-1.0, 1.0).asin();
+                // One belt spans PI / (2n) radians of latitude.
+                let fb = 2.0 * n / PI;
+                let b = lat * fb + self.tint.fbm(p * 3.0, 2, 2.0, 0.5) * 0.6;
+                let band = b.floor();
+                let edge = (b - band).min(1.0 - (b - band));
+                let bi = band as i32;
+                let mut v = self.line(edge, LINE * fb, fb) * 0.85;
+                if self.town.lattice(bi, 7, 3, 1) < 0.55 {
+                    v = v.max((0.3 + 0.3 * busy()) * smoothstep(0.05, 0.15, edge));
+                    let links = n * (2.0 + 4.0 * self.town.lattice(bi, 7, 3, 2));
+                    let fl = links / TAU;
+                    let m = p.x.atan2(p.z) * fl;
+                    v = v.max(self.line(m - m.round(), LINE * fl, fl) * 0.7);
+                } else {
+                    v = v.max(0.06 * busy());
+                }
+                (v, self.town.lattice(bi, 7, 3, 3))
+            }
+            LightPattern::Spirals => self.spirals(p, 10.0 * ps, busy()),
+            LightPattern::Filigree => {
+                // A tangle of curling streets: the walls of warped cells, big
+                // and small, and loops around some of their hearts.
+                let f = 10.0 * ps;
+                let c = self.town.cells(self.city.warp(p * f, 0.45, 1));
+                let wall = self.line(c.d2 - c.d1, 2.0 * LINE * f, f);
+                let fs = f * 2.6;
+                let small = self.city.cells(self.tint.warp(p * fs, 0.4, 1));
+                let lane = self.line(small.d2 - small.d1, 1.4 * LINE * fs, fs) * 0.65;
+                let curl = if c.rand(2) < 0.5 {
+                    self.line(c.d1 - (0.18 + 0.12 * c.rand(1)), LINE * f, f) * 0.85
+                } else {
+                    0.0
+                };
+                let fill = (0.08 + 0.17 * c.rand(3)) * (0.5 + 0.5 * busy());
+                (wall.max(lane).max(curl).max(fill), c.rand(4))
+            }
+        }
+    }
+
+    /// Round districts, `f` per radian: a ring avenue around each, inner
+    /// rings, spokes and a bright hub.
+    fn ring_districts(&self, p: Vec3, f: f32) -> (f32, f32) {
+        let c = self.town.cells(p * f);
+        let v = p * f - c.center;
+        let len = v.length();
+        let r = 0.3 + 0.2 * c.rand(1);
+        let key = c.rand(5);
+        if len > r * 1.15 {
+            return (0.0, key);
+        }
+        let w = LINE * f;
+        let rim = self.line(len - r, w, f);
+        let n = 1 + (c.rand(2) * 3.0) as u32;
+        let ring = (1..=n)
+            .map(|i| self.line(len - r * i as f32 / (n + 1) as f32, w, f) * 0.7)
+            .fold(0.0f32, |a, b| self.add(a, b));
+        // Spokes, by the angle around the hub in its tangent plane.
+        let (e1, e2) = tangent_frame(c.center.normalize());
+        let sector = TAU / (4.0 + (c.rand(3) * 4.0).floor() * 2.0);
+        let a = (v.dot(e2).atan2(v.dot(e1)) - c.rand(6) * TAU).rem_euclid(sector);
+        let spoke = self.line(a.min(sector - a) * len, w, f) * 0.75 * smoothstep(0.1, 0.25, len / r);
+        let hub = 1.0 - smoothstep(0.0, 0.08, len);
+        let fill = (0.15 + 0.2 * c.rand(4)) * (1.0 - smoothstep(r * 0.95, r * 1.1, len));
+        // At low resolution a district is a texel or two: its parts add up.
+        let lines = self.add(self.add(rim, ring), spoke);
+        (self.add(self.add(lines, hub), fill), key)
+    }
+
+    /// Glowing rings, broken arcs and chains of circles strung on lines,
+    /// `f` per radian, long lanes between them and a sprawl.
+    fn arcs(&self, p: Vec3, f: f32, busy: f32) -> (f32, f32) {
+        let w = LINE * f;
+        let mut best = (0.0f32, 1.0f32);
+        sites(&self.town, p, f, 0.75, |s| {
+            let c = s.cell;
+            if c.rand(0) > 0.6 {
+                return;
+            }
+            let big = 0.22 + 0.43 * c.rand(1).powf(1.5);
+            if s.d > big * 1.15 + w {
+                return;
+            }
+            let theta = s.y.atan2(s.x);
+            // A ring of radius `r`; most are broken into an arc.
+            let ring = |r: f32, k: u32| {
+                let line = self.line(s.d - r, w, f);
+                let h = c.rand(10 + k);
+                if line <= 0.0 || h < 0.4 {
+                    return line;
+                }
+                let span = (0.3 + 0.65 * h) * TAU;
+                if (theta - c.rand(30 + k) * TAU).rem_euclid(TAU) < span {
+                    line
+                } else {
+                    0.0
+                }
+            };
+            let circle = |x: f32, y: f32, r: f32| self.line(((s.x - x).powi(2) + (s.y - y).powi(2)).sqrt() - r, w, f);
+            let kind = c.rand(2);
+            let mut v: f32 = 0.0;
+            if kind < 0.45 {
+                // A target: concentric rings.
+                let n = 2 + (c.rand(3) * 4.0) as u32;
+                for i in 1..=n {
+                    v = v.max(ring(big * i as f32 / n as f32, i) * if i == n { 1.0 } else { 0.75 });
+                }
+            } else if kind < 0.75 {
+                // A chain: rings strung on a line through a central ring.
+                let (sa, ca) = (c.rand(3) * PI).sin_cos();
+                let (along, across) = (s.x * ca + s.y * sa, s.y * ca - s.x * sa);
+                v = ring(big * 0.32, 1).max(self.line(across, w, f) * 0.8 * (1.0 - smoothstep(big * 0.85, big, along.abs())));
+                let beads = 2 + (c.rand(4) * 3.0) as u32;
+                for j in 0..beads {
+                    let side = if j % 2 == 0 { 1.0 } else { -1.0 };
+                    let br = big * (0.05 + 0.1 * c.rand(50 + j));
+                    let at = side * (big * 0.4 + (big * 0.6 - br) * c.rand(40 + j));
+                    v = v.max(circle(at * ca, at * sa, br) * 0.9);
+                }
+            } else {
+                // A great broken arc, an inner one, and small rings on it.
+                v = ring(big, 1).max(ring(big * 0.6, 2) * 0.6);
+                for j in 0..1 + (c.rand(4) * 3.0) as u32 {
+                    let (sa, ca) = (c.rand(50 + j) * TAU).sin_cos();
+                    v = v.max(circle(big * ca, big * sa, big * (0.06 + 0.09 * c.rand(60 + j))));
+                }
+            }
+            if c.rand(5) < 0.45 {
+                // Spokes from the hub, past the outer ring.
+                let sector = TAU / (3.0 + (c.rand(6) * 6.0).floor());
+                let a = (theta - c.rand(7) * TAU).rem_euclid(sector);
+                let end = big * (1.0 + 0.12 * c.rand(8));
+                let span = smoothstep(big * 0.08, big * 0.2, s.d) * (1.0 - smoothstep(end * 0.9, end, s.d));
+                v = v.max(self.line(a.min(sector - a) * s.d, w, f) * 0.7 * span);
+            }
+            // The hub, and the district inside the outer ring.
+            v = v.max(1.0 - smoothstep(0.0, big * 0.1, s.d));
+            v = v.max((0.12 + 0.14 * c.rand(9)) * (1.0 - smoothstep(big * 0.9, big * 1.05, s.d)));
+            if v > best.0 {
+                best = (v, c.rand(9));
+            }
+        });
+        let (line, near, cross, i) = self.lanes(p, 10, LINE, 0.6);
+        let lane = (line * 0.8).max(cross.powi(4) * near);
+        if lane > best.0 {
+            best = (lane, lane_key(i));
+        }
+        // A sprawl between the districts, in the first color.
+        let base = 0.06 + 0.18 * busy;
+        if base > best.0 { (base, 1.0) } else { best }
+    }
+
+    /// Star-shaped capitals, `f` per radian: avenues radiating from a bright
+    /// core, ring roads, and towns along the avenues.
+    fn radial(&self, p: Vec3, f: f32, busy: f32) -> (f32, f32) {
+        let w = LINE * f;
+        let mut best = (0.0f32, 1.0f32);
+        sites(&self.city, p, f, 0.75, |s| {
+            let c = s.cell;
+            if c.rand(0) > 0.7 {
+                return;
+            }
+            let big = 0.35 + 0.4 * c.rand(1);
+            if s.d > big {
+                return;
+            }
+            let t = s.d / big;
+            let sector = TAU / (8.0 + (c.rand(2) * 14.0).floor());
+            let a = (s.y.atan2(s.x) - c.rand(3) * TAU).rem_euclid(sector);
+            let off = a.min(sector - a) * s.d;
+            let fade = 1.0 - smoothstep(0.35, 1.0, t);
+            let mut spokes = self.line(off, w, f);
+            let spacing = sector * s.d;
+            if spacing < self.px * f {
+                // Near the hub the spokes merge into one lit area.
+                spokes = spokes.max((w / spacing).min(1.0).powf(self.line_root));
+            }
+            let spokes = spokes * fade * smoothstep(0.02, 0.06, t);
+            let rings = 1 + (c.rand(4) * 3.0) as u32;
+            let ring = (1..=rings)
+                .map(|i| self.line(s.d - big * i as f32 / (rings + 1) as f32, w, f))
+                .fold(0.0f32, |a, b| self.add(a, b));
+            let core = 1.0 - smoothstep(0.0, 0.12, t);
+            let towns = (1.0 - smoothstep(0.0, w * 6.0, off)) * fade * 0.5;
+            let v = self.add(spokes, ring * 0.6 * fade).max(core).max(towns).max(0.25 * fade * busy);
+            if v > best.0 {
+                best = (v, c.rand(5));
+            }
+        });
+        (best.0.max(0.06 * busy), best.1)
+    }
+
+    /// Spiral districts, `f` per radian: arms winding out of a bright hub.
+    fn spirals(&self, p: Vec3, f: f32, busy: f32) -> (f32, f32) {
+        let w = LINE * f;
+        let mut best = (0.0f32, 1.0f32);
+        sites(&self.city, p, f, 0.75, |s| {
+            let c = s.cell;
+            if c.rand(0) > 0.55 {
+                return;
+            }
+            let big = 0.3 + 0.42 * c.rand(1);
+            if s.d > big {
+                return;
+            }
+            let t = s.d / big;
+            let arms = 2.0 + (c.rand(2) * 3.0).floor();
+            let twist = (2.0 + 3.0 * c.rand(3)) * if c.rand(4) < 0.5 { 1.0 } else { -1.0 };
+            // Logarithmic spiral arms; distance = phase / its gradient.
+            let a = (arms * s.y.atan2(s.x) - twist * t.max(1e-3).ln()).rem_euclid(TAU);
+            let dist = a.min(TAU - a) * s.d / (arms * arms + twist * twist).sqrt();
+            let fade = 1.0 - smoothstep(0.45, 1.0, t);
+            let arm = self.line(dist, w * 1.3, f) * fade * smoothstep(0.03, 0.1, t);
+            let lane = (1.0 - smoothstep(0.0, w * 8.0, dist)) * fade * (0.2 + 0.25 * busy);
+            let v = arm.max(lane).max(1.0 - smoothstep(0.0, 0.12, t));
+            if v > best.0 {
+                best = (v, c.rand(5));
+            }
+        });
+        (best.0.max(0.06 * busy), best.1)
+    }
+
+    /// The first `n` traffic lanes, `w` radians wide: lines along great
+    /// circles, broken into stretches by `broken` (0..1). Returns the
+    /// brightest line, the nearness (0..1) of the nearest and second-nearest
+    /// lanes (both high where lanes cross), and the index of the brightest.
+    fn lanes(&self, p: Vec3, n: usize, w: f32, broken: f32) -> (f32, f32, f32, usize) {
+        let (mut line, mut near1, mut near2, mut idx) = (0.0f32, 0.0f32, 0.0f32, 0);
+        let halo = w * 10.0;
+        for (i, axis) in self.lanes.iter().take(n).enumerate() {
+            let d = p.dot(*axis).abs();
+            if d > halo {
+                continue;
+            }
+            let keep = if broken > 0.0 {
+                smoothstep(-0.04, 0.04, self.tint.perlin(p * 3.0 + *axis * 11.0) + 0.35 - broken * 0.7)
+            } else {
+                1.0
+            };
+            if keep <= 0.0 {
+                continue;
+            }
+            let l = self.line(d, w, 1.0) * keep;
+            if l > line {
+                (line, idx) = (l, i);
+            }
+            let near = (1.0 - d / halo) * keep;
+            if near > near1 {
+                (near1, near2) = (near, near1);
+            } else if near > near2 {
+                near2 = near;
+            }
+        }
+        (line, near1, near2, idx)
+    }
+}
+
+/// A thin line: 1 on it, fading to 0 at distance `w`.
+#[inline]
+fn hair(d: f32, w: f32) -> f32 {
+    1.0 - smoothstep(0.0, w, d.abs())
+}
+
+/// Two unit vectors spanning the tangent plane at `n` (a unit vector).
+#[inline]
+fn tangent_frame(n: Vec3) -> (Vec3, Vec3) {
+    let up = if n.y.abs() > 0.9 { Vec3::new(1.0, 0.0, 0.0) } else { Vec3::new(0.0, 1.0, 0.0) };
+    let e1 = n.cross(up).normalize();
+    (e1, n.cross(e1))
+}
+
+/// A point turned off the axes, so lattices don't line up with the poles.
+#[inline]
+fn turned(p: Vec3) -> Vec3 {
+    Vec3::new(0.8 * p.x + 0.6 * p.z, p.y * 0.96 + p.x * 0.28, -0.6 * p.x + 0.8 * p.z)
+}
+
+/// Spreads a noise value (most within ±0.3) over 0..1.
+#[inline]
+fn spread01(x: f32) -> f32 {
+    0.5 + 0.5 * (x * 5.0).tanh()
+}
+
+/// A number in 0..1 telling lane `i` from the others.
+#[inline]
+fn lane_key(i: usize) -> f32 {
+    (i as f32 * 0.618_034 + 0.31).fract()
+}
+
+/// A site of a pattern scattered over the sphere: the point's offset from it
+/// in its tangent plane (`x`, `y`, `d` = distance), and its cell.
+struct Site {
+    x: f32,
+    y: f32,
+    d: f32,
+    cell: Cell,
+}
+
+/// Visits the sites within `reach` (at most 0.75) of `p`, at frequency `f`:
+/// the points of a jittered grid near the sphere of radius `f`, projected on
+/// it, about one per two square units. Distances are in units of that sphere.
+fn sites(noise: &Noise, p: Vec3, f: f32, reach: f32, mut visit: impl FnMut(Site)) {
+    let q = p * f;
+    noise.neighbors(q, |c| {
+        // Points off the shell are skipped; projected, a kept one moves at
+        // most 0.25, so every site within reach is among the neighbors.
+        if c.d1 > reach + 0.25 {
+            return;
+        }
+        let r = c.center.length();
+        if (r - f).abs() > 0.25 {
+            return;
+        }
+        let s = c.center * (f / r);
+        let v = q - s;
+        let d = v.length();
+        if d > reach {
+            return;
+        }
+        let (e1, e2) = tangent_frame(s * (1.0 / f));
+        visit(Site {
+            x: v.dot(e1),
+            y: v.dot(e2),
+            d,
+            cell: c,
+        });
+    });
 }
 
 struct Stats {
@@ -233,6 +1011,7 @@ struct Stats {
     c_hi: f32,
     l_thr: f32,
     l_hi: f32,
+    lake_thr: f32,
 }
 
 impl Stats {
@@ -249,15 +1028,25 @@ impl Stats {
         } else {
             vec![f32::INFINITY, f32::INFINITY]
         };
+        let rocky = s.style == SurfaceStyle::Rocky;
+        // Dry land: above the sea when there is one.
+        let sea = if s.ocean_coverage > 0.0 { h[1] } else { f32::NEG_INFINITY };
         let lt = &params.lights;
-        let l = if lt.coverage > 0.0 && s.style == SurfaceStyle::Rocky {
-            // Coverage counts the land, plus the sea when cities may float.
-            let sea = if s.ocean_coverage > 0.0 { h[1] } else { f32::NEG_INFINITY };
-            let on_sea = lt.sea > 0.0;
-            let get = move |f: &Fields| (on_sea || f.h > sea).then_some(f.l);
+        let l = if lt.coverage > 0.0 {
+            // Coverage counts the land, plus the sea when cities may float
+            // (on giants, the whole sky).
+            let anywhere = lt.sea > 0.0 || !rocky;
+            let get = move |f: &Fields| (anywhere || f.h > sea).then_some(f.l);
             quantiles(fields, width, height, get, &[1.0 - lt.coverage.clamp(0.0, 1.0), 0.995])
         } else {
             vec![f32::INFINITY, f32::INFINITY]
+        };
+        let lake_thr = if s.lakes > 0.0 && rocky {
+            let (base, span) = (if sea.is_finite() { sea } else { h[0] }, (h[2] - h[0]).max(1e-6));
+            let get = move |f: &Fields| (f.h > sea).then_some(lake_score(f, base, span));
+            quantiles(fields, width, height, get, &[1.0 - s.lakes.clamp(0.0, 1.0)])[0]
+        } else {
+            f32::INFINITY
         };
         Stats {
             lo: h[0],
@@ -269,8 +1058,15 @@ impl Stats {
             c_hi: c[1],
             l_thr: l[0],
             l_hi: l[1],
+            lake_thr,
         }
     }
+}
+
+/// Lakes fill hollows: the lake noise, lowered with elevation.
+#[inline]
+fn lake_score(f: &Fields, base: f32, span: f32) -> f32 {
+    f.lk - LAKE_LOWLAND * (f.h - base) / span
 }
 
 /// Area-weighted quantiles (texels near the poles cover less area) of the
@@ -319,6 +1115,8 @@ struct Ramps {
     ocean: Ramp,
     ice: Color,
     urban: Color,
+    crack: Color,
+    storm: Color,
 }
 
 impl Ramps {
@@ -330,6 +1128,8 @@ impl Ramps {
             ocean: params.adjust_gradient(&s.ocean_gradient).ramp(),
             ice: params.adjust(s.ice_color),
             urban: Color::hex("#8a8884").expect("valid color"),
+            crack: params.adjust(s.crack_color),
+            storm: params.adjust(s.storm_color),
         }
     }
 }
@@ -339,7 +1139,7 @@ impl Ramps {
 pub fn generate(params: &PlanetParams, width: usize) -> PlanetTexture {
     let width = (width.max(16) + 1) & !1;
     let height = width / 2;
-    let noises = Noises::new(params.seed);
+    let noises = Noises::new(params, width);
 
     let mut fields = vec![Fields::default(); width * height];
     fields.par_chunks_mut(width).enumerate().for_each(|(y, row)| {
@@ -353,15 +1153,23 @@ pub fn generate(params: &PlanetParams, width: usize) -> PlanetTexture {
     let stats = Stats::compute(&fields, width, height, params);
     let ramps = Ramps::new(params);
 
+    let lt = &params.lights;
     let mut texels = vec![Texel::default(); width * height];
     texels
         .par_chunks_mut(width)
         .zip(fields.par_chunks(width))
         .enumerate()
         .for_each(|(y, (trow, frow))| {
-            let lat = (0.5 - (y as f32 + 0.5) / height as f32) * PI;
-            for (t, f) in trow.iter_mut().zip(frow) {
-                *t = colorize(f, lat, &stats, params, &ramps);
+            let v = (y as f32 + 0.5) / height as f32;
+            let lat = (0.5 - v) * PI;
+            for (x, (t, f)) in trow.iter_mut().zip(frow).enumerate() {
+                let mut f = *f;
+                // City patterns are only drawn where the regions are settled.
+                if let Some((_, amount)) = settlement(f.l, &stats, lt) {
+                    let u = (x as f32 + 0.5) / width as f32;
+                    (f.d, f.g, f.t) = noises.city(sphere_point(u, v), f.h, lt, amount);
+                }
+                *t = colorize(&f, lat, &stats, params, &ramps);
             }
         });
     PlanetTexture { width, height, texels }
@@ -373,12 +1181,20 @@ fn colorize(f: &Fields, lat: f32, st: &Stats, params: &PlanetParams, r: &Ramps) 
         SurfaceStyle::Rocky => rocky(f, lat, st, params, r),
         SurfaceStyle::Banded => {
             let v = ((f.h - st.lo) / (st.hi - st.lo).max(1e-6)).clamp(0.0, 1.0);
+            let mut albedo = r.land.sample(v);
+            if f.s > 0.0 {
+                // Storm cores take their own color, textured by the swirled bands.
+                albedo = albedo.lerp(r.storm * (0.75 + 0.5 * v), f.s * 0.85);
+            }
             Texel {
-                albedo: r.land.sample(v),
+                albedo,
                 height: v,
                 specular: s.land_specular,
-                emission: 0.0,
-                lights: 0.0,
+                // Hot giants glow from their bright bands.
+                emission: s.emission * v,
+                // Cities aloft, in the clouds of giants.
+                lights: f.d,
+                light_tint: f.t,
                 cloud: 0.0,
             }
         }
@@ -393,17 +1209,37 @@ fn colorize(f: &Fields, lat: f32, st: &Stats, params: &PlanetParams, r: &Ramps) 
 
 fn rocky(f: &Fields, lat: f32, st: &Stats, params: &PlanetParams, r: &Ramps) -> Texel {
     let s = &params.surface;
-    let m = ((f.m - st.m_lo) / (st.m_hi - st.m_lo).max(1e-6)).clamp(0.0, 1.0);
+    let mut m = ((f.m - st.m_lo) / (st.m_hi - st.m_lo).max(1e-6)).clamp(0.0, 1.0);
+    if s.zones > 0.0 {
+        // Climate: biome colors gather at the equator, the noise still
+        // frays the edges of the zones.
+        let warm = 1.0 - lat.abs() / FRAC_PI_2;
+        let zoned = (warm * 1.3 - 0.15 + (m - 0.5) * 0.6).clamp(0.0, 1.0);
+        m = lerp(m, zoned, s.zones.clamp(0.0, 1.0));
+    }
     let has_ocean = s.ocean_coverage > 0.0;
     let sea = if has_ocean { st.sea } else { st.lo };
 
     // Land: elevation above sea level, normalized.
-    let e = ((f.h - sea) / (st.hi - sea).max(1e-6)).clamp(0.0, 1.0);
+    let mut e = ((f.h - sea) / (st.hi - sea).max(1e-6)).clamp(0.0, 1.0);
+    if s.terraces > 0.0 {
+        // Flat steps and steep risers: mesas, with banded strata.
+        let x = e * 7.0;
+        let stepped = (x.floor() + smoothstep(0.7, 1.0, x.fract())) / 7.0;
+        e = lerp(e, stepped, s.terraces.clamp(0.0, 1.0));
+    }
     let mut albedo = r.land.sample(e);
-    if s.biome_mix > 0.0 {
-        albedo = albedo.lerp(r.biome.sample(e), smoothstep(0.3, 0.7, m) * s.biome_mix.clamp(0.0, 1.0));
+    if s.biome_mix > 0.0 || s.zones > 0.0 {
+        let mix = s.biome_mix.max(s.zones).clamp(0.0, 1.0);
+        albedo = albedo.lerp(r.biome.sample(e), smoothstep(0.3, 0.7, m) * mix);
     }
     let mut height = e;
+    if s.dunes > 0.0 {
+        // Sand seas fill the lowlands.
+        let sand = s.dunes.clamp(0.0, 1.0) * (1.0 - smoothstep(0.25, 0.7, e));
+        albedo = albedo * (1.0 + (f.u - 0.45) * 0.5 * sand);
+        height += f.u * 0.04 * sand;
+    }
     let mut specular = s.land_specular;
     let mut emission = 0.0;
     let mut water = 0.0;
@@ -416,6 +1252,21 @@ fn rocky(f: &Fields, lat: f32, st: &Stats, params: &PlanetParams, r: &Ramps) -> 
         height *= 1.0 - water;
         specular = lerp(specular, s.specular, water);
         emission = s.emission * water * (0.55 + 0.45 * depth);
+    }
+
+    if st.lake_thr.is_finite() {
+        let base = if has_ocean { sea } else { st.lo };
+        let score = lake_score(f, base, (st.hi - st.lo).max(1e-6));
+        let lake = smoothstep(st.lake_thr, st.lake_thr + 0.012, score) * (1.0 - water);
+        if lake > 0.0 {
+            // Lakes are shallow: the light end of the liquid colors.
+            let ldepth = ((score - st.lake_thr) / 0.1).clamp(0.0, 1.0);
+            albedo = albedo.lerp(r.ocean.sample(1.0 - 0.55 * ldepth), lake);
+            specular = lerp(specular, s.specular, lake);
+            emission = lerp(emission, s.emission * (0.55 + 0.3 * ldepth), lake);
+            height *= 1.0 - lake;
+            water = water.max(lake);
+        }
     }
 
     let mut ice: f32 = 0.0;
@@ -433,30 +1284,42 @@ fn rocky(f: &Fields, lat: f32, st: &Stats, params: &PlanetParams, r: &Ramps) -> 
         emission *= 1.0 - ice;
     }
 
+    // Cracks cut through land and ice alike (ice cracks, lava rivers, veins).
+    let crack = f.k * (1.0 - water);
+    if crack > 0.0 {
+        albedo = albedo.lerp(r.crack, crack);
+        emission = emission.max(s.crack_glow.max(0.0) * crack);
+        height *= 1.0 - 0.5 * crack * s.crack_depth.clamp(0.0, 1.0);
+    }
+
     let mut lights = 0.0;
     let lt = &params.lights;
-    if lt.coverage > 0.0 && st.l_thr.is_finite() {
-        let span = (st.l_hi - st.l_thr).max(1e-6);
-        let settled = smoothstep(st.l_thr, st.l_thr + 0.2 * span, f.l);
-        if settled > 0.0 {
-            // Metropolises at the heart of settled regions shine brightest.
-            let core = 0.35 + 0.65 * smoothstep(st.l_thr, st.l_hi, f.l);
-            // People settle lowlands and coasts first; a world-city covers the
-            // mountains too. Floating cities prefer shallow water.
-            let world_city = smoothstep(0.6, 1.0, lt.coverage);
-            let lowland = lerp((1.0 - e) * (1.0 - e), 1.0, world_city);
-            let land = (1.0 - water) * lowland * (1.0 - ice);
-            // World-cities are denser and glow faintly between their hubs.
-            let town = lerp(f.d * f.d, f.d, world_city);
-            let glow = lerp(0.03, 0.08, world_city);
-            // Floating cities are sparse: only the strongest town spots.
-            let floating = smoothstep(0.55, 1.0, f.d);
-            let sea_cities = water * lt.sea.clamp(0.0, 1.0) * (0.25 + 0.35 * (1.0 - depth)) * floating;
-            lights = settled * core * (land * (glow + (1.0 - glow) * town) + sea_cities);
-            // By day, cities show as grey sprawl, textured by their blocks.
-            let sprawl = settled * land * lerp(0.3, 0.6, world_city);
-            albedo = albedo.lerp(r.urban * (0.7 + 0.55 * f.d), sprawl);
-        }
+    if let Some((settled, _)) = settlement(f.l, st, lt) {
+        // People settle lowlands and coasts first; a world-city covers the
+        // mountains and most of the ice too.
+        let world_city = smoothstep(0.6, 1.0, lt.coverage);
+        let lowland = lerp((1.0 - e) * (1.0 - e), 1.0, world_city);
+        let land = (1.0 - water) * lowland * (1.0 - ice * (1.0 - 0.6 * world_city));
+        // Over the sea: floating cities where the pattern is densest (more
+        // of them as `sea` grows), brighter in shallow water, until (`sea`
+        // → 1) the cities pave the sea like the land.
+        let sea = lt.sea.clamp(0.0, 1.0);
+        let paved = smoothstep(0.5, 1.0, sea);
+        let afloat = if sea > 0.0 {
+            let from = 0.12 - 0.1 * sea;
+            let floating = smoothstep(from, from + 0.1, f.g) * (0.5 + 0.5 * (1.0 - depth));
+            lerp(floating, 1.0, paved)
+        } else {
+            0.0
+        };
+        lights = f.d * (land + water * afloat);
+        // By day, cities show as grey sprawl textured by their pattern, and
+        // paved seas lose their shine.
+        let built = settled * (land + water * paved) * lerp(0.3, 0.6, world_city);
+        // Towns are grey; a world-city takes the colors of its land.
+        let urban = r.urban.lerp(r.land.sample(0.5), world_city);
+        albedo = albedo.lerp(urban * (0.75 + 0.5 * f.g), built);
+        specular = lerp(specular, s.land_specular, settled * water * paved);
     }
 
     Texel {
@@ -465,8 +1328,24 @@ fn rocky(f: &Fields, lat: f32, st: &Stats, params: &PlanetParams, r: &Ramps) -> 
         specular,
         emission,
         lights,
+        light_tint: f.t,
         cloud: 0.0,
     }
+}
+
+/// Where the settled-region field `l` is settled: how settled (0..1), and
+/// how much of the city pattern shows there (0..1). Metropolises at the
+/// heart of settled regions are densest, their edges thin out; a world-city
+/// is dense nearly everywhere.
+fn settlement(l: f32, st: &Stats, lt: &LightsParams) -> Option<(f32, f32)> {
+    if lt.coverage <= 0.0 || !st.l_thr.is_finite() || l <= st.l_thr {
+        return None;
+    }
+    let span = (st.l_hi - st.l_thr).max(1e-6);
+    let settled = smoothstep(st.l_thr, st.l_thr + 0.2 * span, l);
+    let core = 0.35 + 0.65 * smoothstep(st.l_thr, st.l_hi, l);
+    let world_city = smoothstep(0.6, 1.0, lt.coverage);
+    Some((settled, settled * lerp(core, 1.0, 0.6 * world_city)))
 }
 
 #[cfg(test)]
@@ -474,26 +1353,171 @@ mod tests {
     use super::*;
     use crate::presets::{self, PlanetKind};
 
+    /// Area-weighted share of texels matching `pick`.
+    fn share(tex: &PlanetTexture, pick: impl Fn(&Texel) -> bool) -> f32 {
+        let (mut hit, mut total) = (0.0, 0.0);
+        for y in 0..tex.height {
+            let w = ((0.5 - (y as f32 + 0.5) / tex.height as f32) * PI).cos();
+            for x in 0..tex.width {
+                total += w;
+                if pick(&tex.texels[y * tex.width + x]) {
+                    hit += w;
+                }
+            }
+        }
+        hit / total
+    }
+
+    /// Area-weighted mean of `get` over the texels.
+    fn mean(tex: &PlanetTexture, get: impl Fn(&Texel) -> f32) -> f32 {
+        let (mut sum, mut total) = (0.0, 0.0);
+        for y in 0..tex.height {
+            let w = ((0.5 - (y as f32 + 0.5) / tex.height as f32) * PI).cos();
+            for x in 0..tex.width {
+                total += w;
+                sum += w * get(&tex.texels[y * tex.width + x]);
+            }
+        }
+        sum / total
+    }
+
     #[test]
     fn ocean_coverage_matches_parameter() {
         let mut p = presets::planet(PlanetKind::Terran);
         p.seed = 11;
         p.surface.ice_caps = 0.0;
         p.surface.ocean_coverage = 0.6;
-        let tex = generate(&p, 256);
-        let mut water = 0.0;
-        let mut total = 0.0;
-        for y in 0..tex.height {
-            let w = ((0.5 - (y as f32 + 0.5) / tex.height as f32) * PI).cos();
-            for x in 0..tex.width {
-                total += w;
-                if tex.texels[y * tex.width + x].specular > 0.2 {
-                    water += w;
+        let frac = share(&generate(&p, 256), |t| t.specular > 0.2);
+        assert!((frac - 0.6).abs() < 0.06, "water fraction {frac}");
+    }
+
+    #[test]
+    fn lakes_dot_dry_worlds() {
+        let mut p = presets::planet(PlanetKind::Desert);
+        p.seed = 5;
+        p.surface.ice_caps = 0.0;
+        p.surface.lakes = 0.08;
+        p.surface.specular = 0.4;
+        let frac = share(&generate(&p, 256), |t| t.specular > 0.2);
+        assert!((0.03..0.12).contains(&frac), "lake fraction {frac}");
+        p.surface.lakes = 0.0;
+        assert_eq!(share(&generate(&p, 256), |t| t.specular > 0.2), 0.0);
+    }
+
+    #[test]
+    fn glowing_cracks_light_the_crust() {
+        let mut p = presets::planet(PlanetKind::Barren);
+        p.seed = 2;
+        p.surface.cracks = 0.8;
+        p.surface.crack_glow = 1.5;
+        let glowing = share(&generate(&p, 256), |t| t.emission > 0.3);
+        assert!((0.01..0.4).contains(&glowing), "glowing share {glowing}");
+    }
+
+    #[test]
+    fn storms_and_patterns_render() {
+        let mut g = presets::planet(PlanetKind::GasGiant);
+        g.seed = 3;
+        g.surface.storms = 0.6;
+        g.surface.storm_color = Color::hex("#ff0000").unwrap();
+        let red = share(&generate(&g, 256), |t| t.albedo.r > t.albedo.g * 1.6);
+        assert!(red > 0.002, "storm cores {red}");
+        let mut city = presets::planet(PlanetKind::City);
+        city.seed = 3;
+        city.lights.color_mix = 0.5;
+        city.lights.overlay_mix = 0.0;
+        let mut wrong = Vec::new();
+        for pattern in LightPattern::ALL {
+            city.lights.pattern = pattern;
+            let (small, large) = (generate(&city, 256), generate(&city, 1024));
+            let light = mean(&large, |t| t.lights);
+            // Points too fine for a texel are averaged out: a city keeps its
+            // light at every resolution.
+            let drift = mean(&small, |t| t.lights) / light.max(1e-6) - 1.0;
+            // Both colors show.
+            let second = mean(&large, |t| t.lights * t.light_tint) / light.max(1e-6);
+            eprintln!("{pattern:?}: light {light:.4}, drift {drift:+.3}, second color {second:.2}");
+            if !(0.02..0.25).contains(&light) || drift.abs() > 0.25 || !(0.05..0.9).contains(&second) {
+                wrong.push(format!("{pattern:?}: light {light:.4}, drift {drift:+.3}, second color {second:.2}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn city_lights_are_many_uneven_points() {
+        let mut city = presets::planet(PlanetKind::City);
+        city.seed = 5;
+        city.lights.day = 0.0;
+        let tex = generate(&city, 2048);
+        let (w, h) = (tex.width, tex.height);
+        let at = |x: usize, y: usize| tex.texels[y * w + x % w].lights;
+        // Points: texels brighter than their eight neighbors, between the
+        // polar circles.
+        let mut peaks = Vec::new();
+        for y in h / 4..3 * h / 4 {
+            for x in 0..w {
+                let v = at(x, y);
+                let neighbors = [(w - 1, 0), (1, 0), (0, 1), (w - 1, 1), (1, 1), (0, usize::MAX), (w - 1, usize::MAX), (1, usize::MAX)];
+                if v > 0.05 && neighbors.iter().all(|&(dx, dy)| v > at(x + dx, y.wrapping_add(dy))) {
+                    peaks.push(v);
                 }
             }
         }
-        let frac = water / total;
-        assert!((frac - 0.6).abs() < 0.06, "water fraction {frac}");
+        peaks.sort_unstable_by(f32::total_cmp);
+        let n = peaks.len();
+        let (median, top) = (peaks[n / 2], peaks[n * 99 / 100]);
+        eprintln!("{n} points, median {median:.3}, top 1% {top:.3}");
+        assert!(n > 30_000, "{n} points");
+        assert!(top > median * 4.0, "median {median}, top 1% {top}");
+        // Even points make an even city.
+        city.lights.variation = 0.0;
+        let even = generate(&city, 2048);
+        let spread = |t: &PlanetTexture| {
+            let lit: Vec<f32> = t.texels.iter().map(|t| t.lights).filter(|&l| l > 0.05).collect();
+            let m = lit.iter().sum::<f32>() / lit.len() as f32;
+            (lit.iter().map(|l| (l - m).powi(2)).sum::<f32>() / lit.len() as f32).sqrt() / m
+        };
+        assert!(spread(&even) < spread(&tex), "{} vs {}", spread(&even), spread(&tex));
+    }
+
+    #[test]
+    fn overlays_add_light() {
+        let mut city = presets::planet(PlanetKind::City);
+        city.seed = 3;
+        city.lights.pattern = LightPattern::Arcs;
+        city.lights.overlay_mix = 0.0;
+        let alone = mean(&generate(&city, 256), |t| t.lights);
+        city.lights.overlay = LightPattern::Lanes;
+        city.lights.overlay_mix = 1.0;
+        let both = mean(&generate(&city, 256), |t| t.lights);
+        assert!(both > alone * 1.05, "{alone} -> {both}");
+    }
+
+    #[test]
+    fn cities_can_pave_the_sea() {
+        let mut p = presets::planet(PlanetKind::Terran);
+        p.seed = 3;
+        p.lights.coverage = 1.0;
+        let land_only = share(&generate(&p, 256), |t| t.lights > 0.005);
+        p.lights.sea = 1.0;
+        let tex = generate(&p, 256);
+        let everywhere = share(&tex, |t| t.lights > 0.005);
+        assert!(land_only < 0.6 && everywhere > 0.9, "land only {land_only}, with the sea {everywhere}");
+        // Paved seas lose their shine.
+        let shiny = share(&tex, |t| t.specular > 0.2);
+        assert!(shiny < 0.1, "shiny share {shiny}");
+    }
+
+    #[test]
+    fn giants_can_hold_cities_aloft() {
+        let mut g = presets::planet(PlanetKind::GasGiant);
+        g.seed = 4;
+        assert_eq!(share(&generate(&g, 256), |t| t.lights > 0.0), 0.0);
+        g.lights.coverage = 0.1;
+        g.lights.pattern = LightPattern::Clusters;
+        let lit = share(&generate(&g, 256), |t| t.lights > 0.0);
+        assert!((0.05..0.15).contains(&lit), "lit share {lit}");
     }
 
     /// Lit share of land and of sea texels.
@@ -522,8 +1546,9 @@ mod tests {
         let (land, sea) = lit_shares(&p);
         // Only coastal texels, half land, show on the sea side.
         assert!(land > 0.08 && sea < 0.005, "land {land}, sea {sea}");
-        p.lights.sea = 1.0;
-        assert!(lit_shares(&p).1 > 0.02, "floating cities");
+        p.lights.sea = 0.4;
+        let afloat = lit_shares(&p).1;
+        assert!(afloat > 0.02, "floating cities {afloat}");
         // A city world is lit nearly everywhere.
         let mut city = presets::planet(PlanetKind::City);
         city.seed = 3;
