@@ -117,4 +117,18 @@ export class Engine {
   fit(config) {
     return JSON.parse(core.fit_system(str(config)));
   }
+
+  /**
+   * A galaxy system from what is known of it ({name, sector, region,
+   * independent, route, suns, moons, slot, gravity, day, year, kind}):
+   * `{config, data}`, its generator settings and game data.
+   */
+  galaxySystem(seed, canon) {
+    return JSON.parse(core.galaxy_system(seed, str(canon)));
+  }
+
+  /** The game data of a galaxy system's (edited) settings. */
+  gameData(config, canon, seed) {
+    return JSON.parse(core.game_data(str(config), str(canon), seed));
+  }
 }

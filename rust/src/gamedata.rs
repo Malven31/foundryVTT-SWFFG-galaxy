@@ -14,7 +14,7 @@ use crate::planet::PlanetParams;
 use crate::presets::PlanetKind;
 use crate::rng::{derive_seed, Rng};
 use crate::scene::orbit_temperatures;
-use crate::system::{Body, SystemConfig};
+use crate::system::{Body, PlanetEntry, SystemConfig};
 
 /// Population scale: 0 none, 1 hundreds, 2 thousands, 3 millions,
 /// 4 billions, 5 trillions.
@@ -80,19 +80,26 @@ pub fn game_data(cfg: &SystemConfig, canon: &Canon, seed: u64) -> SystemData {
     let kelvins = orbit_temperatures(cfg, &cfg.body_positions());
 
     // Physical traits, people and economy first: the Empire's interest
-    // follows from them.
+    // follows from them. The main world comes first: it is the system's
+    // population center, so no other body is more populated.
+    let mut slots: Vec<Option<BodyData>> = vec![None; cfg.bodies.len()];
+    let mut cap = MAX_POPULATION;
+    if let Some(h) = home {
+        if let Body::Planet(p) = &cfg.bodies[h] {
+            let d = planet(&mut rng, p, kelvins[h], region, Some(canon), cap);
+            cap = d.population.unwrap_or(0);
+            slots[h] = Some(d);
+        }
+    }
     let mut bodies: Vec<BodyData> = cfg
         .bodies
         .iter()
+        .zip(slots)
         .enumerate()
-        .map(|(i, body)| match body {
-            Body::Planet(p) => {
-                let is_home = home == Some(i);
-                let mut d = world(&mut rng, &p.look, kelvins[i], region, false, is_home.then_some(canon));
-                d.moons = p.moons.iter().map(|m| world(&mut rng, &m.look, kelvins[i], region, true, None)).collect();
-                d
-            }
-            Body::Belt(_) => belt(&mut rng),
+        .map(|(i, (body, done))| match (done, body) {
+            (Some(d), _) => d,
+            (None, Body::Planet(p)) => planet(&mut rng, p, kelvins[i], region, None, cap),
+            (None, Body::Belt(_)) => belt(&mut rng, cap),
         })
         .collect();
 
@@ -161,11 +168,20 @@ pub fn imperial_presence(rng: &mut Rng, canon: &Canon, max_pop: u8, valuable: bo
     p.clamp(0, 3) as u8
 }
 
-/// A planet or moon: physical traits, population, species and resources.
-/// `home`: the canon of the system for its main world.
-fn world(rng: &mut Rng, look: &PlanetParams, kelvin: f32, region: &str, moon: bool, home: Option<&Canon>) -> BodyData {
+/// A planet and its moons. `home`: the canon of the system for its main
+/// world, whose moons are never more populated than it.
+fn planet(rng: &mut Rng, p: &PlanetEntry, kelvin: f32, region: &str, home: Option<&Canon>, cap: u8) -> BodyData {
+    let mut d = world(rng, &p.look, kelvin, region, false, home, cap);
+    let moon_cap = if home.is_some() { d.population.unwrap_or(0) } else { cap };
+    d.moons = p.moons.iter().map(|m| world(rng, &m.look, kelvin, region, true, None, moon_cap)).collect();
+    d
+}
+
+/// A planet or moon: physical traits, population (at most `cap`), species
+/// and resources. `home`: the canon of the system for its main world.
+fn world(rng: &mut Rng, look: &PlanetParams, kelvin: f32, region: &str, moon: bool, home: Option<&Canon>, cap: u8) -> BodyData {
     let kind = look.kind;
-    let mut pop = population(rng, kind, look.lights.coverage, region, home.is_some());
+    let mut pop = population(rng, kind, look.lights.coverage, region, home.is_some()).min(cap);
     if moon && look.lights.coverage <= 0.0 {
         pop = pop.min(1);
     }
@@ -196,8 +212,9 @@ fn world(rng: &mut Rng, look: &PlanetParams, kelvin: f32, region: &str, moon: bo
     d
 }
 
-/// An asteroid belt: rock and ice, sometimes miners or pirates.
-fn belt(rng: &mut Rng) -> BodyData {
+/// An asteroid belt: rock and ice, sometimes miners (when the main world
+/// is inhabited: `cap` > 0) or pirates.
+fn belt(rng: &mut Rng, cap: u8) -> BodyData {
     let mut resources = vec!["ores"];
     if rng.chance(0.35) {
         resources.push("rare_metals");
@@ -205,7 +222,7 @@ fn belt(rng: &mut Rng) -> BodyData {
     if rng.chance(0.25) {
         resources.push("water");
     }
-    let pop = if rng.chance(0.25) { 1 } else { 0 };
+    let pop = u8::from(rng.chance(0.25)).min(cap);
     let mut features = Vec::new();
     if pop > 0 {
         features.push("mining_colony".to_string());
@@ -289,8 +306,10 @@ fn population(rng: &mut Rng, kind: PlanetKind, lights: f32, region: &str, home: 
         _ if kind.is_habitable() => rng.chance(0.5) as u8,
         _ => rng.chance(0.12) as u8,
     };
+    // A world named in the appendix is settled: thousands at least, except
+    // giants, which half the time have a station or two.
     if home {
-        if kind.is_habitable() {
+        if !kind.is_giant() {
             pop = pop.max(2);
         } else if pop == 0 && rng.chance(0.5) {
             pop = 1;
@@ -543,6 +562,31 @@ mod tests {
                 ..canon("Hapes", "inner")
             };
             assert_eq!(game_data(&system_config(seed, &c), &c, seed).faction.as_deref(), Some("independent"));
+        }
+    }
+
+    #[test]
+    fn the_main_world_is_the_population_center() {
+        for (name, region) in [("Tatooine", "outer"), ("Ord Mantell", "mid"), ("Bespin", "outer"), ("Rhen Var", "wild")] {
+            for seed in 0..40 {
+                let c = canon(name, region);
+                let d = game_data(&system_config(seed, &c), &c, seed);
+                let h = d.home.expect("main world");
+                let top = d.bodies[h].population.unwrap();
+                let others = d.bodies.iter().enumerate().flat_map(|(i, b)| {
+                    let own = (i != h).then_some(b);
+                    own.into_iter().chain(&b.moons)
+                });
+                for b in others {
+                    assert!(b.population.unwrap() <= top, "{name} seed {seed}: a body outnumbers the main world");
+                }
+            }
+        }
+        // Settled unless a giant: thousands at least.
+        for seed in 0..40 {
+            let c = canon("Tatooine", "outer");
+            let d = game_data(&system_config(seed, &c), &c, seed);
+            assert!(d.bodies[d.home.unwrap()].population.unwrap() >= 2, "seed {seed}");
         }
     }
 

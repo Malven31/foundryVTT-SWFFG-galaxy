@@ -12,6 +12,8 @@ import { fameRank, knowledgeOf, isImportant, loadCommonKnowledge, players } from
 import { fromCanvas, isGalaxyScene, pxPerSquare, toCanvas } from '../galaxy/scene.js';
 import { CHANGED_HOOK, systems as galaxySystems, updateSystems } from '../galaxy/store.js';
 import { openRevealDialog } from '../apps/reveal-dialog.js';
+import { openSystemWindow } from '../apps/system-window.js';
+import { SmoothZoom } from './smooth-zoom.js';
 
 const FONT = 'SWFFGGalaxy';
 const FONT_SIZE = 36; // the bitmap font's own size; labels are scaled from it
@@ -52,6 +54,7 @@ export class GalaxyLayer extends InteractionLayer {
 
   #dragging = null;
   #hooks = [];
+  #zoom = new SmoothZoom();
 
   static get layerOptions() {
     return foundry.utils.mergeObject(super.layerOptions, { name: 'swffgGalaxy', zIndex: 180 });
@@ -98,6 +101,7 @@ export class GalaxyLayer extends InteractionLayer {
     this.view = new GalaxyView();
     canvas.primary.addChild(this.view);
     this.view.build();
+    this.#zoom.install();
     this.#hooks = [
       ['canvasPan', Hooks.on('canvasPan', () => this.view?.queueRefresh())],
       [CHANGED_HOOK, Hooks.on(CHANGED_HOOK, (change) => this.view?.onGalaxyChange(change))],
@@ -114,6 +118,7 @@ export class GalaxyLayer extends InteractionLayer {
   async _tearDown(options) {
     for (const [name, id] of this.#hooks) Hooks.off(name, id);
     this.#hooks = [];
+    this.#zoom.uninstall();
     this.view?.dispose();
     this.view = null;
     this.#dragging = null;
@@ -130,7 +135,9 @@ export class GalaxyLayer extends InteractionLayer {
   _onClickLeft(event) {
     const id = this.#hitAt(event);
     this.view?.select(id);
-    if (id) Hooks.callAll('swffgGalaxy.systemClicked', id, event);
+    if (!id) return;
+    Hooks.callAll('swffgGalaxy.systemClicked', id, event);
+    if (game.activeTool === 'inspect') openSystemWindow(id);
   }
 
   _onClickRight(event) {
@@ -339,14 +346,15 @@ class GalaxyView extends PIXI.Container {
       for (let cy = c0y; cy <= c1y; cy++) {
         for (const e of this.buckets.get(`${cx},${cy}`) ?? []) {
           const d = Math.hypot(e.gx - g.x, e.gy - g.y);
-          if (d <= bestD) {
+          // Equally close: the more important system wins.
+          if (d < bestD || (d === bestD && (best === null || e.tier < best.tier))) {
             bestD = d;
-            best = e.id;
+            best = e;
           }
         }
       }
     }
-    return best;
+    return best?.id ?? null;
   }
 
   queueRefresh() {

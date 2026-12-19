@@ -94,3 +94,178 @@
 .swffg-galaxy-shortcuts td {
   padding: 4px 8px;
 }
+
+/* System window: the picture with its clickable bodies, and a side panel. */
+
+.swffg-galaxy-system .window-content {
+  padding: 0;
+  background: #05070d;
+  color: #e8eef8;
+}
+
+.swffg-galaxy-system .swffg-sys-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(160, 190, 230, 0.25);
+  font-size: 13px;
+}
+
+.swffg-galaxy-system .swffg-sys-head .where {
+  flex: 1;
+  color: #b9c6da;
+}
+
+.swffg-galaxy-system .swffg-sys-status {
+  padding: 1px 8px;
+  border: 1px solid rgba(120, 210, 150, 0.6);
+  border-radius: 10px;
+  color: #a9e8bd;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.swffg-galaxy-system .swffg-sys-status.preview {
+  border-color: rgba(255, 200, 110, 0.6);
+  color: #ffd98a;
+}
+
+.swffg-galaxy-system .swffg-sys-head button {
+  flex: 0 0 auto;
+  width: auto;
+  line-height: 22px;
+}
+
+.swffg-galaxy-system .swffg-sys-note {
+  margin: 0;
+  padding: 24px 16px;
+  text-align: center;
+  color: #b9c6da;
+}
+
+.swffg-galaxy-system .swffg-sys-main {
+  display: flex;
+  align-items: stretch;
+}
+
+.swffg-galaxy-system .swffg-sys-picture {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+.swffg-galaxy-system .swffg-sys-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+
+.swffg-galaxy-system .swffg-sys-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #b9c6da;
+}
+
+/* Hotspots: invisible until hovered or selected. Planets over belts, moons on top. */
+.swffg-galaxy-system .spot {
+  position: absolute;
+  z-index: 2;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px dashed transparent;
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.swffg-galaxy-system .spot.belt {
+  z-index: 1;
+  border-radius: 40%;
+}
+
+.swffg-galaxy-system .spot.moon {
+  z-index: 3;
+}
+
+.swffg-galaxy-system .spot:hover,
+.swffg-galaxy-system .spot:focus-visible {
+  border-color: rgba(200, 220, 255, 0.7);
+  outline: none;
+  box-shadow: none;
+}
+
+.swffg-galaxy-system .spot.selected {
+  border: 2px solid #ffd166;
+}
+
+.swffg-galaxy-system .swffg-sys-picture .label {
+  position: absolute;
+  z-index: 4;
+  transform: translate(-50%, -100%);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-shadow: 0 0 3px #000, 0 0 6px #000;
+  pointer-events: none;
+}
+
+.swffg-galaxy-system .swffg-sys-info {
+  flex: 0 0 260px;
+  padding: 10px 12px;
+  overflow-y: auto;
+  border-left: 1px solid rgba(160, 190, 230, 0.25);
+  font-size: 13px;
+}
+
+.swffg-galaxy-system .swffg-sys-info h3 {
+  margin: 0 0 2px;
+  border: none;
+  color: #ffffff;
+  font-size: 17px;
+}
+
+.swffg-galaxy-system .swffg-sys-info .kind {
+  margin: 0 0 8px;
+  color: #ffd98a;
+}
+
+.swffg-galaxy-system .swffg-sys-info .hint {
+  margin: 6px 0;
+  color: #b9c6da;
+  font-style: italic;
+}
+
+.swffg-galaxy-system .swffg-sys-info dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 10px;
+  margin: 0 0 10px;
+}
+
+.swffg-galaxy-system .swffg-sys-info dl.system {
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(160, 190, 230, 0.25);
+}
+
+.swffg-galaxy-system .swffg-sys-info dt {
+  color: #b9c6da;
+}
+
+.swffg-galaxy-system .swffg-sys-info dd {
+  margin: 0;
+}
+
+.swffg-galaxy-system .swffg-sys-info dd::first-letter {
+  text-transform: uppercase;
+}

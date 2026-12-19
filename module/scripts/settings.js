@@ -1,6 +1,6 @@
-// Settings of the galaxy map shown in the module settings: label size, how
-// strong the background is, and a button that lists the map's mouse
-// shortcuts (galaxy-layer.js handles them: keep both in step).
+// Settings of the galaxy map shown in the module settings: label size, zoom
+// speed, how strong the background is, and a button that lists the map's
+// mouse shortcuts (galaxy-layer.js handles them: keep both in step).
 
 import { MODULE } from './constants.js';
 import { isGalaxyScene } from './galaxy/scene.js';
@@ -26,6 +26,15 @@ export function registerGalaxySettings() {
     range: { min: 10, max: 30, step: 1 },
     default: 17,
     onChange: () => canvas?.swffgGalaxy?.view?.refresh(),
+  });
+  game.settings.register(MODULE, 'zoomSpeed', {
+    name: 'SWFFG_GALAXY.Settings.ZoomSpeed.Name',
+    hint: 'SWFFG_GALAXY.Settings.ZoomSpeed.Hint',
+    scope: 'client',
+    config: true,
+    type: Number,
+    range: { min: 25, max: 300, step: 25 },
+    default: 100,
   });
   game.settings.register(MODULE, 'backgroundIntensity', {
     name: 'SWFFG_GALAXY.Settings.BackgroundIntensity.Name',
@@ -76,7 +85,7 @@ const SHORTCUTS = [
   ['Wheel', 'Zoom', false],
   ['RightDrag', 'Pan', false],
   ['Hover', 'Card', false],
-  ['LeftClick', 'Select', false],
+  ['LeftClick', 'Open', false],
   ['CtrlRightClick', 'Reveal', true],
   ['MoveDrag', 'Move', true],
 ];

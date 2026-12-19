@@ -21,7 +21,7 @@ A Foundry VTT module for the Star Wars FFG system: one galaxy scene where the GM
 
 - Base list: the official appendix PDF (© 2023 Lucasfilm, 6,757 systems: name, sector, region, grid square). Parsed in Foundry with the bundled PDF.js. Grid: letters C–W (columns), numbers 1–21 (rows), one square = 5,000 light-years. An asterisk marks a political entity outside the Republic/Empire.
 - Enrichment, when the name matches: [parzivail/SWGalacticMap](https://github.com/parzivail/SWGalacticMap) `planets.json` (Legends, no licence, supplied by the GM): suns, moons, orbit slot, diameter, gravity, position inside the square. Same grid convention as the appendix (letters are columns), so its positions apply as they are; placeholder values (24 h days of 365 days, 0 moons and 0 orbit slot together) are dropped.
-- Positions inside a grid square: SWGalacticMap when available, otherwise seeded random. The GM can drag systems in a "drag mode" (toggle), with the official map as a GM-only reference tile.
+- Positions inside a grid square: SWGalacticMap when available, otherwise seeded random. SWGalacticMap gives every planet of a system the system's position, main world first (Corellia, Duro, Drall, Selonia…): when the appendix lists several of them as systems, only the first one listed takes the position, the others are placed like systems without data. The GM can drag systems in a "drag mode" (toggle), with the official map as a GM-only reference tile.
 - No random filler systems for now (only the 6,757 canon ones); filler may come later.
 - Hyperspace routes: the five major routes (Perlemian, Corellian Run, Corellian Trade Spine, Rimma, Hydian Way) entered by hand from the official map; minor routes later (Wookieepedia, CC BY-SA, separate data file with attribution). GM homebrew on top.
 - Sector borders: computed from the systems of each sector (merged zones, smoothed); GM can edit and add homebrew sectors. Revealed per player like routes.
@@ -35,6 +35,7 @@ A Foundry VTT module for the Star Wars FFG system: one galaxy scene where the GM
 - Game data, generated in Rust from planet kind, temperature and seed. "Unknown" is a valid value. Era: Galactic Civil War.
   - System: grid square, region, sector, controlling faction, Imperial presence, GM notes, journal link.
   - Planet: terrain and climate, atmosphere (breathable / breath mask / toxic), gravity (light / standard / heavy), population scale, main species, government, spaceport quality, resources, points of interest.
+  - The main world is the system's population center: thousands at least (giants: sometimes a station), and no other body or moon of the system is more populated.
 - Imperial presence (0 none, 1 light, 2 moderate, 3 heavy): region base (Core Worlds and Colonies 3; Deep Core, Inner Rim, Expansion Region 2; Mid Rim, Outer Rim 1; Hutt Space, Wild Space, Unknown Regions 0), +1 on a major route, +1 for a large population, valuable resources or a shipyard, −1 when there is nothing worth controlling, then a seeded roll from the ID (−1 25 %, 0 50 %, +1 25 %). Asterisk systems capped at light. Clamped 0–3; GM can override. The kind of presence (garrison, customs, ISB, patrol) may come later from the same roll.
 
 ## Storage (trusted table)
@@ -61,12 +62,15 @@ Foundry sends world documents to every client; hidden data is hidden in the inte
 - Background: an original spiral galaxy rendered by the generator (shippable), official orientation. Regions and sectors are drawn by the module from the imported data, not baked in the image.
 - Scale: one galaxy grid square = 500 px; Foundry grid = 100 px = 1,000 light-years (hidden; the module draws the C–W / 1–21 grid and its labels). Background 4096 px stretched to the scene. Ship tokens default to 0.5 × 0.5 units.
 - Labels by zoom level: important systems first, all labels when zoomed in. Sectors as faint labels when zoomed in.
+- Smooth zoom toward the cursor, eased over a few frames: a little slower than Foundry per wheel notch when scrolling slowly, up to four times more per notch when scrolling fast (speed measured over the last 300 ms). A client setting scales it; pressing a mouse button stops it.
 - Tokens: ships and enemies are normal Foundry tokens (enemies use the usual "hidden" toggle). A token dropped near a system snaps to the top right of its dot and counts as being in that system; a token away from every system is "in deep space / hyperspace".
 - Travel: display only. The GM moves ships; no course plotting for now.
 
 ## System window
 
 - Clicking a known system opens a window: the system picture, clickable bodies, game data, markers, and the ships present (players only see tokens they may see).
+  - Located: the system's place only. Charted: the picture (2088 × 1440, half the editor's size) and every body, unnamed except the main world, with its planet kind. Detailed: all names, the game data of each body and the system's faction and Imperial presence. The GM sees everything and whether the system is saved yet.
+  - Pictures are saved by the active GM's client when a system is frozen; before that, each client draws it live.
 - A ship arriving in a system appears at the top-right corner of the picture (hyperspace arrival point). Only the GM moves it, next to a planet, moon or belt; it snaps to that body ("orbiting Tatooine II"). The crew then learns that body's name, shown in the window and on the galaxy map ("Tatooine — orbiting Tatooine II").
 - When the GM drops the party ship on a system, its crew gets the system at "charted" (setting to turn this off).
 - The GM can turn a system into a full Foundry scene for an encounter ("Create scene").

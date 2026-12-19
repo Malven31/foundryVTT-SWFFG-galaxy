@@ -35,31 +35,46 @@ function details(p) {
 /**
  * Adds `sw` (details) to appendix entries whose name matches, and `sub`
  * ({x, y} in 0..1, inside the grid square) when the grid square matches too.
- * Mutates the entries; returns counts.
+ *
+ * planets.json gives every planet of a system the system's position, main
+ * world first (Corellia, then Duro, Drall, Selonia…). When the appendix
+ * lists several of them as systems, only the one listed first in planets.json
+ * takes the position; the others keep their details and are spread in their
+ * square like systems without data. Mutates the entries; returns counts.
  */
 export function enrichFromSWGalacticMap(entries, planets) {
   const byName = new Map();
-  for (const p of planets ?? []) {
-    if (!p?.Name) continue;
+  const spot = (p) => `${p.Coord}|${p.SubGridX}|${p.SubGridY}`;
+  const firstAt = new Map(); // position -> index of the first planet there
+  (planets ?? []).forEach((p, i) => {
+    if (!p?.Name) return;
     const key = slugify(p.Name);
     if (!byName.has(key)) byName.set(key, []);
-    byName.get(key).push(p);
-  }
+    byName.get(key).push({ p, i });
+  });
   let matched = 0;
   let placed = 0;
+  const found = [];
   for (const e of entries) {
     const candidates = byName.get(slugify(e.name));
     if (!candidates?.length) continue;
     // Same name in several places: only trust the one in the same square.
-    const same = candidates.find((p) => p.Coord === e.grid);
-    const p = same ?? (candidates.length === 1 ? candidates[0] : null);
-    if (!p) continue;
+    const same = candidates.find((c) => c.p.Coord === e.grid);
+    const c = same ?? (candidates.length === 1 ? candidates[0] : null);
+    if (!c) continue;
+    found.push({ e, p: c.p, i: c.i, same: !!same });
+    if (same) {
+      const k = spot(c.p);
+      if (!firstAt.has(k) || c.i < firstAt.get(k)) firstAt.set(k, c.i);
+    }
+  }
+  for (const { e, p, i, same } of found) {
     const sw = details(p);
     if (Object.keys(sw).length) e.sw = sw;
     matched++;
     const sx = num(p.SubGridX, 0, 1);
     const sy = num(p.SubGridY, 0, 1);
-    if (same && sx != null && sy != null) {
+    if (same && sx != null && sy != null && firstAt.get(spot(p)) === i) {
       e.sub = { x: sx, y: sy };
       placed++;
     }
