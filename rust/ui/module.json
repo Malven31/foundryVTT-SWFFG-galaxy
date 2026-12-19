@@ -1,0 +1,13 @@
+{
+  "id": "space-system-generator",
+  "title": "Star System Generator",
+  "description": "Create, edit, randomize and export star system maps, and turn them into scenes. The generator runs in the browser (WebAssembly).",
+  "version": "0.1.0",
+  "compatibility": {
+    "minimum": "12",
+    "verified": "12"
+  },
+  "esmodules": ["src/foundry.js"],
+  "styles": ["styles/foundry.css"],
+  "flags": {}
+}

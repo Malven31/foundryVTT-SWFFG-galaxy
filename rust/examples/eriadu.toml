@@ -1,0 +1,113 @@
+# Eriadu system, after the layout of _references/Eriadu_space_system.webp.
+#
+#   spacegen system examples/eriadu.toml -o eriadu.webp
+#
+# Lengths are in units: 1 unit = 1/1000 of the image height, so this file
+# renders the same at any resolution (try --width 2088 --height 1440).
+# Each planet starts from the preset of its `kind`; only the values written
+# here override it. `--dump-config full.toml` writes every parameter.
+
+seed = 1977
+width = 4176
+height = 2880
+name = "Eriadu"       # metadata only: nothing is written on the image
+sector = "Seswenna"   # the sector this system belongs to
+
+# Text is off unless asked for. Uncomment to write it on the image:
+# title = "Système Eriadu"
+# subtitle = "Secteur Seswenna"
+
+[lighting]
+phase = 68        # below 90 the shadow is a curved crescent
+softness = 0.16   # width of the day/night transition
+ambient = 0.006   # a hint of the surface on the night side
+
+[sun]
+color = "#dabc66"
+radius = 210
+x = -10           # center just past the left edge
+
+[background]
+color = "#030303"
+# The starry sky is the same on every map: [background.stars] tunes it.
+
+[background.band]   # faint light along the orbital plane
+intensity = 0.004
+width = 175
+
+[[background.nebulas]]
+gradient = ["#1d4f63", "#2a6f86", "#3b4f9a"]
+intensity = 0.015   # linear light: keep system nebulas very faint
+coverage = 0.55
+
+[orbit]
+color = "#5867d0"
+spacing = "log"   # gaps follow the ratio between orbital distances
+padding = 130     # empty space after the star and before the right edge
+clearance = 45    # minimum empty space between neighbors
+
+[orbit.arcs]      # faint dotted orbits fading out from each planet
+opacity = 0.32
+length = 360
+
+[adjust]          # draw the bodies at exactly the sizes below
+planet_size = 1.0
+moon_size = 1.0
+
+[[bodies]]
+name = "Eriadu I"
+kind = "barren"
+radius = 20
+distance = 0.32
+
+  [[bodies.moons]]
+  radius = 10
+
+[[bodies]]
+name = "Eriadu II"
+kind = "desert"
+radius = 25
+distance = 0.6
+
+[[bodies]]
+name = "Eriadu"
+kind = "terran"
+radius = 44
+distance = 1.0
+surface.ocean_coverage = 0.55
+clouds.coverage = 0.5
+lights.coverage = 0.5   # city lights on the night side (lights.sea: floating cities)
+# highlight = true   # writes the name with a marker above the planet
+
+  [[bodies.moons]]
+  radius = 14
+
+[[bodies]]
+type = "belt"
+name = "Eriadu Belt"
+distance = 1.35
+count = 300
+spread_y = 420    # arc length on each side of the orbit line
+
+[[bodies]]
+name = "Eriadu V"
+kind = "ocean"
+radius = 49
+distance = 1.7
+
+[[bodies]]
+name = "Eriadu VI"
+kind = "barren"
+radius = 24
+distance = 4.2
+hue_shift = -110   # turns the brown preset violet
+saturation = 1.3
+
+[[bodies]]
+name = "Eriadu VII"
+kind = "ice_giant"
+radius = 30
+distance = 9.5
+tilt = -10
+inclination = 14
+rings = { inner = 1.45, outer = 2.3, opacity = 0.7 }

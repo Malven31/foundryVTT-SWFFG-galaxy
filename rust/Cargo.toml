@@ -1,0 +1,46 @@
+[package]
+name = "space-system-generator"
+version = "0.1.0"
+edition = "2024"
+description = "Procedural star-system map generator: planets, moons, asteroids, nebulas and system maps rendered to WebP"
+
+[lib]
+name = "space_system_generator"
+path = "src/lib.rs"
+
+[[bin]]
+name = "spacegen"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli", "parallel"]
+# Multithreaded rendering (rayon). Off for WebAssembly, which runs each
+# render on one thread (the UI spreads renders over several workers instead).
+parallel = ["dep:rayon"]
+# The `spacegen` command line, WebP encoding and the standalone UI server.
+cli = ["dep:clap", "dep:webp", "dep:serde_json", "parallel"]
+
+[dependencies]
+ab_glyph = "0.2.33"
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"], optional = true }
+rayon = { version = "1.12.0", optional = true }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1", optional = true }
+toml = "1.2.3"
+webp = { version = "0.3.1", default-features = false, optional = true }
+
+[workspace]
+members = ["wasm"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# Keep debug builds usable: the renderers are compute heavy.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
