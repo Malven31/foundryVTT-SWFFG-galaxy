@@ -79,3 +79,18 @@
 .swffg-galaxy-reveal-names {
   font-weight: bold;
 }
+
+.swffg-galaxy-shortcuts table {
+  margin: 0;
+}
+
+.swffg-galaxy-shortcuts th {
+  width: 45%;
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.swffg-galaxy-shortcuts td {
+  padding: 4px 8px;
+}

@@ -1,24 +1,28 @@
 // The galaxy layer, on the galaxy scene only: system dots, their labels and
 // the C–W / 1–21 grid, drawn in the primary canvas group between drawings and
 // tokens (so ship tokens stay on top); a hover card; GM tools (move systems
-// with the "move" tool, right-click to reveal).
+// with the "move" tool, Ctrl + right-click to reveal). The shortcuts are
+// listed in the module settings (settings.js): keep both in step.
 //
 // Players see the systems they know (level >= located). The GM sees every
 // system, dimmed when no player knows it.
 
 import { GRID, LEVEL_KEYS, LEVELS, MODULE } from '../constants.js';
-import { knowledgeOf, isImportant, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
+import { fameRank, knowledgeOf, isImportant, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
 import { fromCanvas, isGalaxyScene, pxPerSquare, toCanvas } from '../galaxy/scene.js';
 import { CHANGED_HOOK, systems as galaxySystems, updateSystems } from '../galaxy/store.js';
 import { openRevealDialog } from '../apps/reveal-dialog.js';
 
 const FONT = 'SWFFGGalaxy';
-const FONT_SIZE = 28; // the bitmap font's own size; labels are scaled from it
+const FONT_SIZE = 36; // the bitmap font's own size; labels are scaled from it
 const SORT_LAYER = 650; // primary group: drawings 600 < galaxy < tokens 700
-const DOT_PX = 3.2; // dot radius on screen at a medium zoom
-const LABEL_PX = 13; // label height on screen
+const DOT_PX = 3.2; // dot core radius on screen at a medium zoom
+const IMPORTANT_DOT = 1.3; // important systems: bigger dots…
+const IMPORTANT_LABEL = 1.15; // …and labels
 const HIT_PX = 9; // hover/click distance on screen
-const TEX_CORE = 10; // radius of the dot's solid core in its texture
+const TEX_CORE = 10; // radius of the dot's colored core in its texture
+const TEX_EDGE = 15; // outer radius of its dark border
+const LABEL_CELL = 6; // label collision grid, in screen pixels
 /** Labels appear by tier once a grid square is this many screen pixels wide. */
 const TIER_ZOOM = [25, 170, 420]; // important, with SWGalacticMap data, all
 const MAX_LABELS = 900; // label objects kept alive before old ones are freed
@@ -130,7 +134,9 @@ export class GalaxyLayer extends InteractionLayer {
   }
 
   _onClickRight(event) {
-    if (!game.user.isGM) return;
+    // Foundry sends the right-click as soon as the button goes down, before it
+    // knows whether a pan follows: Ctrl (Cmd on Mac) marks the intent.
+    if (!game.user.isGM || !game.keyboard.isModifierActive(KeyboardManager.MODIFIER_KEYS.CONTROL)) return;
     const id = this.#hitAt(event);
     if (id) openRevealDialog([id]);
   }
@@ -172,7 +178,8 @@ export class GalaxyLayer extends InteractionLayer {
 
 /** Everything drawn for the galaxy, as one container of the primary group. */
 class GalaxyView extends PIXI.Container {
-  entries = new Map(); // id -> {id, sys, dot, label, tier, important, level, px, py, gx, gy}
+  entries = new Map(); // id -> {id, sys, dot, label, w, tier, important, level, r, px, py, gx, gy}
+  order = []; // entries by label priority: tier, fame, then best known
   buckets = new Map(); // half-square cell -> [entry]
   labelCount = 0;
   selected = null;
@@ -246,10 +253,13 @@ class GalaxyView extends PIXI.Container {
       dot.alpha = viewer.gm && level < LEVELS.LOCATED ? 0.4 : 1;
       this.dots.addChild(dot);
       const important = isImportant(id, sys);
-      const entry = { id, sys, dot, label: null, level, important, tier: important ? 0 : sys.sw ? 1 : 2, px: 0, py: 0, gx: 0, gy: 0 };
+      const entry = { id, sys, dot, label: null, w: 0, level, important, tier: important ? 0 : sys.sw ? 1 : 2, r: 0, px: 0, py: 0, gx: 0, gy: 0 };
       this.entries.set(id, entry);
       this.#place(entry, sys.x, sys.y);
     }
+    const rank = new Map([...this.entries.keys()].map((id) => [id, fameRank(id)]));
+    const byRank = (a, b) => (rank.get(a.id) === rank.get(b.id) ? 0 : rank.get(a.id) < rank.get(b.id) ? -1 : 1);
+    this.order = [...this.entries.values()].sort((a, b) => a.tier - b.tier || byRank(a, b) || b.level - a.level);
     this.#drawGrid();
     if (this.selected && !this.entries.has(this.selected)) this.selected = null;
     this.refresh();
@@ -312,7 +322,7 @@ class GalaxyView extends PIXI.Container {
 
   select(id) {
     this.selected = id;
-    this.#drawRing();
+    this.refresh(); // the selected system's label goes first
   }
 
   /** The id of the system closest to canvas point (px, py), within reach. */
@@ -348,44 +358,76 @@ class GalaxyView extends PIXI.Container {
     });
   }
 
-  /** Sizes dots and text for the zoom, and shows the labels that fit. */
+  /**
+   * Sizes dots and text for the zoom, and shows the labels that fit: by
+   * priority (the selected system, then `order`), a label that would overlap
+   * one already placed stays hidden.
+   */
   refresh() {
     if (this.destroyed || !canvas.ready) return;
     const scale = canvas.stage.scale.x;
     const sq = pxPerSquare() * scale; // screen pixels per grid square
     const grow = Math.min(2.2, Math.max(0.55, (sq / 120) ** 0.4));
-    const dotScale = (DOT_PX * grow) / (TEX_CORE * scale);
-    const textScale = LABEL_PX / (FONT_SIZE * scale);
+    for (const e of this.entries.values()) {
+      const k = e.important ? IMPORTANT_DOT : 1;
+      e.r = (DOT_PX * grow * k) / scale; // core radius, canvas pixels
+      e.dot.scale.set((DOT_PX * grow * k) / (TEX_CORE * scale));
+    }
+    const labelPx = game.settings.get(MODULE, 'labelSize');
     const maxTier = TIER_ZOOM.reduce((tier, z, i) => (sq >= z ? i : tier), -1);
     const view = viewRect(80 / scale);
-    for (const e of this.entries.values()) {
-      e.dot.scale.set(e.important ? dotScale * 1.3 : dotScale);
-      const show = e.tier <= maxTier && e.px >= view.x0 && e.px <= view.x1 && e.py >= view.y0 && e.py <= view.y1;
-      if (show) {
-        if (!e.label) {
-          e.label = this.labels.addChild(new PIXI.BitmapText(e.sys.n, { fontName: FONT, fontSize: FONT_SIZE }));
-          e.label.anchor.set(0, 0.5);
-          e.label.alpha = Math.max(0.65, e.dot.alpha);
-          this.labelCount++;
-        }
-        e.label.visible = true;
-        e.label.scale.set(textScale);
-        e.label.position.set(e.dot.x + this.#labelOffset(e), e.dot.y);
-      } else if (e.label) {
-        if (this.labelCount > MAX_LABELS) {
-          e.label.destroy();
-          e.label = null;
-          this.labelCount--;
-        } else e.label.visible = false;
+    const inView = (e) => e.px >= view.x0 && e.px <= view.x1 && e.py >= view.y0 && e.py <= view.y1;
+
+    // Label collisions on a coarse screen grid.
+    const cell = LABEL_CELL / scale;
+    const taken = new Set();
+    const claim = (x0, y0, x1, y1) => {
+      const cx0 = Math.floor(x0 / cell);
+      const cx1 = Math.floor(x1 / cell);
+      const cy0 = Math.floor(y0 / cell);
+      const cy1 = Math.floor(y1 / cell);
+      for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) if (taken.has(cx * 65536 + cy)) return false;
+      for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) taken.add(cx * 65536 + cy);
+      return true;
+    };
+    const layout = (e, wanted) => {
+      if (!wanted) return this.#hideLabel(e);
+      if (!e.label) {
+        e.label = this.labels.addChild(new PIXI.BitmapText(e.sys.n, { fontName: FONT, fontSize: FONT_SIZE }));
+        e.label.anchor.set(0, 0.5);
+        e.label.alpha = Math.max(0.7, e.dot.alpha);
+        e.w = e.label.textWidth / FONT_SIZE; // width per pixel of height
+        this.labelCount++;
       }
-    }
-    for (const label of this.gridLabels.children) label.scale.set(textScale * 1.15);
+      const px = e.important ? labelPx * IMPORTANT_LABEL : labelPx;
+      const x = e.dot.x + this.#labelOffset(e);
+      const h = px / scale;
+      if (!claim(x, e.dot.y - h / 2, x + (e.w * px) / scale, e.dot.y + h / 2)) return this.#hideLabel(e);
+      e.label.visible = true;
+      e.label.scale.set(px / (FONT_SIZE * scale));
+      e.label.position.set(x, e.dot.y);
+    };
+    const first = this.selected ? this.entries.get(this.selected) : null;
+    if (first) layout(first, inView(first));
+    for (const e of this.order) if (e !== first) layout(e, e.tier <= maxTier && inView(e));
+
+    const gridScale = (labelPx * 1.1) / (FONT_SIZE * scale);
+    for (const label of this.gridLabels.children) label.scale.set(gridScale);
     this.#drawRing();
   }
 
+  #hideLabel(e) {
+    if (!e.label) return;
+    if (this.labelCount > MAX_LABELS) {
+      e.label.destroy();
+      e.label = null;
+      this.labelCount--;
+    } else e.label.visible = false;
+  }
+
+  /** From the dot's center to its label: past the dark border, plus a gap. */
   #labelOffset(entry) {
-    const scale = canvas.stage.scale.x;
-    return entry.dot.width * 0.3 + 3 / scale;
+    return (entry.r * TEX_EDGE) / TEX_CORE + 3 / canvas.stage.scale.x;
   }
 
   #drawGrid() {
@@ -426,7 +468,7 @@ class GalaxyView extends PIXI.Container {
     if (!e) return;
     const scale = canvas.stage.scale.x;
     g.lineStyle({ width: 2 / scale, color: 0xffffff, alpha: 0.9 });
-    g.drawCircle(e.dot.x, e.dot.y, e.dot.width * 0.3 + 4 / scale);
+    g.drawCircle(e.dot.x, e.dot.y, (e.r * TEX_EDGE) / TEX_CORE + 3 / scale);
   }
 
   #hover(event) {
@@ -482,15 +524,23 @@ function ensureFont(all) {
   if (PIXI.BitmapFont.available[FONT]) PIXI.BitmapFont.uninstall(FONT);
   PIXI.BitmapFont.from(
     FONT,
-    { fontFamily: CONFIG.canvasTextStyle?.fontFamily ?? 'Signika', fontSize: FONT_SIZE, fill: 0xf2f5fa, stroke: 0x05070c, strokeThickness: 5 },
-    { chars: [...chars], resolution: 2, padding: 4 },
+    {
+      fontFamily: CONFIG.canvasTextStyle?.fontFamily ?? 'Signika',
+      fontSize: FONT_SIZE,
+      fontWeight: '600',
+      fill: 0xf4f7fb,
+      stroke: 0x020308,
+      strokeThickness: 11, // a dark outline, to lift the text off the background
+      lineJoin: 'round',
+    },
+    { chars: [...chars], resolution: 2, padding: 8 },
   );
 }
 
+/** A white core (tinted by region) inside a dark border; the tint leaves black as it is. */
 function makeDotTexture() {
   const g = new PIXI.Graphics();
-  g.beginFill(0xffffff, 0.07).drawCircle(0, 0, TEX_CORE * 1.7).endFill();
-  g.beginFill(0xffffff, 0.2).drawCircle(0, 0, TEX_CORE * 1.3).endFill();
+  g.beginFill(0x000000, 0.9).drawCircle(0, 0, TEX_EDGE).endFill();
   g.beginFill(0xffffff, 1).drawCircle(0, 0, TEX_CORE).endFill();
   const texture = canvas.app.renderer.generateTexture(g, { resolution: 2 });
   g.destroy();

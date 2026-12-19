@@ -4,6 +4,32 @@
       "MapFolder": {
         "Name": "Star system map folder",
         "Hint": "Folder of the user data where star system maps made with the editor are uploaded."
+      },
+      "LabelSize": {
+        "Name": "Galaxy map label size",
+        "Hint": "Height of system names on the galaxy map, in screen pixels (for you only). Where names would overlap, the less important ones are hidden until you zoom in."
+      }
+    },
+    "Shortcuts": {
+      "Name": "Galaxy map shortcuts",
+      "Label": "Shortcuts",
+      "Hint": "The mouse shortcuts of the galaxy map. GM: Ctrl + right-click a system to reveal it to the players.",
+      "GmOnly": "GM",
+      "Keys": {
+        "Wheel": "Mouse wheel",
+        "RightDrag": "Right-click and drag",
+        "Hover": "Hover a system",
+        "LeftClick": "Left-click a system",
+        "CtrlRightClick": "Ctrl + right-click a system (Cmd on Mac)",
+        "MoveDrag": "\"Move systems\" tool, drag a system"
+      },
+      "Actions": {
+        "Zoom": "Zoom in and out, toward the cursor.",
+        "Pan": "Move the view.",
+        "Card": "Show its name, sector, region and grid square; for the GM, which players know it.",
+        "Select": "Select it.",
+        "Reveal": "Set what each player knows of it, and mark it important.",
+        "Move": "Fix its position on the map."
       }
     },
     "Editor": {
@@ -32,7 +58,7 @@
     },
     "Controls": {
       "Title": "Galaxy",
-      "Inspect": "Inspect systems",
+      "Inspect": "Inspect systems (GM: Ctrl + right-click a system to reveal it)",
       "Move": "Move systems (drag a system to fix its position)",
       "Reference": "Show the reference map (GM only)",
       "Manager": "Galaxy manager"

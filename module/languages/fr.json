@@ -4,6 +4,32 @@
       "MapFolder": {
         "Name": "Dossier des cartes de systèmes",
         "Hint": "Dossier des données utilisateur où sont envoyées les cartes de systèmes stellaires faites avec l'éditeur."
+      },
+      "LabelSize": {
+        "Name": "Taille des noms sur la carte galactique",
+        "Hint": "Hauteur des noms de systèmes sur la carte galactique, en pixels d'écran (pour vous seulement). Là où des noms se chevaucheraient, les moins importants sont masqués jusqu'à ce que vous zoomiez."
+      }
+    },
+    "Shortcuts": {
+      "Name": "Raccourcis de la carte galactique",
+      "Label": "Raccourcis",
+      "Hint": "Les raccourcis souris de la carte galactique. MJ : Ctrl + clic droit sur un système pour le révéler aux joueurs.",
+      "GmOnly": "MJ",
+      "Keys": {
+        "Wheel": "Molette",
+        "RightDrag": "Clic droit maintenu et glisser",
+        "Hover": "Survol d'un système",
+        "LeftClick": "Clic gauche sur un système",
+        "CtrlRightClick": "Ctrl + clic droit sur un système (Cmd sur Mac)",
+        "MoveDrag": "Outil « Déplacer les systèmes », glisser un système"
+      },
+      "Actions": {
+        "Zoom": "Zoomer et dézoomer, vers le curseur.",
+        "Pan": "Déplacer la vue.",
+        "Card": "Affiche son nom, son secteur, sa région et sa case ; pour le MJ, les joueurs qui le connaissent.",
+        "Select": "Le sélectionner.",
+        "Reveal": "Régler ce que chaque joueur en connaît, et le marquer important.",
+        "Move": "Corriger sa position sur la carte."
       }
     },
     "Editor": {
@@ -32,7 +58,7 @@
     },
     "Controls": {
       "Title": "Galaxie",
-      "Inspect": "Examiner les systèmes",
+      "Inspect": "Examiner les systèmes (MJ : Ctrl + clic droit sur un système pour le révéler)",
       "Move": "Déplacer les systèmes (faites glisser un système pour corriger sa position)",
       "Reference": "Afficher la carte de référence (MJ seulement)",
       "Manager": "Gestion de la galaxie"

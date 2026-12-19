@@ -7,8 +7,10 @@ import { openManager, registerManagerEntryPoints } from './apps/galaxy-manager.j
 import { openRevealDialog } from './apps/reveal-dialog.js';
 import { isGalaxyScene, registerReferenceHooks, registerReferenceSettings, showReference } from './galaxy/scene.js';
 import { registerStoreHooks } from './galaxy/store.js';
+import { registerGalaxySettings } from './settings.js';
 
 Hooks.once('init', () => {
+  registerGalaxySettings();
   registerEditorSettings();
   registerReferenceSettings();
   registerEditorEntryPoints();

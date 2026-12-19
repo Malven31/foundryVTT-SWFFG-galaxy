@@ -49,6 +49,19 @@ export async function loadCommonKnowledge() {
 /** The list once loaded (empty before): for synchronous use while drawing. */
 export const commonKnowledge = () => common ?? {};
 
+let ranks = null;
+
+/**
+ * A system's place in the common-knowledge list, which runs from the most
+ * famous (Coruscant) down: the map labels the famous first. Systems outside
+ * the list come after.
+ */
+export function fameRank(id) {
+  if (!common) return Infinity;
+  ranks ??= new Map(Object.keys(common).map((key, i) => [key, i]));
+  return ranks.get(id) ?? Infinity;
+}
+
 /** Gives `users` the common knowledge, raising only. Returns the number of users changed. */
 export async function applyCommonKnowledge(users, galaxySystems) {
   const list = await loadCommonKnowledge();
