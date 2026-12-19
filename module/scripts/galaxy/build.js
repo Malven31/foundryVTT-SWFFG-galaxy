@@ -54,19 +54,40 @@ export function assignIds(entries) {
 
 const MARGIN = 0.07; // keep dots off the square's edges
 const MIN_GAP = 0.05; // in squares; relaxed when a square is crowded
+const SHARPNESS = 1.5; // how strongly random positions follow the density
 
 /**
  * Positions inside each square: the SWGalacticMap position when known, else
- * a seeded random one kept away from its neighbours. Deterministic for a
- * given master seed and list.
+ * a seeded random one kept away from its neighbours. Random positions follow
+ * a smooth density (system counts interpolated between square centers), so a
+ * crowded square thins out toward empty neighbours instead of ending in a hard
+ * edge. Deterministic for a given master seed and list.
  */
 export function placeSystems(entries, masterSeed) {
   const bySquare = new Map();
+  const counts = new Map();
   for (const e of entries) {
     if (!bySquare.has(e.grid)) bySquare.set(e.grid, []);
     bySquare.get(e.grid).push(e);
+    const key = `${e.col},${e.row}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
+  const countAt = (c, r) => counts.get(`${c},${r}`) ?? 0;
+  const density = (x, y) => {
+    const cx = x - 0.5;
+    const cy = y - 0.5;
+    const i = Math.floor(cx);
+    const j = Math.floor(cy);
+    const fx = cx - i;
+    const fy = cy - j;
+    const top = countAt(i, j) * (1 - fx) + countAt(i + 1, j) * fx;
+    const bottom = countAt(i, j + 1) * (1 - fx) + countAt(i + 1, j + 1) * fx;
+    return top * (1 - fy) + bottom * fy;
+  };
   for (const list of bySquare.values()) {
+    const { col, row } = list[0];
+    let peak = 0;
+    for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) peak = Math.max(peak, countAt(col + dc, row + dr));
     list.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const taken = [];
     for (const e of list) {
@@ -80,11 +101,21 @@ export function placeSystems(entries, masterSeed) {
     for (const e of list) {
       if (e.sub) continue;
       const rand = mulberry32(hashSeed(`${masterSeed}|pos|${e.id}`));
+      // A candidate drawn from the density (rejection sampling).
+      const candidate = () => {
+        let x = 0;
+        let y = 0;
+        for (let k = 0; k < 40; k++) {
+          x = e.col + MARGIN + rand() * (1 - 2 * MARGIN);
+          y = e.row + MARGIN + rand() * (1 - 2 * MARGIN);
+          if (rand() <= (density(x, y) / peak) ** SHARPNESS) break;
+        }
+        return [x, y];
+      };
       let best = null;
       let bestDist = -1;
       for (let i = 0; i < 24; i++) {
-        const x = e.col + MARGIN + rand() * (1 - 2 * MARGIN);
-        const y = e.row + MARGIN + rand() * (1 - 2 * MARGIN);
+        const [x, y] = candidate();
         let d = Infinity;
         for (const [tx, ty] of taken) d = Math.min(d, Math.hypot(tx - x, ty - y));
         if (d >= gap) {

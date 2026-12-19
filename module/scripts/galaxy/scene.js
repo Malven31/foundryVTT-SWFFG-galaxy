@@ -29,6 +29,8 @@ export async function createGalaxyScene() {
     tokenVision: false,
     fog: { exploration: false },
     environment: { globalLight: { enabled: true } },
+    // Open on the whole galaxy (Foundry clamps the zoom to what fits).
+    initial: { x: SCENE_PX * 0.55, y: SCENE_PX * 0.55, scale: 0.05 },
     flags: { [MODULE]: { galaxyScene: true } },
   });
 }

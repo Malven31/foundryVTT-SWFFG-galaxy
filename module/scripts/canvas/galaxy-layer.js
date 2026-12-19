@@ -20,7 +20,7 @@ const LABEL_PX = 13; // label height on screen
 const HIT_PX = 9; // hover/click distance on screen
 const TEX_CORE = 10; // radius of the dot's solid core in its texture
 /** Labels appear by tier once a grid square is this many screen pixels wide. */
-const TIER_ZOOM = [45, 170, 420]; // important, with SWGalacticMap data, all
+const TIER_ZOOM = [25, 170, 420]; // important, with SWGalacticMap data, all
 const MAX_LABELS = 900; // label objects kept alive before old ones are freed
 
 /** Dot colors by region (the module's own palette). */
@@ -196,14 +196,16 @@ class GalaxyView extends PIXI.Container {
     this.#card.className = 'swffg-galaxy-card';
     this.#card.hidden = true;
     document.body.append(this.#card);
+    // DOM listeners on the canvas element: Foundry clears the stage's PIXI
+    // listeners once the scene is drawn.
     this.#onMove = (event) => this.#hover(event);
     this.#onLeave = () => this.#showCard(null);
-    canvas.stage.on('pointermove', this.#onMove);
+    canvas.app.view.addEventListener('pointermove', this.#onMove);
     canvas.app.view.addEventListener('pointerleave', this.#onLeave);
   }
 
   dispose() {
-    canvas.stage?.off('pointermove', this.#onMove);
+    canvas.app?.view?.removeEventListener('pointermove', this.#onMove);
     canvas.app?.view?.removeEventListener('pointerleave', this.#onLeave);
     this.#card.remove();
     if (!this.destroyed) {
@@ -351,7 +353,7 @@ class GalaxyView extends PIXI.Container {
     if (this.destroyed || !canvas.ready) return;
     const scale = canvas.stage.scale.x;
     const sq = pxPerSquare() * scale; // screen pixels per grid square
-    const grow = Math.min(2.2, Math.max(0.8, (sq / 120) ** 0.35));
+    const grow = Math.min(2.2, Math.max(0.55, (sq / 120) ** 0.4));
     const dotScale = (DOT_PX * grow) / (TEX_CORE * scale);
     const textScale = LABEL_PX / (FONT_SIZE * scale);
     const maxTier = TIER_ZOOM.reduce((tier, z, i) => (sq >= z ? i : tier), -1);
@@ -363,7 +365,7 @@ class GalaxyView extends PIXI.Container {
         if (!e.label) {
           e.label = this.labels.addChild(new PIXI.BitmapText(e.sys.n, { fontName: FONT, fontSize: FONT_SIZE }));
           e.label.anchor.set(0, 0.5);
-          e.label.alpha = e.dot.alpha;
+          e.label.alpha = Math.max(0.65, e.dot.alpha);
           this.labelCount++;
         }
         e.label.visible = true;
@@ -429,7 +431,7 @@ class GalaxyView extends PIXI.Container {
 
   #hover(event) {
     if (this.destroyed || !canvas.ready) return;
-    const p = event.getLocalPosition(canvas.stage);
+    const p = canvas.canvasCoordinatesFromClient({ x: event.clientX, y: event.clientY });
     const id = this.hitTest(p.x, p.y);
     this.#showCard(id ? this.entries.get(id) : null, event);
   }
@@ -487,8 +489,8 @@ function ensureFont(all) {
 
 function makeDotTexture() {
   const g = new PIXI.Graphics();
-  g.beginFill(0xffffff, 0.12).drawCircle(0, 0, TEX_CORE * 1.8).endFill();
-  g.beginFill(0xffffff, 0.3).drawCircle(0, 0, TEX_CORE * 1.35).endFill();
+  g.beginFill(0xffffff, 0.07).drawCircle(0, 0, TEX_CORE * 1.7).endFill();
+  g.beginFill(0xffffff, 0.2).drawCircle(0, 0, TEX_CORE * 1.3).endFill();
   g.beginFill(0xffffff, 1).drawCircle(0, 0, TEX_CORE).endFill();
   const texture = canvas.app.renderer.generateTexture(g, { resolution: 2 });
   g.destroy();

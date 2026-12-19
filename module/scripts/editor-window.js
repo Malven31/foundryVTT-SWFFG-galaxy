@@ -21,7 +21,9 @@ export const engine = () => (enginePromise ??= createEngine({ native: false }));
 let EditorWindow = null;
 let instance = null;
 
-const FilePickerClass = () => foundry.applications?.apps?.FilePicker?.implementation ?? globalThis.FilePicker;
+// v12's FilePicker is a top-level class of Foundry's scripts: a global
+// binding, but not a property of globalThis.
+const FilePickerClass = () => foundry.applications?.apps?.FilePicker?.implementation ?? FilePicker;
 const clone = (v) => foundry.utils.deepClone(v);
 const t = (key) => game.i18n.localize(`SWFFG_GALAXY.${key}`);
 
