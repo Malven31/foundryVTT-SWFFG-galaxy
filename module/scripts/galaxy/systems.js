@@ -14,6 +14,12 @@ import { systemSeed } from './build.js';
 import { knowledgeOf, players } from './knowledge.js';
 import { galaxyEntry, meta, systems } from './store.js';
 
+/** A body's name for display: a few famous names are translated (Forest Moon of Endor). */
+export function bodyLabel(name) {
+  const key = `SWFFG_GALAXY.BodyNames.${name}`;
+  return name && game.i18n.has(key) ? game.i18n.localize(key) : name;
+}
+
 /** Size of saved and on-the-fly pictures: half the full map, same layout. */
 export const PICTURE = { width: 2088, height: 1440 };
 

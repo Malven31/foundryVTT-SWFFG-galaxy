@@ -12,7 +12,8 @@
 //! - as in Star Wars, the other planets have names of their own (Ohann and
 //!   Adriana around Tatooine), now and then a numbered family (Vandor-1,
 //!   Vandor-2 around Coruscant); moons bear their planet's name and their
-//!   number from it outward (Yavin 4, the fourth moon of Yavin);
+//!   number from it outward (Yavin 4, the fourth moon of Yavin), except
+//!   famous moons with names of their own ([`FAMOUS_MOONS`]: Nar Shaddaa);
 //! - a second sun is drawn up and to the right of the first;
 //! - the game data follows ([`gamedata`]).
 
@@ -26,7 +27,7 @@ use crate::presets::PlanetKind;
 use crate::random::{self, FROST_LINE};
 use crate::rng::{derive_seed, Rng};
 use crate::sun::SunParams;
-use crate::system::{BeltEntry, Body, Spacing, SystemConfig, UNITS_PER_HEIGHT};
+use crate::system::{BeltEntry, Body, MoonEntry, Spacing, SystemConfig, UNITS_PER_HEIGHT};
 
 /// The most planets a system gets for a known orbit slot.
 const MAX_SLOT: u32 = 12;
@@ -36,13 +37,75 @@ const MAX_HOME_MOONS: u32 = 6;
 const NAMES_SALT: u64 = 0x4e61_6d65;
 /// The chance that neighboring planets without moons form a numbered family.
 const FAMILY_CHANCE: f32 = 0.12;
+/// When only famous moons are left and they still run off the picture,
+/// they shrink by this much, at most this many times.
+const FAMOUS_SHRINK: f32 = 0.8;
+const FAMOUS_SHRINK_STEPS: usize = 5;
 
-/// Famous moons of a main world: system, moon number (from the planet
-/// outward), kind.
-const LORE_MOONS: &[(&str, usize, PlanetKind)] = &[("Yavin", 4, PlanetKind::Jungle)];
+/// A famous moon of a system's main world. It takes its place among the
+/// planet's other moons, and is never the one left out of the picture.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+pub struct FamousMoon {
+    /// The system, as in the official appendix.
+    pub system: &'static str,
+    /// The moon's own name, or its planet's name and number (Yavin 4).
+    pub name: &'static str,
+    /// Its number from the planet outward, when it is named by number.
+    pub number: Option<usize>,
+    pub kind: PlanetKind,
+}
 
-fn lore_moon(system: &str) -> Option<&'static (&'static str, usize, PlanetKind)> {
-    LORE_MOONS.iter().find(|(s, _, _)| s.eq_ignore_ascii_case(system))
+/// Famous moons, as in the films, series and reference books.
+pub const FAMOUS_MOONS: &[FamousMoon] = {
+    use PlanetKind::*;
+    const fn moon(system: &'static str, name: &'static str, kind: PlanetKind) -> FamousMoon {
+        FamousMoon { system, name, number: None, kind }
+    }
+    &[
+        // The fourth of Yavin's 26 moons.
+        FamousMoon { system: "Yavin", name: "Yavin 4", number: Some(4), kind: Jungle },
+        // The Smugglers' Moon, a city of towers.
+        moon("Nal Hutta", "Nar Shaddaa", WorldCity),
+        // Endor is a gas giant with nine moons; the largest is the forest moon.
+        moon("Endor", "Forest Moon of Endor", ForestMoon),
+        moon("Endor", "Kef Bir", Ocean),
+        moon("Naboo", "Ohma-D'un", Ocean),
+        moon("Naboo", "Rori", Swamp),
+        // The cold desert moon of the planet NaJedha.
+        moon("Jedha", "Jedha", Tundra),
+    ]
+};
+
+/// Systems whose main planet does not bear the system's name, because the
+/// famous world is its moon (Jedha orbits NaJedha).
+const MAIN_PLANETS: &[(&str, &str)] = &[("Jedha", "NaJedha")];
+
+/// The famous moons of `system`'s main world, in order.
+pub fn famous_moons(system: &str) -> Vec<FamousMoon> {
+    let system = system.trim();
+    FAMOUS_MOONS.iter().filter(|f| f.system.eq_ignore_ascii_case(system)).copied().collect()
+}
+
+/// The name of `system`'s main planet: the system's own name, unless its
+/// famous world is a moon.
+pub fn main_planet(system: &str) -> &str {
+    MAIN_PLANETS
+        .iter()
+        .find(|(s, _)| s.eq_ignore_ascii_case(system.trim()))
+        .map_or(system, |&(_, planet)| planet)
+}
+
+/// Other names to find a system by: its main planet when renamed, and its
+/// famous moons (Nar Shaddaa finds Nal Hutta).
+pub fn aliases() -> std::collections::BTreeMap<&'static str, Vec<&'static str>> {
+    let mut map: std::collections::BTreeMap<&'static str, Vec<&'static str>> = Default::default();
+    let all = MAIN_PLANETS.iter().copied().chain(FAMOUS_MOONS.iter().map(|f| (f.system, f.name)));
+    for (system, name) in all {
+        if !name.eq_ignore_ascii_case(system) {
+            map.entry(system).or_default().push(name);
+        }
+    }
+    map
 }
 
 /// What is known of a galaxy system.
@@ -115,11 +178,12 @@ const LORE_KINDS: &[(&str, PlanetKind)] = {
         ("Exegol", Dark),
         ("Malachor", Dark),
         ("Umbara", Dark),
-        ("Jedha", Tundra),
         ("Kijimi", Tundra),
         ("Rhen Var", Ice),
         ("Orto Plutonia", Ice),
         ("Yavin", GasGiant),
+        // Endor is the gas giant; the forest world is its moon.
+        ("Endor", GasGiant),
         ("Takodana", Forest),
         ("Batuu", Forest),
         ("Sorgan", Forest),
@@ -140,14 +204,13 @@ const LORE_KINDS: &[(&str, PlanetKind)] = {
     ]
 };
 
-/// The kind of a world known by name: a famous kind, else the lore table.
+/// The kind of a world known by name: the lore table, else a famous kind
+/// (the table first: the "Endor" kind is the forest moon, Endor a giant).
 pub fn lore_kind(name: &str) -> Option<PlanetKind> {
     let name = name.trim();
-    PlanetKind::ALL
-        .iter()
-        .copied()
-        .find(|k| k.famous().is_some_and(|f| f.eq_ignore_ascii_case(name)))
-        .or_else(|| LORE_KINDS.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|&(_, k)| k))
+    LORE_KINDS.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|&(_, k)| k).or_else(|| {
+        PlanetKind::ALL.iter().copied().find(|k| k.famous().is_some_and(|f| f.eq_ignore_ascii_case(name)))
+    })
 }
 
 /// The generator settings of a galaxy system (see the module docs).
@@ -224,19 +287,31 @@ pub fn system_config(seed: u64, canon: &Canon) -> SystemConfig {
     if let Some(i) = home
         && let Body::Planet(p) = &mut cfg.bodies[i]
     {
-        p.name = name;
+        p.name = main_planet(&name).to_string();
         let (kind, radius) = (p.look.kind, p.radius);
         if let Some(n) = canon.moons {
             p.moons = (0..n.min(MAX_HOME_MOONS)).map(|_| random::random_moon(&mut rng, kind, radius, temps[i])).collect();
         }
-        // Only about three moons fit under a planet: a famous moon is drawn
-        // first, the smaller ones before it are left out (Yavin has 26).
-        if let Some(&(_, _, moon_kind)) = lore_moon(&canon.name) {
-            let moon = random::moon_of_kind(&mut rng, moon_kind, kind.is_giant(), radius, temps[i]);
-            match p.moons.first_mut() {
-                Some(first) => *first = moon,
-                None => p.moons.push(moon),
+        // Famous moons take their place among the others, anywhere but a
+        // numbered one (Yavin 4 has at most three moons before it). They are
+        // settled, and named now.
+        let famous = famous_moons(&name);
+        while p.moons.len() < famous.len() {
+            p.moons.push(random::random_moon(&mut rng, kind, radius, temps[i]));
+        }
+        let mut free: Vec<usize> = (0..p.moons.len()).collect();
+        for f in &famous {
+            let fits: Vec<usize> = free.iter().copied().filter(|&k| f.number.is_none_or(|n| k < n)).collect();
+            let k = *rng.pick(if fits.is_empty() { &free } else { &fits });
+            free.retain(|&x| x != k);
+            let mut moon = random::moon_of_kind(&mut rng, f.kind, kind.is_giant(), radius, temps[i]);
+            if moon.look.lights.coverage <= 0.0
+                && let Some((_, coverage)) = random::lights_rule(f.kind)
+            {
+                moon.look.lights = random::settle(&mut rng, f.kind, coverage);
             }
+            moon.name = f.name.to_string();
+            p.moons[k] = moon;
         }
         // The world the system is named after is most likely its home.
         if p.look.lights.coverage <= 0.0
@@ -251,16 +326,48 @@ pub fn system_config(seed: u64, canon: &Canon) -> SystemConfig {
         let line_y = cfg.orbit.y.unwrap_or(UNITS_PER_HEIGHT / 2.0);
         cfg.companion = Some(companion(&mut rng, &cfg.sun, line_y));
     }
+    let mut cfg = fit_keeping_famous(cfg, home);
     name_bodies(seed, &mut cfg, home);
-    random::fit_system(&mut cfg);
     cfg
+}
+
+/// Fits the system to the picture. Fitting drops the moons that would run
+/// off it, the outermost first: when a famous moon would go, the nearest
+/// ordinary moon before it goes instead; when only famous moons are left
+/// before it, they shrink.
+fn fit_keeping_famous(mut cfg: SystemConfig, home: Option<usize>) -> SystemConfig {
+    let names: Vec<&str> = famous_moons(&cfg.name).iter().map(|f| f.name).collect();
+    let famous = |m: &MoonEntry| names.contains(&m.name.as_str());
+    let mut shrinks = FAMOUS_SHRINK_STEPS;
+    loop {
+        let mut fitted = cfg.clone();
+        random::fit_system(&mut fitted);
+        let Some(h) = home.filter(|_| !names.is_empty()) else { return fitted };
+        let (Body::Planet(all), Body::Planet(kept)) = (&mut cfg.bodies[h], &fitted.bodies[h]) else {
+            return fitted;
+        };
+        let shown = kept.moons.len();
+        let Some(lost) = all.moons.iter().skip(shown).position(famous).map(|k| k + shown) else {
+            return fitted;
+        };
+        if let Some(r) = (0..lost).rev().find(|&j| !famous(&all.moons[j])) {
+            all.moons.remove(r);
+        } else if shrinks > 0 {
+            shrinks -= 1;
+            all.moons.iter_mut().filter(|m| famous(m)).for_each(|m| m.radius *= FAMOUS_SHRINK);
+        } else {
+            return fitted;
+        }
+    }
 }
 
 /// Names the planets but the main world (already named), and every moon
 /// (see the module docs). Belts keep the system's name.
 fn name_bodies(seed: u64, cfg: &mut SystemConfig, home: Option<usize>) {
     let mut rng = Rng::new(derive_seed(seed, NAMES_SALT));
-    let mut used = HashSet::from([cfg.name.to_lowercase()]);
+    let famous = famous_moons(&cfg.name);
+    let mut used = HashSet::from([cfg.name.to_lowercase(), main_planet(&cfg.name).to_lowercase()]);
+    used.extend(famous.iter().map(|f| f.name.to_lowercase()));
     let planets: Vec<usize> = (0..cfg.bodies.len())
         .filter(|&i| Some(i) != home && matches!(cfg.bodies[i], Body::Planet(_)))
         .collect();
@@ -295,18 +402,32 @@ fn name_bodies(seed: u64, cfg: &mut SystemConfig, home: Option<usize>) {
     }
     // Moons are numbered from their planet outward. Giants have many small
     // moons too small to draw, so the numbers of the drawn ones skip some.
-    let lore = lore_moon(&cfg.name).map(|&(_, n, _)| n);
+    // The main world's famous moons keep their names and take their place
+    // in the count; the moons before a numbered one stay below its number.
     for (i, body) in cfg.bodies.iter_mut().enumerate() {
         if let Body::Planet(p) = body {
             let giant = p.look.kind.is_giant();
+            let fixed: Vec<Option<&FamousMoon>> = p
+                .moons
+                .iter()
+                .map(|m| if Some(i) == home { famous.iter().find(|f| f.name == m.name) } else { None })
+                .collect();
             let mut number = 0;
-            for (j, m) in p.moons.iter_mut().enumerate() {
-                number = match lore {
-                    Some(n) if j == 0 && Some(i) == home => n,
-                    _ if giant => number + rng.range_usize(1, 3),
-                    _ => number + 1,
+            for j in 0..p.moons.len() {
+                number = match fixed[j] {
+                    Some(FamousMoon { number: Some(n), .. }) => *n,
+                    _ => {
+                        let step = if giant { rng.range_usize(1, 3) } else { 1 };
+                        let room = fixed[j + 1..]
+                            .iter()
+                            .enumerate()
+                            .find_map(|(d, f)| f.and_then(|f| f.number).map(|n| n.saturating_sub(d + 1)));
+                        (number + step).min(room.unwrap_or(usize::MAX)).max(number + 1)
+                    }
                 };
-                m.name = format!("{} {number}", p.name);
+                if fixed[j].is_none() {
+                    p.moons[j].name = format!("{} {number}", p.name);
+                }
             }
         }
     }
@@ -458,24 +579,61 @@ mod tests {
 
     #[test]
     fn yavin_4_is_the_jungle_fourth_moon_of_yavin() {
-        for seed in 1..20 {
+        let mut positions = HashSet::new();
+        for seed in 1..40 {
             let cfg = system_config(seed, &canon("Yavin"));
             let yavin = home(&cfg, "Yavin");
             assert_eq!(yavin.look.kind, PlanetKind::GasGiant);
-            let moon = yavin.moons.first().expect("Yavin has moons");
-            assert_eq!(moon.name, "Yavin 4");
-            assert_eq!(moon.look.kind, PlanetKind::Jungle);
-            for m in &yavin.moons[1..] {
-                assert!(m.name.trim_start_matches("Yavin ").parse::<usize>().unwrap() > 4, "{}", m.name);
+            let at = yavin.moons.iter().position(|m| m.name == "Yavin 4").expect("Yavin 4 is drawn");
+            assert_eq!(yavin.moons[at].look.kind, PlanetKind::Jungle);
+            let numbers: Vec<usize> = yavin.moons.iter().map(|m| m.name.trim_start_matches("Yavin ").parse().unwrap()).collect();
+            assert!(numbers.windows(2).all(|w| w[0] < w[1]), "seed {seed}: {numbers:?}");
+            positions.insert(at);
+        }
+        assert!(positions.len() > 1, "Yavin 4 always at the same place: {positions:?}");
+    }
+
+    #[test]
+    fn famous_moons_take_their_place_among_the_others() {
+        let cases: [(&str, &str, &[(&str, PlanetKind)]); 4] = [
+            ("Nal Hutta", "Nal Hutta", &[("Nar Shaddaa", PlanetKind::WorldCity)]),
+            ("Endor", "Endor", &[("Forest Moon of Endor", PlanetKind::ForestMoon), ("Kef Bir", PlanetKind::Ocean)]),
+            ("Naboo", "Naboo", &[("Ohma-D'un", PlanetKind::Ocean), ("Rori", PlanetKind::Swamp)]),
+            ("Jedha", "NaJedha", &[("Jedha", PlanetKind::Tundra)]),
+        ];
+        for (system, planet, moons) in cases {
+            for seed in 1..60 {
+                // SWGalacticMap gives Endor nine moons: still the famous ones first.
+                let c = Canon { moons: (system == "Endor").then_some(9), ..canon(system) };
+                let cfg = system_config(seed, &c);
+                let main = home(&cfg, planet);
+                for (name, kind) in moons {
+                    let m = main.moons.iter().find(|m| m.name == *name);
+                    let m = m.unwrap_or_else(|| panic!("{system} seed {seed}: {name} left out"));
+                    assert_eq!(m.look.kind, *kind, "{system} seed {seed}");
+                }
+                // The others are still numbered outward.
+                let numbers: Vec<usize> = main.moons.iter().filter_map(|m| m.name.strip_prefix(&format!("{planet} "))?.parse().ok()).collect();
+                assert!(numbers.windows(2).all(|w| w[0] < w[1]), "{system} seed {seed}: {numbers:?}");
+                cfg.validate().unwrap();
             }
         }
+        assert_eq!(home(&system_config(1, &canon("Endor")), "Endor").look.kind, PlanetKind::GasGiant);
+        // No planet of Jedha bears the system's name: the moon does.
+        assert!(planets(&system_config(1, &canon("Jedha"))).iter().all(|p| p.name != "Jedha"));
+        let aliases = aliases();
+        assert_eq!(aliases["Nal Hutta"], ["Nar Shaddaa"]);
+        assert_eq!(aliases["Jedha"], ["NaJedha"]);
+        assert!(!aliases.contains_key("Tatooine"));
     }
 
     /// `cargo test --lib naming_sample -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn naming_sample() {
-        for (seed, name) in [(1, "Tatooine"), (2, "Yavin"), (3, "Coruscant"), (4, "Bespin"), (5, "Lothal"), (6, "Duro")] {
+        let systems = [(1, "Tatooine"), (2, "Yavin"), (3, "Coruscant"), (4, "Bespin"), (5, "Lothal"), (6, "Duro")];
+        let famous = [(7, "Nal Hutta"), (8, "Endor"), (9, "Naboo"), (10, "Jedha")];
+        for (seed, name) in systems.into_iter().chain(famous) {
             let cfg = system_config(seed, &canon(name));
             let line: Vec<String> = cfg
                 .bodies

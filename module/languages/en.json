@@ -102,6 +102,9 @@
       "Charted": "Charted",
       "Detailed": "Detailed"
     },
+    "BodyNames": {
+      "Forest Moon of Endor": "Forest Moon of Endor"
+    },
     "Search": {
       "Title": "Search for a system",
       "Placeholder": "System name…",

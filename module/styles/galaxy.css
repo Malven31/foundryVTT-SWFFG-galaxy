@@ -267,6 +267,21 @@
   border: 2px solid #ffd166;
 }
 
+/* Known bodies (main world, famous moons): a soft glow, and a touch brighter. */
+.swffg-galaxy-system .spot.known,
+.swffg-galaxy-system .spot.known:hover,
+.swffg-galaxy-system .spot.known:focus-visible {
+  box-shadow:
+    0 0 14px 4px rgba(150, 200, 255, 0.45),
+    inset 0 0 10px 2px rgba(150, 200, 255, 0.25);
+  backdrop-filter: brightness(1.25) saturate(1.1);
+}
+
+.swffg-galaxy-system .swffg-sys-picture .label.moon-label {
+  transform: translate(0, -50%);
+  font-size: 12px;
+}
+
 .swffg-galaxy-system .swffg-sys-picture .label {
   position: absolute;
   z-index: 4;

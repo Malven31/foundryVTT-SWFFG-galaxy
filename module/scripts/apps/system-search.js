@@ -1,6 +1,10 @@
 // The galaxy map's search: type a name, pick a system, and the map flies to
 // it. It searches what the galaxy layer shows this user, so players only
-// find the systems they know; the GM finds them all.
+// find the systems they know; the GM finds them all. Famous moons find their
+// system too (Nar Shaddaa finds Nal Hutta).
+
+import { engine } from '../editor-window.js';
+import { bodyLabel } from '../galaxy/systems.js';
 
 const t = (key) => game.i18n.localize(`SWFFG_GALAXY.${key}`);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -17,27 +21,59 @@ export function normalize(s) {
     .trim();
 }
 
+/** How well normalized `key` matches normalized `q` (lower is better), or null. */
+function rankOf(key, q) {
+  if (key === q) return 0;
+  if (key.startsWith(q)) return 1;
+  if (key.includes(` ${q}`)) return 2;
+  if (key.includes(q)) return 3;
+  return null;
+}
+
 /**
- * The best matches for `query` among `items` ({key, name, tier}): the whole
- * name, then its start, then the start of one of its words, then anywhere;
- * important systems first, then by name.
+ * The best matches for `query` among `items` ({key, name, tier, aliases?}):
+ * the whole name, then its start, then the start of one of its words, then
+ * anywhere; important systems first, then by name. `aliases` are other names
+ * ([{key, name}]); a result found by one carries it as `via`.
  */
 export function searchSystems(items, query, limit = MAX_RESULTS) {
   const q = normalize(query);
   if (!q) return [];
   const scored = [];
   for (const it of items) {
-    const k = it.key;
-    let rank;
-    if (k === q) rank = 0;
-    else if (k.startsWith(q)) rank = 1;
-    else if (k.includes(` ${q}`)) rank = 2;
-    else if (k.includes(q)) rank = 3;
-    else continue;
-    scored.push([rank, it]);
+    let best = rankOf(it.key, q);
+    let via = null;
+    for (const alias of it.aliases ?? []) {
+      const rank = rankOf(alias.key, q);
+      if (rank !== null && (best === null || rank < best)) [best, via] = [rank, alias.name];
+    }
+    if (best !== null) scored.push([best, via ? { ...it, via } : it]);
   }
   scored.sort(([ra, a], [rb, b]) => ra - rb || a.tier - b.tier || a.name.localeCompare(b.name));
   return scored.slice(0, limit).map(([, it]) => it);
+}
+
+/** Other names by system name ({name: [names]}), loaded once from the generator. */
+let aliases = null;
+let aliasesLoading = null;
+
+function loadAliases() {
+  aliasesLoading ??= engine()
+    .then((eng) => {
+      aliases = eng.galaxyAliases();
+      instance?.refresh();
+    })
+    .catch((err) => console.warn('swffg-galaxy | search aliases unavailable', err));
+  return aliasesLoading;
+}
+
+/** A system's other names, as search keys: original and translated. */
+function aliasesOf(name) {
+  return (aliases?.[name] ?? []).flatMap((raw) => {
+    const shown = bodyLabel(raw);
+    const keys = new Set([normalize(raw), normalize(shown)]);
+    return [...keys].map((key) => ({ key, name: shown }));
+  });
 }
 
 let instance = null;
@@ -45,6 +81,7 @@ let instance = null;
 /** Opens the search (or brings it forward), on the galaxy scene only. */
 export function openSystemSearch() {
   if (!canvas.swffgGalaxy?.view) return null;
+  loadAliases();
   instance ??= new SystemSearch();
   if (instance.rendered) {
     instance.bringToFront();
@@ -107,13 +144,27 @@ class SystemSearch extends foundry.applications.api.ApplicationV2 {
     input?.select();
   }
 
+  /** Rebuilds the results (the other names have arrived). */
+  refresh() {
+    this.#order = null;
+    if (this.rendered) this.#update();
+  }
+
   /** What may be found: the systems the galaxy layer shows this user. */
   #source() {
     const view = canvas.swffgGalaxy?.view;
     if (!view) return [];
     if (this.#order !== view.order) {
       this.#order = view.order;
-      this.#items = view.order.map((e) => ({ id: e.id, name: e.sys.n, key: normalize(e.sys.n), tier: e.tier, sys: e.sys, level: e.level }));
+      this.#items = view.order.map((e) => ({
+        id: e.id,
+        name: e.sys.n,
+        key: normalize(e.sys.n),
+        aliases: aliasesOf(e.sys.n),
+        tier: e.tier,
+        sys: e.sys,
+        level: e.level,
+      }));
     }
     return this.#items;
   }
@@ -127,7 +178,8 @@ class SystemSearch extends foundry.applications.api.ApplicationV2 {
       const s = it.sys;
       const where = [s.s || t('Layer.NoSector'), t(`Regions.${s.r}`), s.g].map(esc).join(' · ');
       const unknown = gm && it.level < 1 ? `<em>${esc(t('Layer.KnownByNobody'))}</em>` : '';
-      return `<li><button type="button" data-id="${esc(it.id)}" class="${i === this.#active ? 'active' : ''}"><strong>${esc(it.name)}</strong><span>${where}</span>${unknown}</button></li>`;
+      const via = it.via ? ` <small>(${esc(it.via)})</small>` : '';
+      return `<li><button type="button" data-id="${esc(it.id)}" class="${i === this.#active ? 'active' : ''}"><strong>${esc(it.name)}${via}</strong><span>${where}</span>${unknown}</button></li>`;
     });
     this.element.querySelector('.results').innerHTML = rows.join('');
     this.element.querySelector('.empty').hidden = !(query.trim() && !this.#results.length);

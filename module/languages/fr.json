@@ -102,6 +102,9 @@
       "Charted": "Cartographié",
       "Detailed": "Détaillé"
     },
+    "BodyNames": {
+      "Forest Moon of Endor": "Lune forestière d'Endor"
+    },
     "Search": {
       "Title": "Rechercher un système",
       "Placeholder": "Nom du système…",

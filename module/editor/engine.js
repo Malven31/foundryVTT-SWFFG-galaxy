@@ -127,6 +127,11 @@ export class Engine {
     return JSON.parse(core.galaxy_system(seed, str(canon)));
   }
 
+  /** Other names to find systems by: `{systemName: [names]}` (Nar Shaddaa → Nal Hutta). */
+  galaxyAliases() {
+    return JSON.parse(core.galaxy_aliases());
+  }
+
   /** The game data of a galaxy system's (edited) settings. */
   gameData(config, canon, seed) {
     return JSON.parse(core.game_data(str(config), str(canon), seed));

@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::canon::Canon;
+use crate::canon::{self, Canon};
 use crate::planet::PlanetParams;
 use crate::presets::PlanetKind;
 use crate::rng::{derive_seed, Rng};
@@ -60,7 +60,14 @@ pub struct BodyData {
     pub day: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub year: Option<f32>,
+    /// A famous moon of the main world (Nar Shaddaa): known by name with it.
+    #[serde(skip_serializing_if = "is_false")]
+    pub famous: bool,
     pub moons: Vec<BodyData>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn s(v: &str) -> Option<String> {
@@ -72,11 +79,12 @@ fn list(v: &[&str]) -> Vec<String> {
 }
 
 /// The game data of a system (see the module docs). The main world is the
-/// planet that bears the system's name.
+/// planet that bears the system's name (or [`canon::main_planet`]'s).
 pub fn game_data(cfg: &SystemConfig, canon: &Canon, seed: u64) -> SystemData {
     let mut rng = Rng::new(derive_seed(seed, 0x6a3e_d47a));
     let region = canon.region.as_str();
-    let home = cfg.bodies.iter().position(|b| matches!(b, Body::Planet(p) if p.name == canon.name));
+    let main = canon::main_planet(&canon.name);
+    let home = cfg.bodies.iter().position(|b| matches!(b, Body::Planet(p) if p.name == main));
     let kelvins = orbit_temperatures(cfg, &cfg.body_positions());
 
     // Physical traits, people and economy first: the Empire's interest
@@ -171,20 +179,41 @@ pub fn imperial_presence(rng: &mut Rng, canon: &Canon, max_pop: u8, valuable: bo
 
 /// A planet and its moons. `home`: the canon of the system for its main
 /// world, whose moons are never more populated than it, unless it is a
-/// giant (Yavin and its fourth moon).
+/// giant (Yavin and its fourth moon) or they are famous (Nar Shaddaa).
 fn planet(rng: &mut Rng, p: &PlanetEntry, kelvin: f32, region: &str, home: Option<&Canon>, cap: u8) -> BodyData {
-    let mut d = world(rng, &p.look, kelvin, region, false, home, cap);
+    let mut d = world(rng, &p.look, kelvin, region, false, home, home.is_some(), cap);
     let moon_cap = if home.is_some() && !p.look.kind.is_giant() { d.population.unwrap_or(0) } else { cap };
-    d.moons = p.moons.iter().map(|m| world(rng, &m.look, kelvin, region, true, None, moon_cap)).collect();
+    let famous = home.map(|c| canon::famous_moons(&c.name)).unwrap_or_default();
+    d.moons = p
+        .moons
+        .iter()
+        .map(|m| {
+            let is_famous = famous.iter().any(|f| f.name == m.name);
+            let mut md = world(rng, &m.look, kelvin, region, true, None, is_famous, if is_famous { cap } else { moon_cap });
+            md.famous = is_famous;
+            md
+        })
+        .collect();
     d
 }
 
 /// A planet or moon: physical traits, population (at most `cap`), species
 /// and resources. `home`: the canon of the system for its main world.
-fn world(rng: &mut Rng, look: &PlanetParams, kelvin: f32, region: &str, moon: bool, home: Option<&Canon>, cap: u8) -> BodyData {
+/// `settled`: a world named in the lore (the main world, a famous moon).
+#[allow(clippy::too_many_arguments)]
+fn world(
+    rng: &mut Rng,
+    look: &PlanetParams,
+    kelvin: f32,
+    region: &str,
+    moon: bool,
+    home: Option<&Canon>,
+    settled: bool,
+    cap: u8,
+) -> BodyData {
     let kind = look.kind;
-    let mut pop = population(rng, kind, look.lights.coverage, region, home.is_some()).min(cap);
-    if moon && look.lights.coverage <= 0.0 {
+    let mut pop = population(rng, kind, look.lights.coverage, region, settled).min(cap);
+    if moon && !settled && look.lights.coverage <= 0.0 {
         pop = pop.min(1);
     }
     let mut d = BodyData {
@@ -597,6 +626,29 @@ mod tests {
             let c = canon("Tatooine", "outer");
             let d = game_data(&system_config(seed, &c), &c, seed);
             assert!(d.bodies[d.home.unwrap()].population.unwrap() >= 2, "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn famous_moons_are_settled_and_flagged() {
+        for seed in 0..40 {
+            let c = canon("Nal Hutta", "hutt");
+            // The data of the moon named `name` around the main world.
+            let moon = |cfg: &SystemConfig, d: &SystemData, name: &str| {
+                let h = d.home.expect("main world");
+                let Body::Planet(p) = &cfg.bodies[h] else { panic!("the main world is a planet") };
+                let j = p.moons.iter().position(|m| m.name == name).expect("the famous moon is drawn");
+                (d.bodies[h].moons[j].clone(), d.bodies[h].moons.iter().filter(|m| m.famous).count())
+            };
+            let cfg = system_config(seed, &c);
+            let (nar, famous) = moon(&cfg, &game_data(&cfg, &c, seed), "Nar Shaddaa");
+            assert!(nar.famous && famous == 1, "seed {seed}");
+            // The Smugglers' Moon may outnumber Nal Hutta itself.
+            assert_eq!(nar.population, Some(5), "seed {seed}");
+            let c = canon("Jedha", "mid");
+            let cfg = system_config(seed, &c);
+            let (jedha, _) = moon(&cfg, &game_data(&cfg, &c, seed), "Jedha");
+            assert!(jedha.famous && jedha.population.unwrap() >= 2, "seed {seed}");
         }
     }
 

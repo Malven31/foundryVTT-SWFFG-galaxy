@@ -3,15 +3,17 @@
 //
 // Players see what their level allows (docs/DESIGN.md, "Knowledge"):
 //   located  - the system's place only;
-//   charted  - the picture and the bodies, names hidden but the main world's;
+//   charted  - the picture and the bodies, names hidden but the main world's
+//              and its famous moons' (Nar Shaddaa);
 //   detailed - names and game data.
-// The GM sees everything, and whether the system is frozen yet.
+// The GM sees everything, and whether the system is frozen yet. Known bodies
+// (the main world, famous moons) glow, to stand out of the picture.
 
 import { LEVEL_KEYS, LEVELS, MODULE } from '../constants.js';
 import { engine } from '../editor-window.js';
 import { levelOf } from '../galaxy/knowledge.js';
 import { CHANGED_HOOK, systems } from '../galaxy/store.js';
-import { pictureOf, systemDefinition } from '../galaxy/systems.js';
+import { bodyLabel, pictureOf, systemDefinition } from '../galaxy/systems.js';
 import { openRevealDialog } from './reveal-dialog.js';
 
 const t = (key) => game.i18n.localize(`SWFFG_GALAXY.${key}`);
@@ -181,13 +183,19 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
         return;
       }
       const r = Math.max(b.radius * 1.1, 12);
-      parts.push(`<button type="button" class="${cls(String(i))}" data-action="body" data-body="${i}" style="${box(b.x, b.y, r)}" data-tooltip="${esc(name)}"></button>`);
+      const known = this.#isKnown(i, null) ? ' known' : '';
+      parts.push(`<button type="button" class="${cls(String(i))}${known}" data-action="body" data-body="${i}" style="${box(b.x, b.y, r)}" data-tooltip="${esc(name)}"></button>`);
       if (this.#knowsName(i)) parts.push(`<span class="label" style="left:${pct(b.x, W)};top:${pct(b.y - r - 6, H)}">${esc(name)}</span>`);
       b.moons.forEach((m, j) => {
         const key = `${i}.${j}`;
+        const mr = Math.max(m.radius * 1.15, 8);
+        const moonName = this.#bodyName(i, j);
+        const knownMoon = this.#isKnown(i, j);
         parts.push(
-          `<button type="button" class="${cls(key)} moon" data-action="body" data-body="${key}" style="${box(m.x, m.y, Math.max(m.radius * 1.15, 8))}" data-tooltip="${esc(this.#bodyName(i, j))}"></button>`,
+          `<button type="button" class="${cls(key)} moon${knownMoon ? ' known' : ''}" data-action="body" data-body="${key}" style="${box(m.x, m.y, mr)}" data-tooltip="${esc(moonName)}"></button>`,
         );
+        // Moons sit in a column under their planet: the name goes beside.
+        if (knownMoon) parts.push(`<span class="label moon-label" style="left:${pct(m.x + mr + 6, W)};top:${pct(m.y, H)}">${esc(moonName)}</span>`);
       });
     });
     return `<div class="swffg-sys-picture" style="aspect-ratio:${W} / ${H}">${img}${parts.join('')}</div>`;
@@ -195,6 +203,19 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
 
   #knowsName(i) {
     return this.level >= LEVELS.DETAILED || i === this.def.data?.home;
+  }
+
+  /** A famous moon of the main world (Nar Shaddaa). */
+  #isFamous(i, j) {
+    return !!this.def.data?.bodies?.[i]?.moons?.[j]?.famous;
+  }
+
+  /**
+   * A body everyone who charts the system knows by name: the main world and
+   * its famous moons. They glow in the picture.
+   */
+  #isKnown(i, j) {
+    return j === null ? i === this.def.data?.home : this.#isFamous(i, j);
   }
 
   /** A body's name as this user knows it (`j`: moon index, or null). */
@@ -207,10 +228,10 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
         if (body.name === `${cfg.name} Outer Belt`) return t('Window.OuterBelt');
         return body.name || t('Window.Belt');
       }
-      return this.#knowsName(i) ? body.name || t('Window.UnknownPlanet') : t('Window.UnknownPlanet');
+      return this.#knowsName(i) ? bodyLabel(body.name) || t('Window.UnknownPlanet') : t('Window.UnknownPlanet');
     }
-    if (this.level < LEVELS.DETAILED) return t('Window.UnknownMoon');
-    return body.moons?.[j]?.name || fmt('Window.MoonOf', { n: j + 1, planet: body.name });
+    if (this.level < LEVELS.DETAILED && !this.#isFamous(i, j)) return t('Window.UnknownMoon');
+    return bodyLabel(body.moons?.[j]?.name) || fmt('Window.MoonOf', { n: j + 1, planet: body.name });
   }
 
   #info() {

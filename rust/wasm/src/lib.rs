@@ -209,6 +209,13 @@ pub fn galaxy_system(seed_value: f64, canon_json: &str) -> Res<String> {
     to_json(&canon::galaxy_system(seed(seed_value), &known))
 }
 
+/// Other names to find galaxy systems by, as JSON: `{system: [names]}`
+/// (famous moons and renamed main planets: Nal Hutta → Nar Shaddaa).
+#[wasm_bindgen]
+pub fn galaxy_aliases() -> Res<String> {
+    to_json(&canon::aliases())
+}
+
 /// The game data of a galaxy system's settings (after the GM edited them).
 #[wasm_bindgen]
 pub fn game_data(json: &str, canon_json: &str, seed_value: f64) -> Res<String> {
