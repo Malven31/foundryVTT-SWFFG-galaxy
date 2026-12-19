@@ -20,7 +20,7 @@ A Foundry VTT module for the Star Wars FFG system: one galaxy scene where the GM
 ## Data sources
 
 - Base list: the official appendix PDF (© 2023 Lucasfilm, 6,757 systems: name, sector, region, grid square). Parsed in Foundry with the bundled PDF.js. Grid: letters C–W (columns), numbers 1–21 (rows), one square = 5,000 light-years. An asterisk marks a political entity outside the Republic/Empire.
-- Enrichment, when the name matches: [parzivail/SWGalacticMap](https://github.com/parzivail/SWGalacticMap) `planets.json` (Legends, no licence, supplied by the GM): suns, moons, orbit slot, diameter, gravity, position inside the square. Its grid has the axes swapped relative to the official map.
+- Enrichment, when the name matches: [parzivail/SWGalacticMap](https://github.com/parzivail/SWGalacticMap) `planets.json` (Legends, no licence, supplied by the GM): suns, moons, orbit slot, diameter, gravity, position inside the square. Same grid convention as the appendix (letters are columns), so its positions apply as they are; placeholder values (24 h days of 365 days, 0 moons and 0 orbit slot together) are dropped.
 - Positions inside a grid square: SWGalacticMap when available, otherwise seeded random. The GM can drag systems in a "drag mode" (toggle), with the official map as a GM-only reference tile.
 - No random filler systems for now (only the 6,757 canon ones); filler may come later.
 - Hyperspace routes: the five major routes (Perlemian, Corellian Run, Corellian Trade Spine, Rimma, Hydian Way) entered by hand from the official map; minor routes later (Wookieepedia, CC BY-SA, separate data file with attribution). GM homebrew on top.

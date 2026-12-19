@@ -1,0 +1,81 @@
+/* SWFFG Galaxy Map: hover card, galaxy manager, scene directory button. */
+
+.swffg-galaxy-card {
+  position: fixed;
+  z-index: 1000;
+  max-width: 320px;
+  padding: 6px 10px;
+  border: 1px solid rgba(160, 190, 230, 0.45);
+  border-radius: 6px;
+  background: rgba(6, 10, 20, 0.92);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  color: #e8eef8;
+  font-size: 13px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.swffg-galaxy-card[hidden] {
+  display: none;
+}
+
+.swffg-galaxy-card strong,
+.swffg-galaxy-card span,
+.swffg-galaxy-card em {
+  display: block;
+}
+
+.swffg-galaxy-card strong {
+  font-size: 15px;
+  color: #ffffff;
+}
+
+.swffg-galaxy-card span {
+  color: #b9c6da;
+}
+
+.swffg-galaxy-card em {
+  margin-top: 3px;
+  color: #ffd98a;
+  font-size: 12px;
+}
+
+.swffg-galaxy-manager .swffg-galaxy-manager-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.swffg-galaxy-manager fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+
+.swffg-galaxy-manager .status-line {
+  margin: 0;
+  font-weight: bold;
+}
+
+.swffg-galaxy-manager .hint {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.swffg-galaxy-manager .progress:empty {
+  display: none;
+}
+
+.swffg-galaxy-manager input[type='file'] {
+  flex: 2;
+}
+
+#sidebar .header-actions .swffg-galaxy-manager-open {
+  flex: 0 0 100%;
+}
+
+.swffg-galaxy-reveal-names {
+  font-weight: bold;
+}

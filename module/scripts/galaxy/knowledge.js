@@ -1,0 +1,70 @@
+// What each player knows: User flags `known` = {[systemId]: level}, levels
+// from LEVELS (absent = unknown). Common knowledge: a shipped list of famous
+// systems (data/common-knowledge.json) that every character knows; it also
+// marks the systems labelled first on the map.
+
+import { LEVELS, MODULE, MODULE_PATH } from '../constants.js';
+
+/** A user's knowledge: {[id]: level} (the live flag object: do not mutate). */
+export const knowledgeOf = (user) => user?.flags?.[MODULE]?.known ?? {};
+
+export const levelOf = (user, id) => knowledgeOf(user)[id] ?? LEVELS.UNKNOWN;
+
+/** Users who are not GMs. */
+export const players = () => game.users.filter((u) => !u.isGM);
+
+/**
+ * Sets the level of systems `ids` for `users`. With `raise`, only raises
+ * (datapads and common knowledge never make a player forget). Players can
+ * only change their own knowledge. Returns the number of users changed.
+ */
+export async function setLevel(users, ids, level, { raise = false } = {}) {
+  const updates = [];
+  for (const user of users) {
+    if (!game.user.isGM && user.id !== game.user.id) continue;
+    const known = knowledgeOf(user);
+    const update = {};
+    for (const id of ids) {
+      const old = known[id] ?? LEVELS.UNKNOWN;
+      if (old === level || (raise && level <= old)) continue;
+      if (level <= LEVELS.UNKNOWN) update[`flags.${MODULE}.known.-=${id}`] = null;
+      else update[`flags.${MODULE}.known.${id}`] = level;
+    }
+    if (Object.keys(update).length) updates.push({ _id: user.id, ...update });
+  }
+  if (updates.length) await User.updateDocuments(updates);
+  return updates.length;
+}
+
+let common = null;
+
+/** The common-knowledge list: {[id]: level}. */
+export async function loadCommonKnowledge() {
+  if (common) return common;
+  const response = await fetch(`${MODULE_PATH}/data/common-knowledge.json`);
+  common = (await response.json()).systems ?? {};
+  return common;
+}
+
+/** The list once loaded (empty before): for synchronous use while drawing. */
+export const commonKnowledge = () => common ?? {};
+
+/** Gives `users` the common knowledge, raising only. Returns the number of users changed. */
+export async function applyCommonKnowledge(users, galaxySystems) {
+  const list = await loadCommonKnowledge();
+  const byLevel = new Map();
+  for (const [id, level] of Object.entries(list)) {
+    if (!galaxySystems[id]) continue;
+    if (!byLevel.has(level)) byLevel.set(level, []);
+    byLevel.get(level).push(id);
+  }
+  let changed = 0;
+  for (const [level, ids] of byLevel) changed = Math.max(changed, await setLevel(users, ids, level, { raise: true }));
+  return changed;
+}
+
+/** Is a system important (labelled first)? The GM's mark wins over the list. */
+export function isImportant(id, sys) {
+  if (sys?.imp !== undefined) return !!sys.imp;
+  return id in commonKnowledge();
+}

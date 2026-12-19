@@ -22,6 +22,90 @@
       "SceneCreated": "Scène créée :",
       "SceneUpdated": "Scène mise à jour :",
       "View": "Voir"
+    },
+    "Store": {
+      "EntryName": "Galaxie"
+    },
+    "Scene": {
+      "Name": "Galaxie",
+      "Units": "al"
+    },
+    "Controls": {
+      "Title": "Galaxie",
+      "Inspect": "Examiner les systèmes",
+      "Move": "Déplacer les systèmes (faites glisser un système pour corriger sa position)",
+      "Reference": "Afficher la carte de référence (MJ seulement)",
+      "Manager": "Gestion de la galaxie"
+    },
+    "Layer": {
+      "NoSector": "Aucun secteur",
+      "Independent": "indépendant",
+      "KnownByNobody": "Connu d'aucun joueur",
+      "OutsideSquare": "{name} est maintenant hors de sa case {grid}."
+    },
+    "Regions": {
+      "deep": "Noyau Profond",
+      "core": "Mondes du Noyau",
+      "colonies": "Colonies",
+      "inner": "Bordure Intérieure",
+      "expansion": "Région d'Expansion",
+      "mid": "Bordure Médiane",
+      "outer": "Territoires de la Bordure Extérieure",
+      "hutt": "Espace Hutt",
+      "wild": "Espace Sauvage",
+      "unknown": "Régions Inconnues"
+    },
+    "Levels": {
+      "Unknown": "Inconnu",
+      "Located": "Localisé",
+      "Charted": "Cartographié",
+      "Detailed": "Détaillé"
+    },
+    "Reveal": {
+      "Title": "Révéler des systèmes",
+      "AllPlayers": "Tous les joueurs",
+      "NoChange": "(inchangé)",
+      "NoPlayers": "Aucun joueur dans ce monde.",
+      "Important": "Important",
+      "ImportantHint": "Les systèmes importants gardent leur nom affiché même en vue d'ensemble.",
+      "Apply": "Appliquer"
+    },
+    "Manager": {
+      "Title": "Gestion de la galaxie",
+      "Button": "Galaxie",
+      "GmOnly": "Seul un MJ peut gérer la galaxie.",
+      "NoGalaxy": "Pas encore de galaxie : importez l'annexe des systèmes stellaires pour commencer.",
+      "Status": "{count} systèmes, graine {seed}, importés le {date} ({enriched} trouvés dans SWGalacticMap).",
+      "ImportTitle": "Import",
+      "ImportHint": "Téléchargez l'<em>Appendix of Star Systems</em> (PDF) depuis la page <em>The Star Wars Galaxy</em> de StarWars.com, pour votre usage personnel, et choisissez-le ici. Le module ne contient aucun contenu de Lucasfilm et ne le télécharge jamais à votre place.",
+      "Appendix": "Annexe des systèmes stellaires (PDF)",
+      "Planets": "planets.json de SWGalacticMap (facultatif)",
+      "PlanetsHint": "Facultatif : <code>planets.json</code> du projet SWGalacticMap sur GitHub (données Légendes). Quand les noms correspondent, il ajoute soleils, lunes et positions à l'intérieur des cases.",
+      "Seed": "Graine",
+      "SeedRandom": "au hasard",
+      "Import": "Importer",
+      "Reimport": "Importer de nouveau (garde les systèmes déplacés et les connaissances)",
+      "Reading": "Lecture de l'annexe…",
+      "Page": "Page {page} sur {pages}…",
+      "Saving": "Enregistrement de la galaxie…",
+      "NotAppendix": "Ce PDF ne ressemble pas à l'annexe des systèmes stellaires.",
+      "NeedAppendix": "Choisissez d'abord le PDF de l'annexe.",
+      "Imported": "Galaxie importée : {count} systèmes ({matched} trouvés dans SWGalacticMap).",
+      "ImportFailed": "L'import a échoué :",
+      "SceneTitle": "Scène",
+      "CreateScene": "Créer la scène de la galaxie",
+      "ViewScene": "Voir la scène de la galaxie",
+      "ReferenceTitle": "Carte de référence",
+      "ReferenceHint": "La carte officielle de la galaxie (l'image carrée de 2025 de StarWars.com), posée en tuile cachée alignée sur la grille. Vous seul la voyez, pour vérifier les positions en déplaçant les systèmes ; l'outil carte des contrôles Galaxie l'affiche ou la masque.",
+      "ReferenceFile": "Carte officielle (image)",
+      "ReferencePlace": "Poser la carte de référence",
+      "ReferenceReplace": "Remplacer la carte de référence",
+      "NeedReference": "Choisissez d'abord l'image de la carte.",
+      "ReferenceDone": "Carte de référence posée.",
+      "CommonTitle": "Connaissances communes",
+      "CommonHint": "Environ 150 systèmes célèbres que tout personnage connaît (dont 20 cartographiés). N'augmente que ce que les joueurs savent.",
+      "CommonApply": "Donner à tous les joueurs",
+      "CommonDone": "Connaissances communes données ({count} joueurs mis à jour)."
     }
   }
 }

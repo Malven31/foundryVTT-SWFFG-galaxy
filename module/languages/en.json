@@ -22,6 +22,90 @@
       "SceneCreated": "Created scene",
       "SceneUpdated": "Updated scene",
       "View": "View"
+    },
+    "Store": {
+      "EntryName": "Galaxy"
+    },
+    "Scene": {
+      "Name": "Galaxy",
+      "Units": "ly"
+    },
+    "Controls": {
+      "Title": "Galaxy",
+      "Inspect": "Inspect systems",
+      "Move": "Move systems (drag a system to fix its position)",
+      "Reference": "Show the reference map (GM only)",
+      "Manager": "Galaxy manager"
+    },
+    "Layer": {
+      "NoSector": "No sector",
+      "Independent": "independent",
+      "KnownByNobody": "Known by no player",
+      "OutsideSquare": "{name} now lies outside its grid square {grid}."
+    },
+    "Regions": {
+      "deep": "Deep Core",
+      "core": "Core Worlds",
+      "colonies": "Colonies",
+      "inner": "Inner Rim",
+      "expansion": "Expansion Region",
+      "mid": "Mid Rim",
+      "outer": "Outer Rim Territories",
+      "hutt": "Hutt Space",
+      "wild": "Wild Space",
+      "unknown": "Unknown Regions"
+    },
+    "Levels": {
+      "Unknown": "Unknown",
+      "Located": "Located",
+      "Charted": "Charted",
+      "Detailed": "Detailed"
+    },
+    "Reveal": {
+      "Title": "Reveal systems",
+      "AllPlayers": "All players",
+      "NoChange": "(no change)",
+      "NoPlayers": "No players in this world.",
+      "Important": "Important",
+      "ImportantHint": "Important systems are labelled even when zoomed out.",
+      "Apply": "Apply"
+    },
+    "Manager": {
+      "Title": "Galaxy manager",
+      "Button": "Galaxy",
+      "GmOnly": "Only a GM can manage the galaxy.",
+      "NoGalaxy": "No galaxy yet: import the appendix of star systems to begin.",
+      "Status": "{count} systems, master seed {seed}, imported {date} ({enriched} matched in SWGalacticMap).",
+      "ImportTitle": "Import",
+      "ImportHint": "Download the <em>Appendix of Star Systems</em> (PDF) from the <em>The Star Wars Galaxy</em> page of StarWars.com, for your own use, and choose it here. The module ships no Lucasfilm content and never downloads it for you.",
+      "Appendix": "Appendix of star systems (PDF)",
+      "Planets": "SWGalacticMap planets.json (optional)",
+      "PlanetsHint": "Optional: <code>planets.json</code> from the SWGalacticMap project on GitHub (Legends data). When names match, it adds suns, moons and positions inside grid squares.",
+      "Seed": "Master seed",
+      "SeedRandom": "random",
+      "Import": "Import",
+      "Reimport": "Import again (keeps moved systems and knowledge)",
+      "Reading": "Reading the appendix…",
+      "Page": "Page {page} of {pages}…",
+      "Saving": "Saving the galaxy…",
+      "NotAppendix": "This PDF does not look like the appendix of star systems.",
+      "NeedAppendix": "Choose the appendix PDF first.",
+      "Imported": "Galaxy imported: {count} systems ({matched} matched in SWGalacticMap).",
+      "ImportFailed": "The import failed:",
+      "SceneTitle": "Scene",
+      "CreateScene": "Create the galaxy scene",
+      "ViewScene": "View the galaxy scene",
+      "ReferenceTitle": "Reference map",
+      "ReferenceHint": "The official galaxy map (the 2025 square image from StarWars.com), placed as a hidden tile lined up with the grid. Only you see it, to check positions while moving systems; the map tool of the Galaxy controls shows or hides it.",
+      "ReferenceFile": "Official map (image)",
+      "ReferencePlace": "Place the reference map",
+      "ReferenceReplace": "Replace the reference map",
+      "NeedReference": "Choose the map image first.",
+      "ReferenceDone": "Reference map placed.",
+      "CommonTitle": "Common knowledge",
+      "CommonHint": "About 150 famous systems every character knows (20 of them charted). Only raises what players know.",
+      "CommonApply": "Give to all players",
+      "CommonDone": "Common knowledge given ({count} players updated)."
     }
   }
 }

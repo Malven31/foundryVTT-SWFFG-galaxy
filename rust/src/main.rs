@@ -10,6 +10,7 @@ use space_system_generator::asteroid::{self, AsteroidParams};
 use space_system_generator::canvas::{Canvas, Sprite};
 use space_system_generator::color::Color;
 use space_system_generator::config::{self, NebulaScene};
+use space_system_generator::galaxy;
 use space_system_generator::nebula;
 use space_system_generator::output::{self, WebpOptions, MAX_DIMENSION};
 use space_system_generator::planet::{self, Lighting, PlanetParams, RingParams};
@@ -47,6 +48,8 @@ enum Command {
     Asteroid(AsteroidArgs),
     /// Render a nebula backdrop with stars
     Nebula(NebulaArgs),
+    /// Render the galaxy map's background (a spiral galaxy, no text)
+    Galaxy(GalaxyArgs),
     /// Print an example config to stdout
     Example {
         #[arg(value_enum, default_value_t = ExampleKind::System)]
@@ -218,6 +221,53 @@ struct NebulaArgs {
     encode: EncodeArgs,
 }
 
+#[derive(Args)]
+struct GalaxyArgs {
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    #[arg(short, long, default_value = "galaxy.webp")]
+    output: PathBuf,
+    /// Width and height in pixels (the image is square)
+    #[arg(long, default_value_t = 4096)]
+    size: u32,
+    /// Center of the galaxy, as fractions of the width and height
+    #[arg(long, default_value_t = 0.5)]
+    center_x: f32,
+    #[arg(long, default_value_t = 0.5)]
+    center_y: f32,
+    /// Outer edge of the disc, as a fraction of the width
+    #[arg(long, default_value_t = 0.48)]
+    radius: f32,
+    #[arg(long, default_value_t = 4)]
+    arms: u32,
+    /// Arm pitch angle in degrees
+    #[arg(long, default_value_t = 21.0)]
+    pitch: f32,
+    /// Turns the arm pattern, in degrees
+    #[arg(long, default_value_t = 0.0)]
+    rotation: f32,
+    #[command(flatten)]
+    encode: EncodeArgs,
+}
+
+fn cmd_galaxy(a: GalaxyArgs) -> Result<()> {
+    let started = Instant::now();
+    check_size(a.size, a.size)?;
+    let params = galaxy::GalaxyParams {
+        seed: a.seed,
+        center: [a.center_x, a.center_y],
+        radius: a.radius,
+        arms: a.arms,
+        pitch: a.pitch,
+        rotation: a.rotation,
+        ..Default::default()
+    };
+    let canvas = galaxy::render(&params, a.size as usize, a.size as usize);
+    let bytes = output::write_rgb(&a.output, &canvas.to_rgb8(true), a.size, a.size, a.encode.options())?;
+    report(&a.output, a.size, a.size, bytes, started);
+    Ok(())
+}
+
 fn main() {
     if let Err(e) = run(Cli::parse()) {
         eprintln!("error: {e:#}");
@@ -232,6 +282,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Texture(a) => cmd_texture(a),
         Command::Asteroid(a) => cmd_asteroid(a),
         Command::Nebula(a) => cmd_nebula(a),
+        Command::Galaxy(a) => cmd_galaxy(a),
         Command::Example { kind } => {
             print!(
                 "{}",

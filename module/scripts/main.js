@@ -2,9 +2,25 @@
 
 import { MODULE } from './constants.js';
 import { engine, openEditor, registerEditorEntryPoints, registerEditorSettings } from './editor-window.js';
+import { GalaxyLayer } from './canvas/galaxy-layer.js';
+import { openManager, registerManagerEntryPoints } from './apps/galaxy-manager.js';
+import { openRevealDialog } from './apps/reveal-dialog.js';
+import { isGalaxyScene, registerReferenceHooks, registerReferenceSettings, showReference } from './galaxy/scene.js';
+import { registerStoreHooks } from './galaxy/store.js';
 
 Hooks.once('init', () => {
   registerEditorSettings();
+  registerReferenceSettings();
   registerEditorEntryPoints();
-  game.modules.get(MODULE).api = { openEditor, engine };
+  registerManagerEntryPoints();
+  registerStoreHooks();
+  registerReferenceHooks();
+
+  // The galaxy layer: drawn only on the galaxy scene.
+  CONFIG.Canvas.layers.swffgGalaxy = { layerClass: GalaxyLayer, group: 'interface' };
+  Hooks.on('getSceneControlButtons', (controls) => {
+    if (isGalaxyScene(canvas?.scene)) controls.push(GalaxyLayer.controls());
+  });
+
+  game.modules.get(MODULE).api = { openEditor, engine, openManager, openRevealDialog, showReference };
 });

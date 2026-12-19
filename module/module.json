@@ -26,7 +26,7 @@
     ]
   },
   "esmodules": ["scripts/main.js"],
-  "styles": ["styles/editor-window.css"],
+  "styles": ["styles/editor-window.css", "styles/galaxy.css"],
   "languages": [
     {
       "lang": "en",

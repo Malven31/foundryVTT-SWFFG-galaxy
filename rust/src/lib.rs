@@ -18,6 +18,7 @@ pub mod asteroid;
 pub mod canvas;
 pub mod color;
 pub mod config;
+pub mod galaxy;
 pub mod math;
 pub mod names;
 pub mod nebula;
