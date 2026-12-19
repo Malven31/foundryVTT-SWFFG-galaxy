@@ -1,8 +1,9 @@
-// Settings of the galaxy map shown in the module settings: label size, and a
-// button that lists the map's mouse shortcuts (galaxy-layer.js handles them:
-// keep both in step).
+// Settings of the galaxy map shown in the module settings: label size, how
+// strong the background is, and a button that lists the map's mouse
+// shortcuts (galaxy-layer.js handles them: keep both in step).
 
 import { MODULE } from './constants.js';
+import { isGalaxyScene } from './galaxy/scene.js';
 
 const t = (key) => game.i18n.localize(`SWFFG_GALAXY.${key}`);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -26,6 +27,48 @@ export function registerGalaxySettings() {
     default: 17,
     onChange: () => canvas?.swffgGalaxy?.view?.refresh(),
   });
+  game.settings.register(MODULE, 'backgroundIntensity', {
+    name: 'SWFFG_GALAXY.Settings.BackgroundIntensity.Name',
+    hint: 'SWFFG_GALAXY.Settings.BackgroundIntensity.Hint',
+    scope: 'client',
+    config: true,
+    type: Number,
+    range: { min: 20, max: 100, step: 5 },
+    default: 60,
+    onChange: () => applyBackgroundLook(),
+  });
+  game.settings.register(MODULE, 'backgroundBlur', {
+    name: 'SWFFG_GALAXY.Settings.BackgroundBlur.Name',
+    hint: 'SWFFG_GALAXY.Settings.BackgroundBlur.Hint',
+    scope: 'client',
+    config: true,
+    type: Number,
+    range: { min: 0, max: 8, step: 1 },
+    default: 2,
+    onChange: () => applyBackgroundLook(),
+  });
+  Hooks.on('canvasReady', () => applyBackgroundLook());
+}
+
+/**
+ * Tones down the galaxy scene's background so the systems stand out: lower
+ * brightness and saturation together, and a blur in screen pixels.
+ */
+function applyBackgroundLook() {
+  const bg = canvas?.primary?.background;
+  if (!bg || !isGalaxyScene(canvas.scene)) return;
+  const intensity = game.settings.get(MODULE, 'backgroundIntensity') / 100;
+  const blur = game.settings.get(MODULE, 'backgroundBlur');
+  const filters = [];
+  if (blur > 0) filters.push(new PIXI.BlurFilter(blur, 3));
+  if (intensity < 1) {
+    const color = new PIXI.ColorMatrixFilter();
+    color.brightness(intensity, false);
+    color.saturate(-(1 - intensity) * 0.8, true);
+    filters.push(color);
+  }
+  for (const f of bg.filters ?? []) f.destroy();
+  bg.filters = filters.length ? filters : null;
 }
 
 /** The galaxy map's shortcuts: [keys, action, GM only]. */

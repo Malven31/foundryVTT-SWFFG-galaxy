@@ -8,6 +8,14 @@
       "LabelSize": {
         "Name": "Taille des noms sur la carte galactique",
         "Hint": "Hauteur des noms de systèmes sur la carte galactique, en pixels d'écran (pour vous seulement). Là où des noms se chevaucheraient, les moins importants sont masqués jusqu'à ce que vous zoomiez."
+      },
+      "BackgroundIntensity": {
+        "Name": "Intensité du fond de la carte galactique",
+        "Hint": "Luminosité et couleurs de l'image de la galaxie derrière les systèmes, en pourcentage (pour vous seulement). Baissez-la pour faire ressortir les systèmes."
+      },
+      "BackgroundBlur": {
+        "Name": "Flou du fond de la carte galactique",
+        "Hint": "Flou de l'image de la galaxie, en pixels d'écran (pour vous seulement) ; 0 le désactive."
       }
     },
     "Shortcuts": {

@@ -8,6 +8,14 @@
       "LabelSize": {
         "Name": "Galaxy map label size",
         "Hint": "Height of system names on the galaxy map, in screen pixels (for you only). Where names would overlap, the less important ones are hidden until you zoom in."
+      },
+      "BackgroundIntensity": {
+        "Name": "Galaxy map background intensity",
+        "Hint": "Brightness and color of the galaxy picture behind the systems, in percent (for you only). Lower it to make the systems stand out."
+      },
+      "BackgroundBlur": {
+        "Name": "Galaxy map background blur",
+        "Hint": "Blur of the galaxy picture, in screen pixels (for you only); 0 turns it off."
       }
     },
     "Shortcuts": {
