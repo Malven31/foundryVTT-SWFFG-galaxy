@@ -12,7 +12,7 @@
 // any static server). NativeRenderer asks the `spacegen ui` server, which
 // renders natively on every core.
 
-import * as core from '../pkg/spacegen.js';
+import * as core from '../wasm/spacegen.js';
 
 /** Rejection of a job replaced by a newer one. */
 export class Cancelled extends Error {

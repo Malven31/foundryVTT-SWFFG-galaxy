@@ -1,7 +1,8 @@
-# rust-space-system-generator
+# space-system-generator
 
-Procedural star-system map generator. It renders system maps in the style of
-`_references/Eriadu_space_system.webp`: a large star on the left, bodies along a
+The generator behind the SWFFG Galaxy Map module (`../module`). It renders
+system maps in the style of a classic star-system chart (`examples/eriadu.toml`
+recreates the layout): a large star on the left, bodies along a
 dashed orbit line, moons strung along their planets' orbits, asteroid belts arcing
 around the star, and faint dotted orbits. Output is WebP.
 
@@ -35,22 +36,15 @@ random system can be edited and re-rendered.
 
 ## Editor
 
-An interactive editor creates, edits, randomizes and exports systems. The same
-editor runs in two places:
-
-- **Standalone**: run `spacegen` (double-click `spacegen.exe`) or
-  `spacegen ui`. It serves the editor on `http://127.0.0.1:7878` and opens it in
-  an app window (Chrome or Edge, otherwise the default browser). Rendering is
-  native, on every core. Saved systems, looks and the last session stay in the
-  browser's storage. `--port` picks another port, `--no-open` skips the window.
-- **Foundry VTT** (v12): a module, `dist/space-system-generator.zip`. Foundry
-  modules run in the browser and cannot load native libraries (a `.dll`), so the
-  generator is compiled to WebAssembly and renders in a pool of workers. A **Star
-  System** button in the Scenes sidebar opens the editor (GM only). **Export ›
-  Create scene** uploads the map to the `star-systems` folder (a module setting)
-  and creates a gridless scene that stores the system; right-click that scene and
-  choose **Edit star system** to reopen it, then **Export › Update** to refresh
-  its map. Saved systems and looks are kept in the world.
+An interactive editor creates, edits, randomizes and exports systems. It is
+part of the Foundry VTT module (`../module/editor`). Foundry modules run in the
+browser and cannot load native libraries (a `.dll`), so the generator is
+compiled to WebAssembly and renders in a pool of workers. A **Star System**
+button in the Scenes sidebar opens the editor (GM only). **Export › Create
+scene** uploads the map to the `star-systems` folder (a module setting) and
+creates a gridless scene that stores the system; right-click that scene and
+choose **Edit star system** to reopen it, then **Export › Update** to refresh
+its map. Looks are kept in the world.
 
 What it does:
 
@@ -90,19 +84,8 @@ Building the editor needs the WebAssembly target and wasm-bindgen:
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130   # the version pinned in wasm/Cargo.toml
-pwsh scripts/build-ui.ps1 -Package                 # wasm + ui/pkg, spacegen.exe, dist/*.zip
+pwsh ../tools/build-wasm.ps1                       # writes ../module/wasm
 ```
-
-In VS Code, **Ctrl+Shift+B** runs the *Launch app* task: it rebuilds what
-changed (under a second when nothing did) and opens the editor. *Launch app
-(live UI)* serves `ui/` from disk instead (reload the window after editing),
-*Package app* writes `dist/`.
-
-`ui/` is the editor and the Foundry module (`module.json` at its root). It has
-no build step: `ui/pkg` holds the generated WebAssembly and bindings, and
-`spacegen` embeds `ui/` when it is compiled. Set `SPACEGEN_UI_DIR=ui` to serve
-the files from disk while working on them. Any static web server can also serve
-`ui/` (the page then renders with WebAssembly).
 
 ## Commands
 
@@ -115,7 +98,6 @@ the files from disk while working on them. Any static web server can also serve
 | `spacegen nebula [CONFIG]` | A nebula backdrop with stars (`--width --height --no-stars`) |
 | `spacegen example system\|planet\|nebula` | Prints an example config |
 | `spacegen presets` | Lists the planet kinds and where each may orbit |
-| `spacegen ui` (or no command) | Opens the editor (see [Editor](#editor)). Options: `--port --no-open` |
 
 All image commands accept `--quality` (lossy, default 90) or `--lossless`.
 
@@ -461,9 +443,7 @@ in about 0.35 s on a 32-thread CPU; WebP encoding takes about another 0.5 s.
 | `scene` | A system's layout as data (positions, temperatures, cartography, rocks) for the editor |
 | `par` | rayon when the `parallel` feature is on, sequential stand-ins otherwise (WebAssembly) |
 | `canvas`, `color`, `noise`, `math`, `rng`, `text`, `output` | Shared building blocks |
-| `ui_server` (binary) | The standalone editor's local server: embedded UI and native render API |
-| `wasm/` | WebAssembly bindings for the editor (`spacegen-wasm`) |
-| `ui/` | The editor and Foundry VTT module (plain JavaScript modules, no build step) |
+| `wasm/` | WebAssembly bindings for the editor and the galaxy (`spacegen-wasm`) |
 
 The library builds without its default features (`default-features = false`)
 for WebAssembly: no threads, no WebP encoder, no command line.

@@ -1,8 +1,5 @@
-//! `spacegen`: command-line front end, and the standalone editor
-//! (`spacegen ui`, also what runs when the program is started without
-//! arguments, e.g. by double-clicking it).
-
-mod ui_server;
+//! `spacegen`: command-line front end, a development and test tool. The
+//! editor lives in the Foundry module (`module/editor`).
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -34,15 +31,12 @@ const EXAMPLE_NEBULA: &str = include_str!("../examples/nebula.toml");
     about = "Procedural star-system map generator: planets, moons, asteroids, nebulas and system maps, rendered to WebP"
 )]
 struct Cli {
-    /// Without a command, the editor opens (`spacegen ui`).
     #[command(subcommand)]
-    command: Option<Command>,
+    command: Command,
 }
 
 #[derive(Subcommand)]
 enum Command {
-    /// Open the editor: create, edit, randomize and export systems in an app window
-    Ui(UiArgs),
     /// Render a star-system map from a TOML config, or a random one from a seed
     System(SystemArgs),
     /// Render a single planet or moon (transparent WebP by default)
@@ -86,16 +80,6 @@ impl EncodeArgs {
             lossless: self.lossless,
         }
     }
-}
-
-#[derive(Args)]
-struct UiArgs {
-    /// Local port (another free port is used if it is taken)
-    #[arg(long, default_value_t = 7878)]
-    port: u16,
-    /// Do not open a window; just print the address
-    #[arg(long)]
-    no_open: bool,
 }
 
 #[derive(Args)]
@@ -242,15 +226,7 @@ fn main() {
 }
 
 fn run(cli: Cli) -> Result<()> {
-    let command = cli.command.unwrap_or(Command::Ui(UiArgs {
-        port: 7878,
-        no_open: false,
-    }));
-    match command {
-        Command::Ui(a) => ui_server::run(ui_server::Options {
-            port: a.port,
-            open: !a.no_open,
-        }),
+    match cli.command {
         Command::System(a) => cmd_system(a),
         Command::Planet(a) => cmd_planet(a),
         Command::Texture(a) => cmd_texture(a),

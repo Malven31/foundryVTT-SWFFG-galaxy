@@ -1,0 +1,27 @@
+{
+  "SWFFG_GALAXY": {
+    "Settings": {
+      "MapFolder": {
+        "Name": "Dossier des cartes de systèmes",
+        "Hint": "Dossier des données utilisateur où sont envoyées les cartes de systèmes stellaires faites avec l'éditeur."
+      }
+    },
+    "Editor": {
+      "Title": "Éditeur de système stellaire",
+      "Button": "Système stellaire",
+      "ButtonHint": "Créer et modifier la carte d'un système stellaire, hors de la galaxie",
+      "EditScene": "Modifier le système stellaire",
+      "GmOnly": "Seul un MJ peut modifier les systèmes stellaires.",
+      "Loading": "Chargement du générateur…",
+      "LoadFailed": "Le générateur n'a pas pu se charger :",
+      "UpdateScene": "Mettre à jour",
+      "CreateScene": "Créer une scène",
+      "Download": "Télécharger",
+      "UploadFailed": "L'envoi a échoué (vérifiez le réglage du dossier et votre droit d'envoyer des fichiers).",
+      "DefaultSceneName": "Système stellaire",
+      "SceneCreated": "Scène créée :",
+      "SceneUpdated": "Scène mise à jour :",
+      "View": "Voir"
+    }
+  }
+}

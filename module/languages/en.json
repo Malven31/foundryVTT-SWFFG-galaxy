@@ -1,0 +1,27 @@
+{
+  "SWFFG_GALAXY": {
+    "Settings": {
+      "MapFolder": {
+        "Name": "Star system map folder",
+        "Hint": "Folder of the user data where star system maps made with the editor are uploaded."
+      }
+    },
+    "Editor": {
+      "Title": "Star System Editor",
+      "Button": "Star System",
+      "ButtonHint": "Create and edit a star system map, outside the galaxy",
+      "EditScene": "Edit star system",
+      "GmOnly": "Only a GM can edit star systems.",
+      "Loading": "Loading the generator…",
+      "LoadFailed": "The generator failed to load:",
+      "UpdateScene": "Update",
+      "CreateScene": "Create scene",
+      "Download": "Download",
+      "UploadFailed": "The upload failed (check the folder setting and your permission to upload files).",
+      "DefaultSceneName": "Star system",
+      "SceneCreated": "Created scene",
+      "SceneUpdated": "Updated scene",
+      "View": "View"
+    }
+  }
+}

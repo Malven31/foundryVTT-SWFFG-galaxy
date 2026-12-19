@@ -4,11 +4,11 @@
 // under a millisecond). Pixels come from a renderer: the native one when the
 // page is served by `spacegen ui`, otherwise a pool of WebAssembly workers.
 
-import init, * as core from '../pkg/spacegen.js';
+import init, * as core from '../wasm/spacegen.js';
 import { NativeRenderer, WorkerRenderer } from './renderers.js';
 import { kindLabel } from './dom.js';
 
-const WASM_URL = new URL('../pkg/spacegen_bg.wasm', import.meta.url);
+const WASM_URL = new URL('../wasm/spacegen_bg.wasm', import.meta.url);
 
 /** A fresh seed: 52 bits, exact in a JavaScript number. */
 export const newSeed = () => Math.floor(Math.random() * 2 ** 52);

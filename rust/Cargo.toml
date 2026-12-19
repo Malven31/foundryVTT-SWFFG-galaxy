@@ -18,7 +18,7 @@ default = ["cli", "parallel"]
 # Multithreaded rendering (rayon). Off for WebAssembly, which runs each
 # render on one thread (the UI spreads renders over several workers instead).
 parallel = ["dep:rayon"]
-# The `spacegen` command line, WebP encoding and the standalone UI server.
+# The `spacegen` command line (a development tool) and WebP encoding.
 cli = ["dep:clap", "dep:webp", "dep:serde_json", "parallel"]
 
 [dependencies]

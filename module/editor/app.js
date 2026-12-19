@@ -1,9 +1,10 @@
 // The editor: wires the store, the map, the panels and the host.
 //
-// A host adapts the editor to where it runs (standalone.js, foundry.js):
-//   kind                 'standalone' | 'foundry'
+// A host adapts the editor to where it runs (scripts/editor-window.js):
+//   kind                 'foundry'
 //   storage              {get(key), set(key, value)}            (async)
-//   library              {list(), load(id), save({id, name, config}), remove(id)}  (async)
+//   library?             {list(), load(id), save({id, name, config}), remove(id)}  (async)
+//   save?                {label, run(app)}                     Ctrl+S when there is no library
 //   presets              {list(), save(name, look), remove(name)}  (list is sync)
 //   exportTargets        [{id, label, icon, run(app, result)}]  where to send an exported image
 //   extraActions?        [{label, icon, onclick(app)}]          more entries in the file menu
@@ -754,10 +755,16 @@ export class App {
       { label: 'New random system', icon: 'dice', onclick: () => this.newRandomSystem() },
       { label: 'New empty system', icon: 'file', onclick: () => this.newEmptySystem() },
       '-',
-      { label: 'Library…', icon: 'folder', onclick: () => this.libraryDialog() },
-      { label: this.doc.id ? 'Save' : 'Save to library', icon: 'save', hint: 'Ctrl+S', onclick: () => this.saveToLibrary() },
-      { label: 'Save as…', icon: 'save', onclick: () => this.saveToLibrary(true) },
-      '-',
+      ...(this.host.library
+        ? [
+            { label: 'Library…', icon: 'folder', onclick: () => this.libraryDialog() },
+            { label: this.doc.id ? 'Save' : 'Save to library', icon: 'save', hint: 'Ctrl+S', onclick: () => this.saveToLibrary() },
+            { label: 'Save as…', icon: 'save', onclick: () => this.saveToLibrary(true) },
+            '-',
+          ]
+        : this.host.save
+          ? [{ label: this.host.save.label, icon: 'save', hint: 'Ctrl+S', onclick: () => this.host.save.run(this) }, '-']
+          : []),
       { label: 'Open file…', icon: 'folder', hint: 'Ctrl+O', onclick: () => this.pickFile() },
       { label: 'Download config (TOML)', icon: 'file', onclick: () => this.downloadConfig('toml') },
       { label: 'Download config (JSON)', icon: 'file', onclick: () => this.downloadConfig('json') },
@@ -871,7 +878,9 @@ export class App {
         this.store.redo();
       } else if (k === 's') {
         e.preventDefault();
-        if (!this.editing) this.saveToLibrary();
+        if (this.editing) return;
+        if (this.host.library) this.saveToLibrary();
+        else this.host.save?.run(this);
       } else if (k === 'o') {
         e.preventDefault();
         if (!this.editing) this.pickFile();

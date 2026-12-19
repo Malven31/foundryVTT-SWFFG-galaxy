@@ -1,0 +1,87 @@
+# SWFFG Galaxy Map — design
+
+Decisions taken before implementation (December 2026). "GM" is the game master; "player" is a Foundry user without GM rights.
+
+## Goal
+
+A Foundry VTT module for the Star Wars FFG system: one galaxy scene where the GM keeps the whole known galaxy, and each player only sees what their character knows. Clicking a known system opens it: its star, planets, moons and belts, drawn by the generator, plus game data. The GM fine-tunes important systems to match the lore as the campaign goes.
+
+## Packaging
+
+- One repository, one module (`swffg-galaxy`, title "SWFFG Galaxy Map"). The former `rust-space-system-generator` repository and its Foundry module (`space-system-generator`) are merged in:
+  - `rust/`: the generator (library, `spacegen` CLI used as a development tool, `wasm/` crate).
+  - `module/`: the Foundry module. `Data/modules/swffg-galaxy` is a junction to this folder.
+  - `tools/build-wasm.ps1`: builds the WebAssembly into `module/wasm/` (not committed).
+- Releases: the GitHub workflow builds the WebAssembly (pinned `wasm-bindgen`) and packages `module/`.
+- Foundry v12 only (the system, starwarsffg 1.910, is v12 only). Requires the `starwarsffg` system. Interface in French and English.
+- Public module: it ships **no Lucasfilm content**. No map image, no list of systems. The GM downloads the official map and the "Appendix of Star Systems" PDF from StarWars.com for their own use and imports them. The module never downloads from Disney servers (Disney Terms of Use: personal non-commercial use, no redistribution, no derivative works, no extraction by script).
+- Commits: made locally by Claude after each step; the user pushes.
+
+## Data sources
+
+- Base list: the official appendix PDF (© 2023 Lucasfilm, 6,757 systems: name, sector, region, grid square). Parsed in Foundry with the bundled PDF.js. Grid: letters C–W (columns), numbers 1–21 (rows), one square = 5,000 light-years. An asterisk marks a political entity outside the Republic/Empire.
+- Enrichment, when the name matches: [parzivail/SWGalacticMap](https://github.com/parzivail/SWGalacticMap) `planets.json` (Legends, no licence, supplied by the GM): suns, moons, orbit slot, diameter, gravity, position inside the square. Its grid has the axes swapped relative to the official map.
+- Positions inside a grid square: SWGalacticMap when available, otherwise seeded random. The GM can drag systems in a "drag mode" (toggle), with the official map as a GM-only reference tile.
+- No random filler systems for now (only the 6,757 canon ones); filler may come later.
+- Hyperspace routes: the five major routes (Perlemian, Corellian Run, Corellian Trade Spine, Rimma, Hydian Way) entered by hand from the official map; minor routes later (Wookieepedia, CC BY-SA, separate data file with attribution). GM homebrew on top.
+- Sector borders: computed from the systems of each sector (merged zones, smoothed); GM can edit and add homebrew sectors. Revealed per player like routes.
+- Principle: general data from official sources, GM homebrew on top.
+
+## Generation
+
+- One master seed per galaxy. Stable system IDs from the name (lowercase slug, plus the grid square when two systems share a name: `junction-k-9`). A system's seed derives from the master seed and its ID.
+- Unrevealed systems are stored as ID, name, position, sector, region, seed. The first time a system is revealed or edited, its full generator settings and game data are **frozen** (saved, tagged with the generator version) and never regenerated.
+- Canon constraints: the main planet bears the system's name; famous worlds use their planet kind (Tatooine, Hoth…); SWGalacticMap suns/moons/orbit slot are applied; two-sun rendering is added to the generator.
+- Game data, generated in Rust from planet kind, temperature and seed. "Unknown" is a valid value. Era: Galactic Civil War.
+  - System: grid square, region, sector, controlling faction, Imperial presence, GM notes, journal link.
+  - Planet: terrain and climate, atmosphere (breathable / breath mask / toxic), gravity (light / standard / heavy), population scale, main species, government, spaceport quality, resources, points of interest.
+- Imperial presence (0 none, 1 light, 2 moderate, 3 heavy): region base (Core Worlds and Colonies 3; Deep Core, Inner Rim, Expansion Region 2; Mid Rim, Outer Rim 1; Hutt Space, Wild Space, Unknown Regions 0), +1 on a major route, +1 for a large population, valuable resources or a shipyard, −1 when there is nothing worth controlling, then a seeded roll from the ID (−1 25 %, 0 50 %, +1 25 %). Asterisk systems capped at light. Clamped 0–3; GM can override. The kind of presence (garrison, customs, ISB, patrol) may come later from the same roll.
+
+## Storage (trusted table)
+
+Foundry sends world documents to every client; hidden data is hidden in the interface only, and a player could read it from the console. Accepted.
+
+- One "Galaxy" journal entry per world, created by the module and owned by the GM. Its flags hold the systems list, routes, sectors, markers and settings (about 1 MB).
+- Each frozen system is a page of that journal: flags for settings and game data, page text for the GM's lore.
+- Player knowledge: in each player's User flags.
+- System pictures: webp files in `worlds/<world>/galaxy/`, rendered once by the GM's client when the system is first revealed. GM previews of unseen systems are rendered live and not saved.
+- Export / import of the whole galaxy as JSON (backup, moving to another world).
+
+## Knowledge and reveal
+
+- Per player. The GM can reveal to all players at once. Ship knowledge (navigation computer) comes later.
+- Levels per player and system: **unknown** (not shown), **located** (dot and name), **charted** (system window with bodies, names hidden until visited or revealed), **detailed** (names, game data, lore; per body). GM notes are never shown to players.
+- Crew of a ship = every player with at least Observer permission on its vehicle actor.
+- Datapads: SWFFG gear items carrying systems (with level), body names, routes and markers. On a character or in a ship's cargo, anyone with Observer permission on that actor can load it into their own map. Loading never lowers knowledge.
+- Common knowledge: a shipped list of names (about 150 systems located for everyone, about 20 hubs charted with names, the five major routes), editable by the GM before applying, applied automatically to new players. The same list marks "important" systems for labels.
+- GM tools: bulk reveal by region, sector, route or distance; a "who knows this" panel per system; a "view as player X" switch on the galaxy map.
+
+## Galaxy scene
+
+- Background: an original spiral galaxy rendered by the generator (shippable), official orientation. Regions and sectors are drawn by the module from the imported data, not baked in the image.
+- Scale: one galaxy grid square = 500 px; Foundry grid = 100 px = 1,000 light-years (hidden; the module draws the C–W / 1–21 grid and its labels). Background 4096 px stretched to the scene. Ship tokens default to 0.5 × 0.5 units.
+- Labels by zoom level: important systems first, all labels when zoomed in. Sectors as faint labels when zoomed in.
+- Tokens: ships and enemies are normal Foundry tokens (enemies use the usual "hidden" toggle). A token dropped near a system snaps to the top right of its dot and counts as being in that system; a token away from every system is "in deep space / hyperspace".
+- Travel: display only. The GM moves ships; no course plotting for now.
+
+## System window
+
+- Clicking a known system opens a window: the system picture, clickable bodies, game data, markers, and the ships present (players only see tokens they may see).
+- A ship arriving in a system appears at the top-right corner of the picture (hyperspace arrival point). Only the GM moves it, next to a planet, moon or belt; it snaps to that body ("orbiting Tatooine II"). The crew then learns that body's name, shown in the window and on the galaxy map ("Tatooine — orbiting Tatooine II").
+- When the GM drops the party ship on a system, its crew gets the system at "charted" (setting to turn this off).
+- The GM can turn a system into a full Foundry scene for an encounter ("Create scene").
+- Fine-tuning: "Edit" opens the generator editor on the frozen settings; saving writes back and redraws the picture. Game data in a form, lore in the journal page.
+
+## Markers
+
+Module markers (not Foundry notes), on a system or anywhere: objective, waypoint, danger, rumour or custom icon; visible to chosen players; optional journal link; also listed in the system window.
+
+## Build order
+
+1. Import (appendix + SWGalacticMap), generated background, galaxy layer (dots, labels, grid), per-player reveal, drag mode.
+2. System window: rendering, freezing on reveal, game data.
+3. Ships: tokens, positions inside systems, naming, arrival reveal.
+4. Datapads, markers, routes, sectors.
+5. GM tools: common knowledge, fine-tuning editor, "view as player", JSON export.
+
+Later: player notes on systems, ship navigation knowledge, course plotting and astrogation, filler systems, minor routes.

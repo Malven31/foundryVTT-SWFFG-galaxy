@@ -15,7 +15,7 @@
   min-height: 0;
 }
 
-#scenes .header-actions .ssg-open,
-.directory .header-actions .ssg-open {
+#scenes .header-actions .swffg-galaxy-editor-open,
+.directory .header-actions .swffg-galaxy-editor-open {
   flex: 1 1 100%;
 }

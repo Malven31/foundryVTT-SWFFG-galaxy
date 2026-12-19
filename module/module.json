@@ -1,0 +1,47 @@
+{
+  "id": "swffg-galaxy",
+  "title": "SWFFG Galaxy Map",
+  "description": "A galaxy scene for the Star Wars FFG system: the GM keeps the whole galaxy, each player sees what their character knows, and every system opens on its star, planets and game data, drawn by a procedural generator (WebAssembly).",
+  "version": "0.1.0",
+  "compatibility": {
+    "minimum": "12",
+    "verified": "12.343",
+    "maximum": "12"
+  },
+  "authors": [
+    {
+      "name": "Malven31",
+      "url": "https://github.com/Malven31"
+    }
+  ],
+  "relationships": {
+    "systems": [
+      {
+        "id": "starwarsffg",
+        "type": "system",
+        "compatibility": {
+          "minimum": "1.910"
+        }
+      }
+    ]
+  },
+  "esmodules": ["scripts/main.js"],
+  "styles": ["styles/editor-window.css"],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "languages/en.json"
+    },
+    {
+      "lang": "fr",
+      "name": "Français",
+      "path": "languages/fr.json"
+    }
+  ],
+  "url": "https://github.com/Malven31/foundryVTT-SWFFG-galaxy",
+  "manifest": "https://github.com/Malven31/foundryVTT-SWFFG-galaxy/releases/latest/download/module.json",
+  "download": "https://github.com/Malven31/foundryVTT-SWFFG-galaxy/releases/latest/download/module.zip",
+  "license": "LICENSE",
+  "readme": "README.md"
+}

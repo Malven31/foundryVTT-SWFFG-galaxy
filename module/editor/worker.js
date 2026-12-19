@@ -4,7 +4,7 @@
 // {id, ok, result} or {id, ok: false, error}. Images come back as
 // ImageBitmaps (transferred), export sprites as Float32Arrays.
 
-import init, * as core from '../pkg/spacegen.js';
+import init, * as core from '../wasm/spacegen.js';
 
 let ready = null;
 let composer = null;
