@@ -58,6 +58,10 @@ pub struct SystemConfig {
     pub lighting: Lighting,
     pub background: Background,
     pub sun: SunParams,
+    /// A second star (binary systems), drawn like the first after it. Its `y`
+    /// defaults to the orbit line. Orbit temperatures follow the first star.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub companion: Option<SunParams>,
     pub orbit: OrbitStyle,
     pub text: TextStyle,
     /// Adjustments applied on top of every planet and moon.
@@ -149,6 +153,7 @@ impl Default for SystemConfig {
             lighting: Lighting::default(),
             background: Background::default(),
             sun: SunParams::default(),
+            companion: None,
             orbit: OrbitStyle::default(),
             text: TextStyle::default(),
             adjust: Adjust::default(),
@@ -909,8 +914,8 @@ pub fn render_system_with(cfg: &SystemConfig, font: FontSource) -> Result<Render
 }
 
 /// Everything under the cartography, at `width` x `height` pixels: the
-/// background color, the light band, nebulas, stars and the star. Smaller
-/// sizes give previews (lengths scale with the height).
+/// background color, the light band, nebulas, stars and the star (or two).
+/// Smaller sizes give previews (lengths scale with the height).
 pub fn render_backdrop(cfg: &SystemConfig, width: usize, height: usize) -> Canvas {
     let u = height as f32 / UNITS_PER_HEIGHT;
     let line_y = cfg.orbit.y.unwrap_or(UNITS_PER_HEIGHT / 2.0);
@@ -920,7 +925,9 @@ pub fn render_backdrop(cfg: &SystemConfig, width: usize, height: usize) -> Canva
         nebula::render(&mut canvas, neb, u);
     }
     starfield::render(&mut canvas, &cfg.background.stars, u);
-    sun::render(&mut canvas, &cfg.sun, cfg.sun.x * u, cfg.sun.y.unwrap_or(line_y) * u, u);
+    for star in std::iter::once(&cfg.sun).chain(&cfg.companion) {
+        sun::render(&mut canvas, star, star.x * u, star.y.unwrap_or(line_y) * u, u);
+    }
     canvas
 }
 

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use space_system_generator::asteroid::{self, AsteroidParams};
+use space_system_generator::canon;
 use space_system_generator::canvas::{Canvas, Sprite};
 use space_system_generator::color::Color;
 use space_system_generator::config::{self, NebulaScene};
@@ -112,6 +113,11 @@ struct SystemArgs {
     /// Also write the fully resolved config (every parameter) to this TOML file
     #[arg(long)]
     dump_config: Option<PathBuf>,
+    /// Generate a galaxy system from what is known of it (a JSON file: name,
+    /// sector, region, suns, moons, slot...) instead of a random one, and
+    /// print its game data
+    #[arg(long, conflicts_with = "config")]
+    canon: Option<PathBuf>,
     #[command(flatten)]
     encode: EncodeArgs,
 }
@@ -351,7 +357,15 @@ fn cmd_system(a: SystemArgs) -> Result<()> {
             let cfg = config::parse_system(&read(path)?, a.seed).with_context(|| format!("in {}", path.display()))?;
             (cfg, path.parent().map(Path::to_path_buf))
         }
-        None => (random::random_system(seed_or_random(a.seed)), None),
+        None => match &a.canon {
+            Some(path) => {
+                let known: canon::Canon = serde_json::from_str(&read(path)?).with_context(|| format!("in {}", path.display()))?;
+                let sys = canon::galaxy_system(seed_or_random(a.seed), &known);
+                println!("{}", serde_json::to_string_pretty(&sys.data)?);
+                (sys.config, None)
+            }
+            None => (random::random_system(seed_or_random(a.seed)), None),
+        },
     };
     if let Some(w) = a.width {
         cfg.width = w;

@@ -12,7 +12,9 @@ use serde::de::DeserializeOwned;
 use wasm_bindgen::prelude::*;
 
 use space_system_generator::asteroid::{self, BeltParams};
+use space_system_generator::canon;
 use space_system_generator::canvas::{Canvas, Sprite};
+use space_system_generator::gamedata;
 use space_system_generator::color::Color;
 use space_system_generator::config;
 use space_system_generator::planet::{self, Lighting, PlanetParams};
@@ -197,6 +199,22 @@ pub fn defaults() -> Res<String> {
 #[wasm_bindgen]
 pub fn random_system(seed_value: f64) -> Res<String> {
     to_json(&random::random_system(seed(seed_value)))
+}
+
+/// A galaxy system from what is known of it (JSON, see `canon::Canon`), as
+/// JSON: `{config, data}` (generator settings and game data).
+#[wasm_bindgen]
+pub fn galaxy_system(seed_value: f64, canon_json: &str) -> Res<String> {
+    let known: canon::Canon = from_json(canon_json, "canon")?;
+    to_json(&canon::galaxy_system(seed(seed_value), &known))
+}
+
+/// The game data of a galaxy system's settings (after the GM edited them).
+#[wasm_bindgen]
+pub fn game_data(json: &str, canon_json: &str, seed_value: f64) -> Res<String> {
+    let cfg = system_from_json(json)?;
+    let known: canon::Canon = from_json(canon_json, "canon")?;
+    to_json(&gamedata::game_data(&cfg, &known, seed(seed_value)))
 }
 
 /// Parses a TOML system config (presets merged, seeds derived) to JSON.

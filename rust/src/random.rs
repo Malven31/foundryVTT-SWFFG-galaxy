@@ -64,7 +64,7 @@ const PLANET_KINDS: [PlanetKind; PlanetKind::ALL.len() - 1] = {
 
 /// Where water freezes (K): rock forms inside, ice and giants outside. The
 /// main asteroid belt sits here.
-const FROST_LINE: f32 = 170.0;
+pub(crate) const FROST_LINE: f32 = 170.0;
 
 /// Temperatures (K) where earthlike worlds thrive.
 const TEMPERATE: (f32, f32) = (255.0, 315.0);
@@ -326,7 +326,7 @@ pub fn random_system(seed: u64) -> SystemConfig {
 }
 
 /// A random star: type (color and luminosity), size, position and spots.
-fn star(rng: &mut Rng) -> SunParams {
+pub(crate) fn star(rng: &mut Rng) -> SunParams {
     let &(color, luminosity) = rng.weighted(STARS);
     let mut sun = SunParams {
         seed: rng.seed(),
@@ -344,7 +344,7 @@ fn star(rng: &mut Rng) -> SunParams {
 
 /// Random nebula layers, keeping the background's other settings: the starry
 /// sky stays the same from one system to the next.
-fn backdrop(rng: &mut Rng, bg: &mut Background) {
+pub(crate) fn backdrop(rng: &mut Rng, bg: &mut Background) {
     let layers = rng.range_usize(1, 2);
     bg.nebulas = (0..layers).map(|_| random_nebula(rng, 0.02)).collect();
 }
@@ -415,7 +415,7 @@ pub fn fit_system(cfg: &mut SystemConfig) {
 
 /// Orbital distances (AU), innermost first: from a scorched inner orbit to the
 /// cold outskirts, log-spaced with uneven steps (close pairs, wide gaps).
-fn orbit_distances(rng: &mut Rng, n: usize, luminosity: f32) -> Vec<f32> {
+pub(crate) fn orbit_distances(rng: &mut Rng, n: usize, luminosity: f32) -> Vec<f32> {
     let habitable = luminosity.max(1e-4).sqrt(); // where Earth-like temperatures are
     let inner = habitable * rng.range(0.12, 0.4);
     let outer = habitable * rng.range(8.0, 40.0);
@@ -445,7 +445,7 @@ fn orbit_distances(rng: &mut Rng, n: usize, luminosity: f32) -> Vec<f32> {
 
 /// Most systems get an orbit in the temperate zone: when none falls there,
 /// the closest orbit moves in, as far as its neighbors allow.
-fn settle_temperate_orbit(rng: &mut Rng, distances: &mut [f32], luminosity: f32) {
+pub(crate) fn settle_temperate_orbit(rng: &mut Rng, distances: &mut [f32], luminosity: f32) {
     let temp = |d: f32| equilibrium_temperature(luminosity, d);
     let in_zone = |d: f32| (TEMPERATE.0..=TEMPERATE.1).contains(&temp(d));
     if distances.iter().any(|&d| in_zone(d)) || !rng.chance(0.8) {
@@ -466,7 +466,7 @@ fn settle_temperate_orbit(rng: &mut Rng, distances: &mut [f32], luminosity: f32)
 }
 
 /// A kind of world the placement rule allows at `kelvin`, by [`kind_weight`].
-fn pick_kind(rng: &mut Rng, kelvin: f32) -> PlanetKind {
+pub(crate) fn pick_kind(rng: &mut Rng, kelvin: f32) -> PlanetKind {
     let allowed: Vec<(PlanetKind, f32)> = PLANET_KINDS
         .iter()
         .filter(|k| k.allows(kelvin))
@@ -478,7 +478,7 @@ fn pick_kind(rng: &mut Rng, kelvin: f32) -> PlanetKind {
 
 /// The planet the system is named after: its first habitable world, else its
 /// largest rocky one.
-fn namesake(bodies: &[Body]) -> Option<usize> {
+pub(crate) fn namesake(bodies: &[Body]) -> Option<usize> {
     let planets = || {
         bodies.iter().enumerate().filter_map(|(i, b)| match b {
             Body::Planet(p) => Some((i, p)),
@@ -928,7 +928,7 @@ fn dress_clouds(rng: &mut Rng, kind: PlanetKind, c: &mut CloudParams) {
     c.storm_size = rng.range(0.7, 1.4);
 }
 
-fn random_planet(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetEntry {
+pub(crate) fn random_planet(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetEntry {
     use PlanetKind::*;
     let mut look = random_look_with(rng, kind, kelvin);
     look.tilt = rng.range(-14.0, 14.0);
@@ -971,7 +971,7 @@ fn random_planet(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetEntry {
 /// a giant's tides (Io), crystal and tundra moons out in the cold.
 /// They are sized after their planet: worlds with air at a third to a half
 /// of it, airless moons smaller; never below [`MIN_MOON_RADIUS`].
-fn random_moon(rng: &mut Rng, host: PlanetKind, host_radius: f32, kelvin: f32) -> MoonEntry {
+pub(crate) fn random_moon(rng: &mut Rng, host: PlanetKind, host_radius: f32, kelvin: f32) -> MoonEntry {
     use PlanetKind::*;
     let giant = host.is_giant();
     let around_giant = |w: f32, other: f32| if giant { w } else { other };
@@ -1031,7 +1031,7 @@ fn random_moon(rng: &mut Rng, host: PlanetKind, host_radius: f32, kelvin: f32) -
 
 /// City-light rule per kind: the chance a world is settled, and the share of
 /// its land the settled regions cover. `None` for worlds that stay dark.
-fn lights_rule(kind: PlanetKind) -> Option<(f32, (f32, f32))> {
+pub(crate) fn lights_rule(kind: PlanetKind) -> Option<(f32, (f32, f32))> {
     use PlanetKind::*;
     match kind {
         Terran => Some((0.6, (0.25, 0.6))),
@@ -1135,7 +1135,7 @@ fn random_lights(rng: &mut Rng, kind: PlanetKind) -> LightsParams {
 
 /// Lights of a settled world. Harsh worlds mostly hold outposts; rugged ones
 /// often build in terraces.
-fn settle(rng: &mut Rng, kind: PlanetKind, (lo, hi): (f32, f32)) -> LightsParams {
+pub(crate) fn settle(rng: &mut Rng, kind: PlanetKind, (lo, hi): (f32, f32)) -> LightsParams {
     use LightPattern::*;
     use PlanetKind::*;
     let harsh = matches!(kind, Desert | Dune | Canyon | Salt | Oasis | Ice | Crystal | Barren | Moon | Dark | Volcanic | Tundra);
@@ -1210,7 +1210,7 @@ fn dress_lights(rng: &mut Rng, l: &mut LightsParams, urban: f32) {
 }
 
 /// A rocky belt, or (`outer`) sparse icy debris on the outskirts.
-fn random_belt(rng: &mut Rng, outer: bool) -> BeltParams {
+pub(crate) fn random_belt(rng: &mut Rng, outer: bool) -> BeltParams {
     let mut belt = BeltParams {
         seed: rng.seed(),
         count: rng.range_usize(160, 340),

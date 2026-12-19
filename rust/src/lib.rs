@@ -15,10 +15,12 @@
 //! backgrounds render in workers.
 
 pub mod asteroid;
+pub mod canon;
 pub mod canvas;
 pub mod color;
 pub mod config;
 pub mod galaxy;
+pub mod gamedata;
 pub mod math;
 pub mod names;
 pub mod nebula;
