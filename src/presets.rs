@@ -9,7 +9,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use crate::color::{Color, Gradient};
-use crate::planet::{LightPattern, PlanetParams, SurfaceStyle};
+use crate::planet::{CloudPattern, LightPattern, PlanetParams, SurfaceStyle};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 #[serde(rename_all = "snake_case")]
@@ -45,11 +45,53 @@ pub enum PlanetKind {
     Industrial,
     CloudGiant,
     HotGiant,
+    // Famous worlds: each one a take on an iconic planet, built on a family.
+    WorldCity,
+    Bog,
+    SandSea,
+    Snowball,
+    ForestMoon,
+    TreeWorld,
+    FireWorld,
+    RainWorld,
+    CloudCity,
+    RedRock,
+    Garden,
+    Sinkhole,
+    TombWorld,
+    RedMist,
+    DeepSea,
+    Glacier,
+    RainJungle,
+    MagmaWorld,
+    GlassDesert,
+    IslandSea,
 }
 
 impl PlanetKind {
-    /// Every kind, grouped by family (see [`PlanetKind::group`]).
-    pub const ALL: [PlanetKind; 30] = [
+    /// Every kind, grouped by family (see [`PlanetKind::group`]), famous
+    /// worlds first.
+    pub const ALL: [PlanetKind; 50] = [
+        PlanetKind::WorldCity,
+        PlanetKind::Garden,
+        PlanetKind::ForestMoon,
+        PlanetKind::TreeWorld,
+        PlanetKind::RainJungle,
+        PlanetKind::Bog,
+        PlanetKind::RedMist,
+        PlanetKind::IslandSea,
+        PlanetKind::DeepSea,
+        PlanetKind::RainWorld,
+        PlanetKind::SandSea,
+        PlanetKind::GlassDesert,
+        PlanetKind::Sinkhole,
+        PlanetKind::RedRock,
+        PlanetKind::TombWorld,
+        PlanetKind::FireWorld,
+        PlanetKind::MagmaWorld,
+        PlanetKind::Snowball,
+        PlanetKind::Glacier,
+        PlanetKind::CloudCity,
         PlanetKind::Terran,
         PlanetKind::Forest,
         PlanetKind::Jungle,
@@ -114,41 +156,132 @@ impl PlanetKind {
             PlanetKind::Industrial => "industrial",
             PlanetKind::CloudGiant => "cloud_giant",
             PlanetKind::HotGiant => "hot_giant",
+            PlanetKind::WorldCity => "world_city",
+            PlanetKind::Bog => "bog",
+            PlanetKind::SandSea => "sand_sea",
+            PlanetKind::Snowball => "snowball",
+            PlanetKind::ForestMoon => "forest_moon",
+            PlanetKind::TreeWorld => "tree_world",
+            PlanetKind::FireWorld => "fire_world",
+            PlanetKind::RainWorld => "rain_world",
+            PlanetKind::CloudCity => "cloud_city",
+            PlanetKind::RedRock => "red_rock",
+            PlanetKind::Garden => "garden",
+            PlanetKind::Sinkhole => "sinkhole",
+            PlanetKind::TombWorld => "tomb_world",
+            PlanetKind::RedMist => "red_mist",
+            PlanetKind::DeepSea => "deep_sea",
+            PlanetKind::Glacier => "glacier",
+            PlanetKind::RainJungle => "rain_jungle",
+            PlanetKind::MagmaWorld => "magma_world",
+            PlanetKind::GlassDesert => "glass_desert",
+            PlanetKind::IslandSea => "island_sea",
+        }
+    }
+
+    /// The iconic planet a famous kind is modeled on; `None` for the others.
+    pub fn famous(self) -> Option<&'static str> {
+        use PlanetKind::*;
+        Some(match self {
+            WorldCity => "Coruscant",
+            Bog => "Dagobah",
+            SandSea => "Tatooine",
+            Snowball => "Hoth",
+            ForestMoon => "Endor",
+            TreeWorld => "Kashyyyk",
+            FireWorld => "Mustafar",
+            RainWorld => "Kamino",
+            CloudCity => "Bespin",
+            RedRock => "Geonosis",
+            Garden => "Naboo",
+            Sinkhole => "Utapau",
+            TombWorld => "Moraband",
+            RedMist => "Dathomir",
+            DeepSea => "Mon Cala",
+            Glacier => "Ilum",
+            RainJungle => "Rodia",
+            MagmaWorld => "Sullust",
+            GlassDesert => "Mandalore",
+            IslandSea => "Ahch-To",
+            _ => return None,
+        })
+    }
+
+    /// The family a famous kind is built on (its placement, size and
+    /// habitability); the kind itself for the others.
+    pub fn base(self) -> PlanetKind {
+        use PlanetKind::*;
+        match self {
+            WorldCity => City,
+            Bog => Swamp,
+            SandSea => Dune,
+            Snowball | Glacier => Ice,
+            ForestMoon | RedMist => Forest,
+            TreeWorld | RainJungle => Jungle,
+            FireWorld | MagmaWorld => Volcanic,
+            RainWorld => Storm,
+            DeepSea | IslandSea => Ocean,
+            CloudCity => CloudGiant,
+            RedRock => Canyon,
+            Garden => Terran,
+            Sinkhole | GlassDesert => Desert,
+            TombWorld => Dark,
+            _ => self,
         }
     }
 
     pub fn description(self) -> &'static str {
         match self {
             PlanetKind::Terran => "Earth-like: oceans, continents, biomes, ice caps, clouds (Alderaan-like)",
-            PlanetKind::Forest => "Lush forest world: green continents, lakes and narrow seas (Endor-like)",
+            PlanetKind::Forest => "Lush forest world: green continents, lakes and narrow seas",
             PlanetKind::Mountain => "Rugged highlands: ridged ranges, snowfields, valley lakes",
-            PlanetKind::Ocean => "Water world with scattered islands and heavy clouds (Mon Cala-like)",
-            PlanetKind::City => "Ecumenopolis: one city covering the world, a filigree of countless lights (Coruscant-like)",
+            PlanetKind::Ocean => "Water world with scattered islands and heavy clouds",
+            PlanetKind::City => "Ecumenopolis: one city covering the world, a filigree of countless lights",
             PlanetKind::Desert => "Mars-like dusty red world, light craters, thin air",
             PlanetKind::Lava => "Dark basalt crust with glowing lava seas",
-            PlanetKind::Ice => "Frozen world with ridged cracks (Hoth-like)",
+            PlanetKind::Ice => "Frozen world with ridged cracks",
             PlanetKind::Barren => "Airless cratered rock (Mercury-like)",
             PlanetKind::Moon => "Grey cratered moon with dark maria",
             PlanetKind::Toxic => "Thick yellow cloud deck (Venus-like)",
             PlanetKind::GasGiant => "Banded giant with oval storms (Yavin-like)",
             PlanetKind::IceGiant => "Pale cyan Uranus/Neptune-like giant",
             PlanetKind::Savanna => "Golden grasslands, scattered seas, green belts (Lothal-like)",
-            PlanetKind::Jungle => "Dense rainforest and winding rivers under heavy clouds (Yavin IV / Kashyyyk-like)",
-            PlanetKind::Swamp => "Murky bogs and countless lakes under mist (Dagobah-like)",
+            PlanetKind::Jungle => "Dense rainforest and winding rivers under heavy clouds (Yavin IV-like)",
+            PlanetKind::Swamp => "Murky bogs and countless lakes under mist",
             PlanetKind::Archipelago => "Turquoise shallows dotted with island chains (Scarif-like)",
-            PlanetKind::Storm => "Ocean world under endless storms (Kamino-like)",
+            PlanetKind::Storm => "Ocean world under endless storms",
             PlanetKind::Fungal => "Vivid alien flora in magenta, teal and gold (Felucia-like)",
             PlanetKind::Tundra => "Cold steppe, frozen lakes and wide snowfields (Kijimi / Jedha-like)",
-            PlanetKind::Dune => "Pale sand seas, rippled dunes and mesas (Tatooine / Jakku-like)",
-            PlanetKind::Canyon => "Orange rock cut by canyons and stepped mesas (Geonosis / Utapau-like)",
+            PlanetKind::Dune => "Pale sand seas, rippled dunes and mesas (Jakku-like)",
+            PlanetKind::Canyon => "Orange rock cut by canyons and stepped mesas",
             PlanetKind::Oasis => "Red desert dotted with small lakes, thin air (a Mars with water)",
             PlanetKind::Salt => "White salt crust cracked open on red soil (Crait-like)",
-            PlanetKind::Crystal => "Crystalline ice shot through with glowing veins (Christophsis / Ilum-like)",
-            PlanetKind::Volcanic => "Black crust split by rivers of lava (Mustafar-like)",
+            PlanetKind::Crystal => "Crystalline ice shot through with glowing veins (Christophsis-like)",
+            PlanetKind::Volcanic => "Black crust split by rivers of lava",
             PlanetKind::Dark => "Shadowed world of black rock under violet storms (Exegol-like)",
             PlanetKind::Industrial => "Smog-veiled industry, quarries and grid cities (Corellia / Kessel-like)",
-            PlanetKind::CloudGiant => "Banded giant wrapped in towering clouds (Bespin-like)",
+            PlanetKind::CloudGiant => "Banded giant wrapped in towering clouds",
             PlanetKind::HotGiant => "Scorched giant hugging its star, glowing deep red",
+            PlanetKind::WorldCity => "Coruscant: rust-brown city from pole to pole, amber filigree and rings of light day and night, ice caps, high smog",
+            PlanetKind::Bog => "Dagobah: dark green bogs and countless pools under thick fog and low clouds",
+            PlanetKind::SandSea => "Tatooine: pale tan sand seas and rocky wastes, cloudless, a few lonely outposts",
+            PlanetKind::Snowball => "Hoth: white ice and snow ridges swept by blizzard streaks",
+            PlanetKind::ForestMoon => "Endor: deep green forest, small lakes and narrow seas, scattered white clouds",
+            PlanetKind::TreeWorld => "Kashyyyk: giant forest and coastal shallows under towering storm cells",
+            PlanetKind::FireWorld => "Mustafar: black rock torn by glowing lava rivers under ash clouds and volcanic lightning",
+            PlanetKind::RainWorld => "Kamino: endless grey-blue sea under spiralling storms, lightning and stilt cities",
+            PlanetKind::CloudCity => "Bespin: salmon and cream banded giant under drifting cloud belts, a city floating in them",
+            PlanetKind::RedRock => "Geonosis: red-orange rock, mesas and canyons, meteor craters and a ring of debris",
+            PlanetKind::Garden => "Naboo: green plains, swamps and lakes, blue seas and soft clouds",
+            PlanetKind::Sinkhole => "Utapau: pale lime plains pierced by huge dark sinkholes under swirling clouds",
+            PlanetKind::TombWorld => "Moraband: blood-red canyons and dust storms under a crimson sky",
+            PlanetKind::RedMist => "Dathomir: crimson forests and swamps under scattered white clouds",
+            PlanetKind::DeepSea => "Mon Cala: deep blue ocean, reefs and floating cities under great cyclones",
+            PlanetKind::Glacier => "Ilum: white ice sheets with blue crevasses under swirling snow clouds",
+            PlanetKind::RainJungle => "Rodia: green swamp-jungle mottled under swirling rain clouds",
+            PlanetKind::MagmaWorld => "Sullust: ochre ash plains split by a red-hot network of lava, smoking volcanoes",
+            PlanetKind::GlassDesert => "Mandalore: pale grey-beige wasteland of glassed sand under dust",
+            PlanetKind::IslandSea => "Ahch-To: grey ocean dotted with rocky islets under heavy grey clouds",
         }
     }
 
@@ -164,19 +297,20 @@ impl PlanetKind {
             Tundra | Ice | Crystal => "frozen",
             Barren | Moon | Dark => "rock",
             GasGiant | CloudGiant | HotGiant | IceGiant => "giant",
+            _ => "famous",
         }
     }
 
     pub fn is_giant(self) -> bool {
         use PlanetKind::*;
-        matches!(self, GasGiant | IceGiant | CloudGiant | HotGiant)
+        matches!(self.base(), GasGiant | IceGiant | CloudGiant | HotGiant)
     }
 
     /// Worlds people live on in the open: earthlike kinds and city worlds.
     pub fn is_habitable(self) -> bool {
         use PlanetKind::*;
         matches!(
-            self,
+            self.base(),
             Terran | Forest | Mountain | Ocean | City | Savanna | Jungle | Swamp | Archipelago | Storm | Fungal | Tundra | Industrial
         )
     }
@@ -200,9 +334,11 @@ impl PlanetKind {
     /// | gas giant, cloud giant | 40-320 | past the frost line; rarely warm |
     /// | ice giant | < 110 | outer system (Uranus, Neptune) |
     /// | barren, moon, dark | any | airless or lifeless rock forms everywhere |
+    ///
+    /// Famous worlds follow their family (see [`PlanetKind::base`]).
     pub fn temperature_range(self) -> (f32, f32) {
         use PlanetKind::*;
-        match self {
+        match self.base() {
             HotGiant => (600.0, 5000.0),
             Lava => (450.0, 5000.0),
             Volcanic => (350.0, 2000.0),
@@ -223,6 +359,7 @@ impl PlanetKind {
             GasGiant | CloudGiant => (40.0, 320.0),
             IceGiant => (0.0, 110.0),
             Barren | Moon | Dark => (0.0, 5000.0),
+            famous => unreachable!("{famous} has no family"),
         }
     }
 
@@ -339,6 +476,10 @@ pub fn planet(kind: PlanetKind) -> PlanetParams {
             p.clouds.coverage = 0.62;
             p.clouds.scale = 4.0;
             p.clouds.sharpness = 0.25;
+            // Steamy convection and thunderstorms.
+            p.clouds.pattern = CloudPattern::Cells;
+            p.clouds.tempests = 0.3;
+            p.clouds.lightning = 0.6;
             p.atmosphere.color = c("#86b8d8");
             p.atmosphere.density = 0.11;
             p.atmosphere.haze = 0.1;
@@ -391,6 +532,10 @@ pub fn planet(kind: PlanetKind) -> PlanetParams {
             p.clouds.scale = 3.5;
             p.clouds.warp = 1.0;
             p.clouds.color = c("#c4ccbc");
+            // Mist hanging over the bogs.
+            p.clouds.veil = 0.35;
+            p.clouds.veil_coverage = 0.7;
+            p.clouds.veil_color = c("#b4c0a8");
             p.atmosphere.color = c("#a4c0a0");
             p.atmosphere.density = 0.14;
             p.atmosphere.haze = 0.18;
@@ -520,6 +665,10 @@ pub fn planet(kind: PlanetKind) -> PlanetParams {
             p.clouds.coverage = 0.4;
             p.clouds.sharpness = 0.05;
             p.clouds.color = c("#b8ac98");
+            // Smog.
+            p.clouds.veil = 0.3;
+            p.clouds.veil_coverage = 0.65;
+            p.clouds.veil_color = c("#a89a84");
             p.atmosphere.color = c("#c8b898");
             p.atmosphere.intensity = 0.8;
             p.atmosphere.density = 0.13;
@@ -541,6 +690,7 @@ pub fn planet(kind: PlanetKind) -> PlanetParams {
             p.clouds.sharpness = 0.2;
             p.clouds.stretch = 2.2;
             p.clouds.color = c("#dfe6ea");
+            p.clouds.cyclones = 0.3;
             p.atmosphere.color = c("#7fa6d0");
             p.atmosphere.intensity = 0.85;
             p.atmosphere.density = 0.11;
@@ -586,6 +736,12 @@ pub fn planet(kind: PlanetKind) -> PlanetParams {
             p.clouds.sharpness = 0.3;
             p.clouds.stretch = 2.6;
             p.clouds.color = c("#d4dce2");
+            // Cyclones, thunderstorms and a high grey veil.
+            p.clouds.cyclones = 0.7;
+            p.clouds.tempests = 0.4;
+            p.clouds.lightning = 0.8;
+            p.clouds.veil = 0.25;
+            p.clouds.veil_color = c("#c8d0d8");
             p.atmosphere.color = c("#9cb4d0");
             p.atmosphere.density = 0.13;
             p.atmosphere.haze = 0.16;
@@ -796,6 +952,7 @@ pub fn planet(kind: PlanetKind) -> PlanetParams {
             no_ice(&mut p);
             p.clouds.opacity = 0.25;
             p.clouds.coverage = 0.3;
+            p.clouds.pattern = CloudPattern::Streaks; // blizzards
             p.atmosphere.color = c("#bfe2ff");
             p.atmosphere.intensity = 0.55;
             p.atmosphere.thickness = 0.03;
@@ -886,6 +1043,8 @@ pub fn planet(kind: PlanetKind) -> PlanetParams {
             p.clouds.sharpness = 0.2;
             p.clouds.warp = 1.4;
             p.clouds.color = c("#3a3448");
+            p.clouds.tempests = 0.5;
+            p.clouds.lightning = 1.0;
             p.atmosphere.color = c("#7a6ab8");
             p.atmosphere.intensity = 0.6;
             p.atmosphere.density = 0.1;
@@ -959,6 +1118,8 @@ pub fn planet(kind: PlanetKind) -> PlanetParams {
             p.clouds.sharpness = 0.4;
             p.clouds.warp = 1.0;
             p.clouds.color = c("#fff4e4");
+            p.clouds.veil = 0.3;
+            p.clouds.veil_color = c("#fff0dc");
             p.atmosphere.color = c("#ffd8a8");
             p.atmosphere.intensity = 0.6;
             p.atmosphere.thickness = 0.03;
@@ -1011,6 +1172,434 @@ pub fn planet(kind: PlanetKind) -> PlanetParams {
             p.atmosphere.glow = 0.07;
             p.atmosphere.glow_size = 0.08;
         }
+        _ => return famous_world(kind),
+    }
+    p
+}
+
+/// Light settings for a famous world: `coverage` of the land, `pattern`,
+/// `color`, the rest as defaults.
+fn lit(p: &mut PlanetParams, coverage: f32, pattern: LightPattern, color: &str) {
+    p.lights.coverage = coverage;
+    p.lights.pattern = pattern;
+    p.lights.color = c(color);
+}
+
+/// Famous worlds: the preset of their family, reworked after the planet
+/// they are modeled on.
+fn famous_world(kind: PlanetKind) -> PlanetParams {
+    use LightPattern::*;
+    use PlanetKind::*;
+    let mut p = planet(kind.base());
+    p.kind = kind;
+    match kind {
+        WorldCity => {
+            // Polar caps and a smog veil over the rust-and-amber city.
+            let s = &mut p.surface;
+            s.ocean_coverage = 0.0;
+            s.ice_caps = 0.07;
+            s.ice_color = c("#d8d6d2");
+            p.clouds.opacity = 0.25;
+            p.clouds.coverage = 0.22;
+            p.clouds.color = c("#cdc6bc");
+            p.clouds.veil = 0.08;
+            p.clouds.veil_coverage = 0.5;
+            p.clouds.veil_color = c("#a08a72");
+            p.lights.intensity = 1.15;
+            p.lights.day = 0.65;
+            p.lights.color_mix = 0.25;
+            p.lights.overlay_mix = 0.7;
+            // A warm, thin haze: the rust city shows through by day.
+            p.atmosphere.color = c("#c8bcb0");
+            p.atmosphere.density = 0.07;
+            p.atmosphere.haze = 0.03;
+        }
+        Garden => {
+            let s = &mut p.surface;
+            s.ocean_coverage = 0.5;
+            s.gradient = g(&[
+                (0.0, "#bdb48c"),
+                (0.03, "#5a8a40"),
+                (0.25, "#447a38"),
+                (0.5, "#5e8448"),
+                (0.72, "#7a8462"),
+                (0.88, "#a6a89a"),
+                (1.0, "#eef2f4"),
+            ]);
+            s.biome_gradient = g(&[(0.0, "#78a84e"), (0.5, "#3c6c36"), (1.0, "#5c8c5c")]);
+            s.biome_mix = 0.55;
+            s.zones = 0.3;
+            s.lakes = 0.06;
+            s.lake_scale = 8.0;
+            s.ice_caps = 0.06;
+            s.ocean_gradient = g(&[(0.0, "#0c2a48"), (0.55, "#1a5272"), (0.85, "#2e7c92"), (1.0, "#5aa2aa")]);
+            p.clouds.opacity = 0.8;
+            p.clouds.coverage = 0.32;
+            p.clouds.pattern = CloudPattern::Swirls;
+            p.clouds.cyclones = 0.2;
+            lit(&mut p, 0.15, Sprawl, "#ffd080");
+            p.lights.intensity = 0.9;
+        }
+        ForestMoon => {
+            // Land-dominated: deep green forest, small seas, long white streaks.
+            let s = &mut p.surface;
+            s.ocean_coverage = 0.14;
+            s.lakes = 0.06;
+            s.gradient = g(&[
+                (0.0, "#6a7a4a"),
+                (0.03, "#2a5a26"),
+                (0.3, "#1e4a1e"),
+                (0.55, "#2a5428"),
+                (0.75, "#3e5a34"),
+                (0.9, "#6a7262"),
+                (1.0, "#dfe6e8"),
+            ]);
+            s.biome_gradient = g(&[(0.0, "#3c7a30"), (0.5, "#16401a"), (1.0, "#4a6a2a")]);
+            s.ocean_gradient = g(&[(0.0, "#0a2234"), (0.55, "#164a5e"), (0.85, "#24706e"), (1.0, "#4a9488")]);
+            p.clouds.opacity = 0.85;
+            p.clouds.coverage = 0.42;
+            p.clouds.pattern = CloudPattern::Streaks;
+            p.clouds.stretch = 2.2;
+            p.clouds.sharpness = 0.4;
+        }
+        TreeWorld => {
+            let s = &mut p.surface;
+            s.ocean_coverage = 0.4;
+            s.scale = 2.2;
+            s.zones = 0.2;
+            s.cracks = 0.15;
+            s.gradient = g(&[
+                (0.0, "#7a8a4a"),
+                (0.03, "#2e5a22"),
+                (0.3, "#24501e"),
+                (0.6, "#2e5226"),
+                (0.82, "#46583a"),
+                (1.0, "#7a8072"),
+            ]);
+            s.ocean_gradient = g(&[(0.0, "#0a2a3a"), (0.5, "#13506a"), (0.85, "#2a8a8a"), (1.0, "#6ac0b0")]);
+            p.clouds.coverage = 0.55;
+            p.clouds.tempests = 0.45;
+            p.clouds.lightning = 0.7;
+            p.clouds.storm_size = 1.2;
+            lit(&mut p, 0.08, Clusters, "#ffb060");
+        }
+        RainJungle => {
+            let s = &mut p.surface;
+            s.ocean_coverage = 0.3;
+            s.gradient = g(&[(0.0, "#7aa850"), (0.05, "#5a9a40"), (0.35, "#3e7e32"), (0.7, "#4e8a40"), (1.0, "#86a870")]);
+            s.biome_gradient = g(&[(0.0, "#8cbc60"), (0.5, "#2e6a2a"), (1.0, "#5a9a48")]);
+            s.biome_mix = 0.7;
+            s.biome_scale = 2.5;
+            s.ocean_gradient = g(&[(0.0, "#10342a"), (0.6, "#1e5a40"), (1.0, "#3a7a5a")]);
+            p.clouds.opacity = 0.85;
+            p.clouds.coverage = 0.55;
+            p.clouds.color = c("#eef4ea");
+            p.clouds.pattern = CloudPattern::Swirls;
+            p.clouds.cyclones = 0.55;
+            p.clouds.storm_size = 1.2;
+            p.clouds.tempests = 0.0;
+            p.atmosphere.color = c("#90e0a0");
+            p.atmosphere.haze = 0.12;
+            lit(&mut p, 0.1, Clusters, "#d8ff9a");
+        }
+        Bog => {
+            let s = &mut p.surface;
+            s.gradient = g(&[(0.0, "#3a4a32"), (0.04, "#2a3a24"), (0.35, "#34462a"), (0.65, "#46523a"), (1.0, "#5a6250")]);
+            s.biome_gradient = g(&[(0.0, "#22341e"), (0.5, "#3e5030"), (1.0, "#566048")]);
+            s.biome_mix = 0.7;
+            s.ocean_coverage = 0.2;
+            s.ocean_gradient = g(&[(0.0, "#1a241c"), (0.6, "#2a382a"), (1.0, "#46564a")]);
+            s.lakes = 0.22;
+            p.clouds.opacity = 0.7;
+            p.clouds.coverage = 0.5;
+            p.clouds.color = c("#b4beb0");
+            p.clouds.veil = 0.3;
+            p.clouds.veil_coverage = 0.75;
+            p.clouds.veil_scale = 5.0;
+            p.clouds.veil_color = c("#86967f");
+            p.atmosphere.color = c("#a0b8a0");
+            p.atmosphere.density = 0.13;
+            p.atmosphere.haze = 0.14;
+        }
+        RedMist => {
+            let s = &mut p.surface;
+            s.ocean_coverage = 0.2;
+            s.ocean_gradient = g(&[(0.0, "#1e0c0e"), (0.6, "#3a1416"), (1.0, "#5a2424")]);
+            s.gradient = g(&[
+                (0.0, "#a05a4a"),
+                (0.03, "#9a2a22"),
+                (0.3, "#8a2420"),
+                (0.55, "#a8382c"),
+                (0.75, "#7a2a24"),
+                (0.9, "#a06a5a"),
+                (1.0, "#e0d0cc"),
+            ]);
+            s.biome_gradient = g(&[(0.0, "#c0453a"), (0.5, "#6a1a1a"), (1.0, "#9a4a38")]);
+            s.biome_mix = 0.6;
+            s.lakes = 0.05;
+            s.ice_caps = 0.0;
+            p.clouds.opacity = 0.8;
+            p.clouds.coverage = 0.42;
+            p.clouds.color = c("#f4ecea");
+            p.clouds.veil = 0.2;
+            p.clouds.veil_coverage = 0.6;
+            p.clouds.veil_color = c("#d07070");
+            p.atmosphere.color = c("#e89090");
+            p.atmosphere.haze = 0.12;
+        }
+        IslandSea => {
+            let s = &mut p.surface;
+            s.ocean_coverage = 0.93;
+            s.scale = 3.5;
+            s.gradient = g(&[(0.0, "#8a8a7a"), (0.1, "#5a6a4a"), (0.5, "#4a5a40"), (0.8, "#6a6a5a"), (1.0, "#8a8a84")]);
+            s.ocean_gradient = g(&[(0.0, "#1a2630"), (0.6, "#2c3c48"), (0.9, "#4a5a64"), (1.0, "#6a7a80")]);
+            s.ice_caps = 0.1;
+            p.clouds.opacity = 0.85;
+            p.clouds.coverage = 0.62;
+            p.clouds.sharpness = 0.15;
+            p.clouds.stretch = 1.4;
+            p.clouds.color = c("#d8dcdc");
+            p.clouds.cyclones = 0.0;
+            p.clouds.veil = 0.2;
+            p.clouds.veil_color = c("#c0c4c4");
+            p.atmosphere.color = c("#a0b4c4");
+            p.atmosphere.intensity = 0.8;
+        }
+        DeepSea => {
+            let s = &mut p.surface;
+            s.ocean_coverage = 0.97;
+            s.ocean_gradient = g(&[(0.0, "#0a2a50"), (0.5, "#165a8a"), (0.8, "#2a80b0"), (0.95, "#5ab0d0"), (1.0, "#a0e0e8")]);
+            p.clouds.opacity = 0.85;
+            p.clouds.coverage = 0.45;
+            p.clouds.sharpness = 0.35;
+            p.clouds.cyclones = 0.6;
+            p.clouds.storm_size = 1.5;
+            lit(&mut p, 0.08, Clusters, "#a0e0ff");
+            p.lights.sea = 1.0;
+            p.atmosphere.color = c("#7ab0ff");
+        }
+        RainWorld => {
+            // Dark teal seas under grey-teal storms.
+            p.surface.ocean_gradient = g(&[(0.0, "#06161e"), (0.6, "#0e2a36"), (1.0, "#1a3e4a")]);
+            p.clouds.opacity = 0.75;
+            p.clouds.coverage = 0.75;
+            p.clouds.color = c("#5e767e");
+            p.clouds.pattern = CloudPattern::Swirls;
+            p.clouds.cyclones = 0.6;
+            p.clouds.tempests = 0.65;
+            p.clouds.lightning = 1.0;
+            p.clouds.veil = 0.4;
+            p.clouds.veil_coverage = 0.75;
+            p.clouds.veil_color = c("#365860");
+            p.atmosphere.color = c("#6ab0c0");
+            p.atmosphere.intensity = 0.9;
+            lit(&mut p, 0.06, Dots, "#e8f0ff");
+            p.lights.sea = 1.0;
+        }
+        SandSea => {
+            let s = &mut p.surface;
+            s.gradient = g(&[(0.0, "#d8b07a"), (0.3, "#c89a62"), (0.55, "#b88452"), (0.75, "#a06e44"), (1.0, "#c8a070")]);
+            s.biome_gradient = g(&[(0.0, "#e4c690"), (1.0, "#a2764c")]);
+            s.dunes = 0.7;
+            // The rocky wastes.
+            s.cracks = 0.35;
+            s.crack_scale = 2.0;
+            s.crack_width = 0.12;
+            s.crack_color = c("#5a3a24");
+            s.crack_depth = 0.2;
+            p.clouds.opacity = 0.6;
+            p.clouds.coverage = 0.12;
+            p.clouds.sharpness = 0.5;
+            p.clouds.pattern = CloudPattern::Cells;
+            lit(&mut p, 0.04, Dots, "#ffc880");
+        }
+        GlassDesert => {
+            let s = &mut p.surface;
+            s.gradient = g(&[(0.0, "#9a9480"), (0.3, "#b0a890"), (0.55, "#c4bca4"), (0.8, "#d0c8b4"), (1.0, "#e0dacc")]);
+            s.biome_gradient = g(&[(0.0, "#8a8470"), (1.0, "#c8c0a8")]);
+            s.biome_mix = 0.35;
+            s.land_specular = 0.25;
+            s.craters = 0.2;
+            s.cracks = 0.25;
+            s.crack_width = 0.1;
+            s.crack_color = c("#6a6250");
+            s.dunes = 0.3;
+            s.ice_caps = 0.0;
+            p.clouds.opacity = 0.4;
+            p.clouds.coverage = 0.25;
+            p.clouds.color = c("#d8d0c0");
+            p.clouds.pattern = CloudPattern::Streaks;
+            p.clouds.veil = 0.3;
+            p.clouds.veil_color = c("#c8bca8");
+            p.atmosphere.color = c("#d8ccb0");
+            p.atmosphere.intensity = 0.6;
+            p.atmosphere.haze = 0.15;
+            // Domed cities.
+            lit(&mut p, 0.05, Rings, "#a8d0ff");
+        }
+        Sinkhole => {
+            let s = &mut p.surface;
+            // Sinkhole floors take the dark low end of the gradient.
+            s.gradient = g(&[(0.0, "#2a3010"), (0.15, "#7a9a2c"), (0.4, "#a0bc40"), (0.7, "#bccc58"), (1.0, "#dce6a0")]);
+            s.biome_gradient = g(&[(0.0, "#80a830"), (1.0, "#c0d060")]);
+            s.biome_mix = 0.45;
+            s.craters = 0.55;
+            s.crater_scale = 3.0;
+            s.crater_depth = 0.9;
+            s.lakes = 0.03;
+            s.ice_caps = 0.0;
+            p.clouds.opacity = 0.75;
+            p.clouds.coverage = 0.38;
+            p.clouds.color = c("#f4f8e8");
+            p.clouds.pattern = CloudPattern::Swirls;
+            p.clouds.cyclones = 0.45;
+            p.clouds.storm_size = 1.3;
+            p.atmosphere.color = c("#c8f080");
+            p.atmosphere.intensity = 0.9;
+            p.atmosphere.density = 0.08;
+            p.atmosphere.haze = 0.15;
+            lit(&mut p, 0.05, Dots, "#ffd890");
+        }
+        RedRock => {
+            let s = &mut p.surface;
+            s.gradient = g(&[(0.0, "#5a2010"), (0.25, "#8a3418"), (0.5, "#b0502a"), (0.75, "#c86a38"), (1.0, "#d88a50")]);
+            s.craters = 0.4;
+            s.crater_scale = 4.0;
+            s.crater_depth = 0.45;
+            s.cracks = 0.6;
+            s.terraces = 0.6;
+            p.rings = Some(crate::planet::RingParams {
+                inner: 1.4,
+                outer: 2.1,
+                gradient: g(&[(0.0, "#6a4a3a"), (0.5, "#a07858"), (1.0, "#7a5a48")]),
+                opacity: 0.55,
+                bands: 30.0,
+                gaps: 1,
+            });
+            p.atmosphere.color = c("#f08050");
+            // Hive spires.
+            lit(&mut p, 0.05, Hive, "#ffa050");
+        }
+        TombWorld => {
+            let s = &mut p.surface;
+            s.gradient = g(&[(0.0, "#2a0806"), (0.3, "#5a120c"), (0.6, "#8a2216"), (0.85, "#a83a24"), (1.0, "#c06040")]);
+            s.biome_gradient = g(&[(0.0, "#3a0c08"), (1.0, "#7a1e14")]);
+            s.biome_mix = 0.45;
+            s.cracks = 0.5;
+            s.crack_color = c("#1a0404");
+            s.crack_glow = 0.0;
+            s.crack_width = 0.25;
+            s.terraces = 0.5;
+            p.clouds.opacity = 0.45;
+            p.clouds.coverage = 0.3;
+            p.clouds.color = c("#c06048");
+            p.clouds.pattern = CloudPattern::Streaks;
+            p.clouds.tempests = 0.25;
+            p.clouds.lightning = 0.6;
+            p.clouds.veil = 0.3;
+            p.clouds.veil_color = c("#a03828");
+            p.atmosphere.color = c("#ff5a40");
+            p.atmosphere.intensity = 0.8;
+            p.atmosphere.haze = 0.2;
+        }
+        FireWorld => {
+            let s = &mut p.surface;
+            s.gradient = g(&[(0.0, "#1a0a06"), (0.35, "#3a140c"), (0.65, "#5a2014"), (0.85, "#7a3020"), (1.0, "#8a4a3a")]);
+            s.biome_gradient = g(&[(0.0, "#200806"), (1.0, "#6a1a0c")]);
+            s.ocean_coverage = 0.12;
+            s.ocean_gradient = g(&[(0.0, "#ffe080"), (0.4, "#ff7a18"), (1.0, "#c02008")]);
+            s.cracks = 0.95;
+            s.crack_glow = 2.0;
+            s.crack_color = c("#ff5a10");
+            s.crack_width = 0.4;
+            // Ash clouds and volcanic lightning.
+            p.clouds.opacity = 0.5;
+            p.clouds.coverage = 0.35;
+            p.clouds.color = c("#4a3a36");
+            p.clouds.pattern = CloudPattern::Streaks;
+            p.clouds.tempests = 0.35;
+            p.clouds.lightning = 0.8;
+            p.clouds.veil = 0.25;
+            p.clouds.veil_color = c("#5a4038");
+            p.atmosphere.color = c("#ff4a20");
+            p.atmosphere.glow = 0.09;
+            lit(&mut p, 0.03, Dots, "#ffd8a0");
+        }
+        MagmaWorld => {
+            let s = &mut p.surface;
+            s.gradient = g(&[(0.0, "#4a3010"), (0.3, "#7a5420"), (0.6, "#a07028"), (0.85, "#b08838"), (1.0, "#806040")]);
+            s.biome_gradient = g(&[(0.0, "#5a3a14"), (1.0, "#c09040")]);
+            s.ocean_coverage = 0.04;
+            s.lakes = 0.04;
+            s.cracks = 0.85;
+            s.crack_color = c("#ff4a10");
+            s.crack_glow = 1.6;
+            s.crack_scale = 2.0;
+            s.crack_width = 0.25;
+            p.clouds.opacity = 0.35;
+            p.clouds.coverage = 0.25;
+            p.clouds.color = c("#5a4a40");
+            p.clouds.veil = 0.2;
+            p.clouds.veil_color = c("#8a6a48");
+            p.atmosphere.color = c("#ffa050");
+            // Cities underground, glimpsed along the vents.
+            lit(&mut p, 0.06, Veins, "#ffc070");
+        }
+        Snowball => {
+            let s = &mut p.surface;
+            // Blue ice showing through the snow.
+            s.gradient = g(&[(0.0, "#8ab4d8"), (0.35, "#d0e2f0"), (0.7, "#f0f6fa"), (1.0, "#ffffff")]);
+            s.biome_gradient = g(&[(0.0, "#5a90c4"), (0.45, "#a8c8e4"), (1.0, "#f4f8fc")]);
+            s.biome_mix = 0.6;
+            s.biome_scale = 2.6;
+            s.cracks = 0.25;
+            s.crack_color = c("#6a9cc8");
+            // Blizzards.
+            p.clouds.opacity = 0.55;
+            p.clouds.coverage = 0.45;
+            p.clouds.color = c("#f8fbff");
+            p.clouds.stretch = 3.0;
+            p.clouds.sharpness = 0.3;
+            p.atmosphere.color = c("#c8e4ff");
+            p.atmosphere.intensity = 0.75;
+            p.atmosphere.density = 0.06;
+        }
+        Glacier => {
+            let s = &mut p.surface;
+            s.gradient = g(&[(0.0, "#8a96a0"), (0.35, "#b8c4cc"), (0.7, "#dde4ea"), (1.0, "#f4f6f8")]);
+            s.biome_gradient = g(&[(0.0, "#a0acb6"), (1.0, "#e8ecef")]);
+            s.cracks = 0.4;
+            s.crack_color = c("#7ab8ff");
+            s.crack_glow = 0.2;
+            p.clouds.opacity = 0.8;
+            p.clouds.coverage = 0.55;
+            p.clouds.color = Color::WHITE;
+            p.clouds.pattern = CloudPattern::Swirls;
+            p.clouds.cyclones = 0.75;
+            p.clouds.storm_size = 1.6;
+            p.atmosphere.color = c("#d0e4ff");
+            p.atmosphere.intensity = 0.8;
+            p.atmosphere.density = 0.06;
+        }
+        CloudCity => {
+            let s = &mut p.surface;
+            s.gradient = g(&[(0.0, "#c8683a"), (0.25, "#e08a50"), (0.5, "#eaa068"), (0.75, "#f0b480"), (1.0, "#d87c48")]);
+            s.bands = 9.0;
+            s.turbulence = 0.35;
+            s.storms = 0.15;
+            s.storm_color = c("#f8c8a0");
+            p.clouds.opacity = 0.6;
+            p.clouds.coverage = 0.35;
+            p.clouds.color = c("#ffe0c8");
+            p.clouds.pattern = CloudPattern::Belts;
+            p.clouds.stretch = 5.0;
+            p.clouds.veil_color = c("#ffd8b8");
+            p.atmosphere.color = c("#ffc8a0");
+            // The city floating in the clouds.
+            lit(&mut p, 0.03, Clusters, "#ffd090");
+            p.lights.scale = 4.0;
+        }
+        _ => {}
     }
     p
 }
@@ -1038,6 +1627,33 @@ mod tests {
         for k in PlanetKind::ALL {
             assert_eq!(k.is_giant(), planet(k).surface.style == SurfaceStyle::Banded && k != PlanetKind::Toxic, "{k}");
         }
+    }
+
+    #[test]
+    fn famous_worlds_stand_on_a_family() {
+        let famous: Vec<_> = PlanetKind::ALL.iter().copied().filter(|k| k.famous().is_some()).collect();
+        assert_eq!(famous.len(), 20);
+        for k in famous {
+            let base = k.base();
+            assert!(base.famous().is_none() && base != k, "{k}");
+            assert_eq!(k.group(), "famous");
+            assert!(k.description().starts_with(k.famous().unwrap()), "{k}");
+            assert_eq!(k.temperature_range(), base.temperature_range());
+            assert_eq!(k.is_giant(), base.is_giant());
+            // Its own look, not a copy of its family's.
+            let (look, family) = (planet(k), planet(base));
+            assert_eq!(look.kind, k);
+            assert_ne!(
+                (look.surface, look.clouds, look.lights),
+                (family.surface, family.clouds, family.lights),
+                "{k} looks like {base}"
+            );
+        }
+        for k in PlanetKind::ALL.iter().filter(|k| k.famous().is_none()) {
+            assert_eq!(k.base(), *k);
+            assert_ne!(k.group(), "famous");
+        }
+        assert_eq!("world-city".parse::<PlanetKind>().unwrap(), PlanetKind::WorldCity);
     }
 
     #[test]

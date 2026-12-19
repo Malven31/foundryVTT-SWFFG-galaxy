@@ -90,15 +90,42 @@ export const ICE = [
   S('surface.crater_depth', 'Depth', 0, 1, { step: 0.01, rand: [0.1, 0.8] }),
 ];
 
+/** Shapes of the main cloud layer: [value, label, what it looks like]. */
+const CLOUD_PATTERNS = [
+  ['billows', 'Billows', 'rolling cloud masses'],
+  ['streaks', 'Streaks', 'long wisps along the winds (cirrus, blizzards, dust)'],
+  ['cells', 'Cells', 'clusters of puffy convection cells'],
+  ['belts', 'Belts', 'cloudy and clear belts along the parallels'],
+  ['swirls', 'Swirls', 'turbulent eddies'],
+];
+const weathered = (o) => o.clouds?.cyclones > 0 || o.clouds?.tempests > 0;
+const tempestuous = (o) => o.clouds?.tempests > 0;
+const veiled = (o) => o.clouds?.veil > 0;
+
 export const CLOUDS = [
   S('clouds.opacity', 'Opacity', 0, 1, { step: 0.01, rand: [0.3, 1], help: '0 disables clouds' }),
   S('clouds.coverage', 'Coverage', 0, 1, { step: 0.01, rand: [0.1, 0.8] }),
   C('clouds.color', 'Color'),
+  {
+    t: 'select', p: 'clouds.pattern', l: 'Pattern',
+    options: CLOUD_PATTERNS.map(([v, l]) => [v, l]),
+    help: CLOUD_PATTERNS.map(([, l, d]) => `${l}: ${d}`).join(' · '),
+  },
   S('clouds.scale', 'Scale', 0.5, 12, { step: 0.01, log: true, rand: [1.5, 6] }),
   S('clouds.sharpness', 'Sharpness', 0, 1, { step: 0.01, help: '0 = wispy, 1 = hard-edged' }),
   S('clouds.stretch', 'Stretch', 0.5, 6, { step: 0.01, rand: [0.8, 4], help: 'Above 1, clouds follow latitude lines (wind bands)' }),
   S('clouds.warp', 'Warp', 0, 2, { step: 0.01, rand: [0.2, 1.6] }),
   S('clouds.octaves', 'Detail', 1, 10, { step: 1, int: true, rand: [5, 8] }),
+  H('Storms'),
+  S('clouds.cyclones', 'Cyclones', 0, 1, { step: 0.01, rand: [0, 0.75], help: 'Spiral storms with a clear eye, turning with their hemisphere (0 = none)' }),
+  S('clouds.tempests', 'Tempests', 0, 1, { step: 0.01, rand: [0, 0.6], help: 'Towering thunderstorm clusters (0 = none)' }),
+  S('clouds.storm_size', 'Storm size', 0.4, 2.5, { step: 0.01, log: true, rand: [0.7, 1.4], when: weathered }),
+  S('clouds.lightning', 'Lightning', 0, 1, { step: 0.01, rand: [0.3, 1], when: tempestuous, help: 'Flashes in the tempests, seen on the night side' }),
+  H('Veil'),
+  S('clouds.veil', 'Veil', 0, 1, { step: 0.01, rand: [0, 0.45], help: 'A thin second layer above the clouds: high haze, cirrus, mist or smog (0 = none)' }),
+  S('clouds.veil_coverage', 'Veil coverage', 0, 1, { step: 0.01, rand: [0.35, 0.85], when: veiled }),
+  S('clouds.veil_scale', 'Veil scale', 0.5, 12, { step: 0.01, log: true, rand: [2.5, 7], when: veiled, help: 'Higher means finer wisps' }),
+  C('clouds.veil_color', 'Veil color', { when: veiled }),
 ];
 
 export const ATMOSPHERE = [
@@ -238,6 +265,7 @@ export const ADJUST = [
   S('adjust.clouds', 'Clouds', 0, 2, { step: 0.01, unit: '×', rand: [0.5, 1.5] }),
   S('adjust.atmosphere', 'Atmosphere', 0, 3, { step: 0.01, unit: '×', rand: [0.5, 1.5] }),
   S('adjust.lights', 'City lights', 0, 3, { step: 0.01, unit: '×', rand: [0.5, 2] }),
+  S('adjust.relief', 'Relief', 0, 3, { step: 0.01, unit: '×', rand: [0.2, 0.6], help: "Multiplies every body's relief shading (×0.33 by default: subtle from afar)" }),
 ];
 
 export const TEXT = [
@@ -265,8 +293,9 @@ export const TEXT = [
 
 export const STAR = [
   C('sun.color', 'Color'),
-  S('sun.radius', 'Radius', 20, 800, { step: 1, log: true, rand: [120, 320] }),
-  S('sun.x', 'Center', -800, 600, { step: 1, rand: [-250, 50], help: 'Horizontal center (units; negative is off the left edge)' }),
+  S('sun.radius', 'Radius', 20, 800, { step: 1, log: true, rand: [250, 320] }),
+  // Rolled around −radius/2: three quarters of the star off the left edge.
+  S('sun.x', 'Center', -800, 600, { step: 1, rand: (c) => [-0.54 * c.sun.radius, -0.46 * c.sun.radius], help: 'Horizontal center (units; negative is off the left edge). At −radius/2, three quarters of the star are off the map' }),
   S('sun.luminosity', 'Luminosity', 0.001, 1000, { step: 0.001, log: true, unit: 'L☉', rand: [0.1, 10], help: 'Sets orbit temperatures: which worlds belong where' }),
   H('Surface'),
   S('sun.limb_darkening', 'Limb darkening', 0, 1, { step: 0.01, rand: [0.3, 0.9] }),

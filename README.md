@@ -62,7 +62,8 @@ What it does:
 - **Bodies list**: reorder by dragging, lock bodies (a re-roll of the system
   keeps them), add planets of any kind, belts and moons.
 - **Planet editor**: Enter (or double-click) zooms onto the planet and opens
-  every setting: 30 kind presets grouped by family, saved looks, colors,
+  every setting: 50 kind presets grouped by family (20 of them
+  [famous worlds](#famous-worlds)), saved looks, colors,
   surface and storms, seas and lakes, biomes and climate zones, terraces, dunes
   and cracks, ice, clouds, atmosphere, city lights and their pattern, rings. A
   low-resolution draft follows each slider and the sharp render lands when you
@@ -73,10 +74,11 @@ What it does:
   alone (or Alt+click its name), and every section a dice that re-rolls the
   whole section at once.
 - **System settings**: image size, star, sky, orbit lines, lighting, text, and
-  **Adjust**: sizes, hues, saturation, brightness, clouds, air and city lights
-  of every body at once. Adjustments sit on top of the bodies' own settings
-  (`[adjust]` in the config). New maps draw planets ×1.25 and moons ×1.55;
-  reset to come back to that, or bake the adjustments into the bodies.
+  **Adjust**: sizes, hues, saturation, brightness, clouds, air, city lights
+  and relief of every body at once. Adjustments sit on top of the bodies' own
+  settings (`[adjust]` in the config). New maps draw planets ×1.25, moons
+  ×1.55 and relief ×0.33; reset to come back to that, or bake the adjustments
+  into the bodies.
 - **Randomize**: the whole system (locked bodies stay, in the same temperature
   zone), every look, the star, the nebulas, the names, or one body (R). The
   starry sky stays the same on every map.
@@ -91,6 +93,11 @@ cargo install wasm-bindgen-cli --version 0.2.130   # the version pinned in wasm/
 pwsh scripts/build-ui.ps1 -Package                 # wasm + ui/pkg, spacegen.exe, dist/*.zip
 ```
 
+In VS Code, **Ctrl+Shift+B** runs the *Launch app* task: it rebuilds what
+changed (under a second when nothing did) and opens the editor. *Launch app
+(live UI)* serves `ui/` from disk instead (reload the window after editing),
+*Package app* writes `dist/`.
+
 `ui/` is the editor and the Foundry module (`module.json` at its root). It has
 no build step: `ui/pkg` holds the generated WebAssembly and bindings, and
 `spacegen` embeds `ui/` when it is compiled. Set `SPACEGEN_UI_DIR=ui` to serve
@@ -103,7 +110,7 @@ the files from disk while working on them. Any static web server can also serve
 | --- | --- |
 | `spacegen system [CONFIG]` | A system map. Without a config it renders a random one. Options: `--seed --width --height --title --subtitle --supersample --dump-config` |
 | `spacegen planet [CONFIG]` | One planet or moon as a transparent WebP (`--opaque` puts it over stars). Options: `--kind --seed --size --rings --phase --texture PATH` |
-| `spacegen texture [CONFIG]` | The equirectangular color map (`--width`, height = width/2). `--maps` also writes height, specular, cloud and city-light maps |
+| `spacegen texture [CONFIG]` | The equirectangular color map (`--width`, height = width/2). `--maps` also writes height, specular, cloud, veil, lightning and city-light maps |
 | `spacegen asteroid` | One rock. Options: `--seed --size --color --lumpiness --elongation --craters --phase` |
 | `spacegen nebula [CONFIG]` | A nebula backdrop with stars (`--width --height --no-stars`) |
 | `spacegen example system\|planet\|nebula` | Prints an example config |
@@ -148,25 +155,59 @@ the star and cold ones far out:
 | --- | --- | --- |
 | `hot_giant` | 600 K and up | scorched inner orbits (a hot Jupiter) |
 | `lava` | 450 K and up | scorched inner orbits |
-| `volcanic` | 350-2000 K | hot inner orbits (Mustafar-like lava rivers) |
+| `volcanic` | 350-2000 K | hot inner orbits (lava rivers) |
 | `toxic` | 300-750 K | hot, inside the habitable zone (Venus) |
-| `dune` | 260-480 K | warm sand seas (Tatooine, Jakku) |
-| `desert`, `canyon`, `salt` | 200-450 K | warm to cool rock (Mars, Geonosis, Crait) |
+| `dune` | 260-480 K | warm sand seas (Jakku) |
+| `desert`, `canyon`, `salt` | 200-450 K | warm to cool rock (Mars, Crait) |
 | `terran`, `forest` | 240-320 K | habitable zone, liquid water |
 | `jungle`, `fungal` | 270-360 K | warm side of the habitable zone (Yavin IV, Felucia) |
-| `savanna`, `swamp` | 250-340 K | habitable zone (Lothal, Dagobah) |
-| `ocean`, `archipelago` | 250-340 K | habitable zone, water worlds (Mon Cala, Scarif) |
-| `storm` | 230-330 K | stormy water world (Kamino) |
+| `savanna`, `swamp` | 250-340 K | habitable zone (Lothal) |
+| `ocean`, `archipelago` | 250-340 K | habitable zone, water worlds (Scarif) |
+| `storm` | 230-330 K | stormy water world |
 | `mountain` | 200-320 K | habitable zone and its cold edge |
 | `oasis` | 210-320 K | a Mars with lakes, on the cool side |
-| `city`, `industrial` | 200-380 K | climate-controlled, around the habitable zone (Coruscant, Corellia) |
+| `city`, `industrial` | 200-380 K | climate-controlled, around the habitable zone (Corellia) |
 | `tundra` | 150-260 K | the cold edge (Kijimi, Jedha) |
-| `ice`, `crystal` | up to 220 K | past the frost line (Hoth, Ilum) |
-| `gas_giant`, `cloud_giant` | 40-320 K | past the frost line (Jupiter, Bespin), rarely warm |
+| `ice`, `crystal` | up to 220 K | past the frost line (Christophsis) |
+| `gas_giant`, `cloud_giant` | 40-320 K | past the frost line (Jupiter), rarely warm |
 | `ice_giant` | up to 110 K | outer system (Uranus, Neptune) |
 | `barren`, `moon`, `dark` | any | airless or lifeless rock forms everywhere (Exegol) |
 
 `spacegen presets` lists every kind with a description.
+
+### Famous worlds
+
+Twenty kinds are each a take on one iconic planet. Each is built on a family
+(the kind it is placed, sized and settled like) and has its own palette,
+weather and lights:
+
+| Kind | Model | Family |
+| --- | --- | --- |
+| `world_city` | Coruscant | `city` |
+| `garden` | Naboo | `terran` |
+| `forest_moon` | Endor | `forest` |
+| `tree_world` | Kashyyyk | `jungle` |
+| `rain_jungle` | Rodia | `jungle` |
+| `bog` | Dagobah | `swamp` |
+| `red_mist` | Dathomir | `forest` |
+| `island_sea` | Ahch-To | `ocean` |
+| `deep_sea` | Mon Cala | `ocean` |
+| `rain_world` | Kamino | `storm` |
+| `sand_sea` | Tatooine | `dune` |
+| `glass_desert` | Mandalore | `desert` |
+| `sinkhole` | Utapau | `desert` |
+| `red_rock` | Geonosis (with its ring) | `canyon` |
+| `tomb_world` | Moraband | `dark` |
+| `fire_world` | Mustafar | `volcanic` |
+| `magma_world` | Sullust | `volcanic` |
+| `snowball` | Hoth | `ice` |
+| `glacier` | Ilum | `ice` |
+| `cloud_city` | Bespin | `cloud_giant` |
+
+Random systems include famous worlds now and then, wherever their family
+fits, and Endor-like forest moons around giants. A re-roll keeps a famous
+world recognizable: only its seed, spin and small shifts of color, scale and
+weather change.
 
 Random systems follow the rule. They place orbits from a scorched inner orbit
 to the cold outskirts, and most systems get one orbit in the temperate zone.
@@ -183,7 +224,9 @@ picks a kind the rule allows there. Kinds are weighted by temperature:
 
 Each world then varies its preset: other flora, seas or band colors, and the
 features of its relatives, such as lakes on deserts, rivers in jungles,
-canyons and mesas, glowing veins, storms and cloud decks on giants.
+canyons and mesas, glowing veins, storms and cloud decks on giants. Its
+weather varies too: another cloud pattern, a veil above the clouds, cyclones
+over the seas, tempests with lightning over steamy lands.
 
 The main asteroid belt sits near the frost line (about 170 K), and sometimes an
 icy debris belt rings the outskirts.
@@ -262,7 +305,8 @@ Configs are TOML. Three rules make them short:
 - **Units.** System lengths are in units of 1/1000 of the image height, so a
   config renders identically at any resolution.
 - **Presets.** Each planet or moon starts from the preset of its `kind` (see
-  the [placement rule](#placement-rule) for the 30 kinds), and a table only
+  the [placement rule](#placement-rule) and [famous worlds](#famous-worlds)
+  for the 50 kinds), and a table only
   lists what it changes. Every kind is made of the same settings, so any world
   can be turned into any other. Moons default to `kind = "moon"`, but any kind
   works.
@@ -289,8 +333,8 @@ ambient = 0.006     # a hint of the surface on the night side
 shading = 0.5       # 0 = flat lit side, 1 = Lambert falloff
 
 [sun]               # color, radius, x, y, limb_darkening, granulation, spots, glow, corona...
-radius = 210
-x = -10
+radius = 280
+x = -140            # -radius/2: three quarters off the left edge, so orbits run nearly straight
 
 [background]        # color, stars, band (light along the orbit plane), nebulas
 
@@ -323,6 +367,7 @@ moon_size = 1.55
 hue_shift = 0       # added to each body's hue_shift
 saturation = 1      # multiply each body's saturation, brightness, cloud opacity,
 brightness = 1      # atmosphere and city-light intensity (clouds, atmosphere, lights)
+relief = 0.33       # multiplies each body's relief shading (surface.bump); default 0.33
 
 [[bodies]]          # type = "planet" is the default
 name = "Eriadu"
@@ -356,7 +401,7 @@ Top level: `kind`, `seed`, `tilt`, `inclination`, `rotation`, `hue_shift`, `satu
 | Table | Fields |
 | --- | --- |
 | `surface` | `style` (`rocky`/`banded`), `scale`, `octaves`, `lacunarity`, `persistence`, `warp`, `ridged`, `gradient`, `biome_gradient`, `biome_mix`, `biome_scale`, `zones` (biomes gather at the equator), `ocean_coverage`, `ocean_gradient`, `emission`, `specular`, `land_specular`, `lakes` (share of the land), `lake_scale`, `terraces`, `dunes`, `dune_scale`, `cracks`, `crack_scale`, `crack_width`, `crack_color`, `crack_glow`, `crack_depth`, `ice_caps`, `snow_line`, `ice_color`, `craters`, `crater_scale`, `crater_depth`, `bump`, `bands`, `turbulence`, `storms`, `storm_size`, `storm_color` |
-| `clouds` | `opacity`, `coverage`, `scale`, `octaves`, `warp`, `sharpness`, `stretch`, `color` |
+| `clouds` | `opacity`, `coverage`, `scale`, `octaves`, `warp`, `sharpness`, `stretch`, `color`, `pattern` (`billows`, `streaks`, `cells`, `belts`, `swirls`), `cyclones`, `tempests`, `storm_size`, `lightning`, `veil`, `veil_coverage`, `veil_scale`, `veil_color` |
 | `atmosphere` | `color`, `intensity`, `thickness` (scale height, planet radii), `density` (how opaque the air is), `haze`, `glow`, `glow_size` |
 | `lights` | `coverage` (share of the land that is settled; 1 = a world-city), `sea` (floating cities; at 1 the cities cover the sea like the land), `color`, `intensity`, `day` (how much the lights show by day, 0..1), `color2` and `color_mix` (share of the districts in the second color), `scale` (size of settled regions), `pattern` (see [city lights](#placement-rule)), `pattern_scale`, `overlay` and `overlay_mix` (a second pattern over the first, 0 = none), `spot_size` (size of the points of light; smaller = more of them), `variation` (0 = all points alike, 1 = a few bright among many faint) |
 | `rings` | `inner`, `outer`, `gradient`, `opacity`, `bands`, `gaps` |
@@ -366,6 +411,15 @@ Lakes fill the land's hollows and take the liquid colors (`ocean_gradient`,
 and rivers, ice cracks, or with `crack_glow` lava rivers and glowing veins.
 Storms are oval swirls in the bands of giants. On banded worlds `emission`
 makes the bright bands glow (hot giants).
+
+Clouds come in layers. The main deck takes a `pattern`: billows (fair-weather
+masses), streaks (wisps along the winds: cirrus, blizzards, dust), cells
+(puffy convection), belts (cloudy and clear bands along the parallels) or
+swirls (turbulent eddies). `cyclones` adds spiral storms with an eyewall and
+a clear eye, turning with their hemisphere. `tempests` adds towering
+thunderstorm clusters with anvils, and `lightning` flashes inside them on the
+night side. `veil` lays a thin second layer above the deck: high haze,
+cirrus, mist over a swamp or city smog, in its own color.
 
 The atmosphere is an exponential shell of air seen through. It lights the
 limb inside the disk, shows a bright thin rim just outside it, and adds a soft

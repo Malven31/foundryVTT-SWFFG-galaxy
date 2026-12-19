@@ -25,16 +25,30 @@ function Invoke-Step([string]$label, [scriptblock]$block) {
     if ($LASTEXITCODE -ne 0) { throw "$label failed (exit $LASTEXITCODE)" }
 }
 
+$targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
+$exe = Join-Path $targetDir 'release/spacegen.exe'
+
 Invoke-Step 'WebAssembly build' { cargo build -p spacegen-wasm --release --target wasm32-unknown-unknown }
+$staging = Join-Path $targetDir 'pkg-staging'
 Invoke-Step 'JavaScript bindings' {
-    wasm-bindgen target/wasm32-unknown-unknown/release/spacegen_wasm.wasm --target web --no-typescript --out-dir ui/pkg --out-name spacegen
+    wasm-bindgen (Join-Path $targetDir 'wasm32-unknown-unknown/release/spacegen_wasm.wasm') --target web --no-typescript --out-dir $staging --out-name spacegen
+}
+# Only changed files reach ui/pkg: the executable embeds ui/ and rebuilds
+# whenever a file there is touched, so an unchanged generator costs nothing.
+New-Item -ItemType Directory -Force ui/pkg | Out-Null
+foreach ($file in Get-ChildItem -File $staging) {
+    $dest = Join-Path 'ui/pkg' $file.Name
+    if (-not (Test-Path $dest) -or (Get-FileHash $dest).Hash -ne (Get-FileHash $file.FullName).Hash) {
+        Copy-Item $file.FullName $dest -Force
+        Write-Host "    updated ui/pkg/$($file.Name)"
+    }
 }
 # After the bindings: the executable embeds ui/ (pkg included).
 Invoke-Step 'Standalone app' { cargo build --release -p space-system-generator }
 
 $wasm = Get-Item ui/pkg/spacegen_bg.wasm
 Write-Host ("    ui/pkg/spacegen_bg.wasm  {0:N0} KB" -f ($wasm.Length / 1KB))
-Write-Host "    target/release/spacegen.exe  (run it, or 'spacegen ui', to open the editor)"
+Write-Host "    $exe  (run it, or 'spacegen ui', to open the editor)"
 
 if ($Package -or $FoundryData) {
     $dist = Join-Path $root 'dist'
@@ -47,8 +61,20 @@ if ($Package -or $FoundryData) {
     Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $module 'pkg/.gitignore')
     $zip = Join-Path $dist 'space-system-generator.zip'
     if (Test-Path $zip) { Remove-Item -Force $zip }
-    Compress-Archive -Path (Join-Path $module '*') -DestinationPath $zip
-    Copy-Item target/release/spacegen.exe $dist -Force
+    # Not Compress-Archive: on Windows PowerShell it writes '\' in entry
+    # names, which the zip format forbids and some unzippers reject.
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
+    try {
+        $base = (Resolve-Path $module).Path
+        foreach ($file in Get-ChildItem -Recurse -File $module) {
+            $entry = $file.FullName.Substring($base.Length + 1).Replace('\', '/')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, $entry, 'Optimal')
+        }
+    } finally {
+        $archive.Dispose()
+    }
+    Copy-Item $exe $dist -Force
     Write-Host "==> Packaged $zip and dist/spacegen.exe" -ForegroundColor Green
 
     if ($FoundryData) {

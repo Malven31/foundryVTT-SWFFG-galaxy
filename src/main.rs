@@ -275,7 +275,7 @@ fn run(cli: Cli) -> Result<()> {
                     (lo, hi) if lo <= 0.0 => format!("up to {hi:.0} K"),
                     (lo, hi) => format!("{lo:.0}-{hi:.0} K"),
                 };
-                println!("{:<10} {:<15} {}", k.name(), zone, k.description());
+                println!("{:<13} {:<15} {}", k.name(), zone, k.description());
             }
             Ok(())
         }
@@ -410,7 +410,7 @@ fn cmd_planet(a: PlanetArgs) -> Result<()> {
     let ss = a.supersample.clamp(1, 8) as usize;
     let tex = texture::generate(&params, texture::auto_width(radius * ss as f32));
     if let Some(path) = &a.texture {
-        let c = tex.color_canvas(params.clouds.color);
+        let c = tex.color_canvas(&params.clouds);
         let (w, h) = (c.width as u32, c.height as u32);
         let n = output::write_rgb(path, &c.to_rgb8(false), w, h, a.encode.options())?;
         report(path, w, h, n, started);
@@ -427,15 +427,17 @@ fn cmd_texture(a: TextureArgs) -> Result<()> {
     // Generation rounds to an even width; keep the result within WebP limits.
     let tex = texture::generate(&params, a.width.clamp(16, MAX_DIMENSION - 1) as usize);
     let (w, h) = (tex.width as u32, tex.height as u32);
-    let color = tex.color_canvas(params.clouds.color);
+    let color = tex.color_canvas(&params.clouds);
     let bytes = output::write_rgb(&a.output, &color.to_rgb8(false), w, h, a.encode.options())?;
     report(&a.output, w, h, bytes, started);
     if a.maps {
         type Channel = fn(&Texel) -> f32;
-        let maps: [(&str, Channel); 4] = [
+        let maps: [(&str, Channel); 6] = [
             ("height", |t| t.height),
             ("specular", |t| t.specular),
             ("clouds", |t| t.cloud),
+            ("veil", |t| t.veil),
+            ("lightning", |t| t.flash),
             ("lights", |t| t.lights),
         ];
         let lossless = WebpOptions {

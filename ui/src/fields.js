@@ -9,7 +9,7 @@
 // Every field gets a dice button (or Alt+click on its label) that gives it a
 // random value on its own; `rollAll` re-rolls a whole section at once.
 
-import { getPath } from './store.js';
+import { getPath, setPath } from './store.js';
 import { h, icon, clamp } from './dom.js';
 import { newSeed } from './engine.js';
 
@@ -26,11 +26,15 @@ export class Form {
     this.fields = [];
   }
 
-  /** A random value for field `s`, or undefined when it has none. */
-  rollOf(s) {
+  /**
+   * A random value for field `s`, or undefined when it has none. `rand` may
+   * be a function of the object (`obj`), for ranges that follow other fields.
+   */
+  rollOf(s, obj = this.get()) {
     const roll = ROLLS[s.t];
     if (!roll || s.rand === false) return undefined;
-    return roll(s, this.value(s.p));
+    const spec = typeof s.rand === 'function' ? { ...s, rand: s.rand(obj) } : s;
+    return roll(spec, getPath(obj, s.p));
   }
 
   /** Gives field `s` a random value (one undo step). */
@@ -44,11 +48,16 @@ export class Form {
   /** Gives every shown field of `specs` a random value, at once. */
   rollAll(specs) {
     const obj = this.get();
+    // Rolled in order on a copy: a range that follows another field (the
+    // star's center follows its radius) sees that field's new value.
+    const work = structuredClone(obj);
     const pairs = [];
     for (const s of specs) {
       if (s.keep || s.onChange || (s.when && !s.when(obj))) continue;
-      const v = this.rollOf(s);
-      if (v !== undefined) pairs.push([this.full(s.p), v]);
+      const v = this.rollOf(s, work);
+      if (v === undefined) continue;
+      setPath(work, s.p, v);
+      pairs.push([this.full(s.p), v]);
     }
     if (!pairs.length) return;
     if (this.setMany) this.setMany(pairs);

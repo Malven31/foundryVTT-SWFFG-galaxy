@@ -31,7 +31,7 @@ use crate::color::{Color, Gradient};
 use crate::math::{lerp, smoothstep};
 use crate::names;
 use crate::nebula::NebulaParams;
-use crate::planet::{LightPattern, LightsParams, PlanetParams, RingParams, SurfaceStyle};
+use crate::planet::{CloudParams, CloudPattern, LightPattern, LightsParams, PlanetParams, RingParams, SurfaceStyle};
 use crate::presets::{self, PlanetKind};
 use crate::rng::Rng;
 use crate::sun::SunParams;
@@ -48,8 +48,8 @@ const STARS: &[((&str, f32), f32)] = &[
 ];
 
 /// Kinds that form on an orbit of their own: every kind but bare moons.
-const PLANET_KINDS: [PlanetKind; 29] = {
-    let mut out = [PlanetKind::Terran; 29];
+const PLANET_KINDS: [PlanetKind; PlanetKind::ALL.len() - 1] = {
+    let mut out = [PlanetKind::Terran; PlanetKind::ALL.len() - 1];
     let mut i = 0;
     let mut j = 0;
     while i < PlanetKind::ALL.len() {
@@ -250,6 +250,9 @@ pub fn kind_weight(kind: PlanetKind, kelvin: f32) -> f32 {
         Barren => 1.0,
         Dark => 0.4,
         Moon => 0.0,
+        // Famous worlds turn up now and then, where their family would.
+        CloudCity if kelvin > 190.0 => 0.1,
+        _ => 0.3,
     }
 }
 
@@ -331,8 +334,10 @@ fn star(rng: &mut Rng) -> SunParams {
         luminosity,
         ..SunParams::default()
     };
-    sun.radius = rng.range(170.0, 240.0);
-    sun.x = -sun.radius * rng.range(0.0, 0.2);
+    // Large and three quarters off the left edge: the orbit lines around its
+    // center run nearly straight across the map.
+    sun.radius = rng.range(250.0, 320.0);
+    sun.x = -sun.radius * rng.range(0.46, 0.54);
     sun.spots = rng.range(0.0, 0.3);
     sun
 }
@@ -594,7 +599,7 @@ pub fn planet_radius(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> f32 {
         let x = (kelvin.max(1.0) / peak).ln() / width;
         (-0.5 * x * x).exp()
     };
-    let (small, large, zone) = match kind {
+    let (small, large, zone) = match kind.base() {
         PlanetKind::GasGiant | PlanetKind::CloudGiant => (46.0, 74.0, bell(130.0, 0.8)),
         // Hot giants are puffed up by their star.
         PlanetKind::HotGiant => (48.0, 66.0, bell(1200.0, 0.7)),
@@ -619,6 +624,9 @@ pub fn planet_radius(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> f32 {
 /// rivers in jungles, canyons, dunes, glowing veins, storms on giants...
 fn random_look_with(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetParams {
     use PlanetKind::*;
+    if kind.famous().is_some() {
+        return famous_look(rng, kind);
+    }
     let mut look = presets::planet(kind);
     look.seed = rng.seed();
     look.rotation = rng.range(0.0, 360.0);
@@ -820,6 +828,7 @@ fn random_look_with(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetParam
                 s.gradient = gradient5(rng.pick(ICE_GIANT_PALETTES));
             }
         }
+        _ => {} // famous worlds returned above
     }
     // Weather.
     let c = &mut look.clouds;
@@ -837,8 +846,86 @@ fn random_look_with(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetParam
         }
         _ => {}
     }
+    dress_clouds(rng, kind, c);
     look.lights = random_lights(rng, kind);
     look
+}
+
+/// A famous world stays recognizable: its own terrain, clouds and lights,
+/// only the seed, the spin and small shifts of color, scale and weather.
+fn famous_look(rng: &mut Rng, kind: PlanetKind) -> PlanetParams {
+    let mut look = presets::planet(kind);
+    look.seed = rng.seed();
+    look.rotation = rng.range(0.0, 360.0);
+    look.hue_shift = rng.range(-5.0, 5.0);
+    look.saturation = rng.range(0.92, 1.08);
+    look.brightness = rng.range(0.95, 1.05);
+    look.surface.scale *= rng.range(0.9, 1.12);
+    let c = &mut look.clouds;
+    if c.opacity > 0.0 {
+        c.coverage = (c.coverage * rng.range(0.85, 1.15)).clamp(0.05, 0.9);
+        c.scale *= rng.range(0.9, 1.15);
+        c.storm_size = (c.storm_size * rng.range(0.85, 1.15)).max(0.3);
+    }
+    if look.lights.coverage > 0.0 {
+        look.lights.pattern_scale = rng.range(0.85, 1.2);
+    }
+    look
+}
+
+/// Weather beyond the preset, for worlds with clouds: another shape now and
+/// then (streaks on deserts and ice, puffy cells over jungles, belts and
+/// eddies over seas), a thin veil above the clouds, cyclones over the seas
+/// and tempests with lightning over steamy lands.
+fn dress_clouds(rng: &mut Rng, kind: PlanetKind, c: &mut CloudParams) {
+    use CloudPattern::*;
+    use PlanetKind::*;
+    if c.opacity <= 0.0 {
+        return;
+    }
+    c.scale *= rng.range(0.8, 1.3);
+    c.warp = (c.warp * rng.range(0.8, 1.25)).min(2.0);
+    c.sharpness = (c.sharpness + rng.range(-0.15, 0.15)).clamp(0.0, 1.0);
+    if rng.chance(0.55) {
+        let patterns: &[(CloudPattern, f32)] = match kind {
+            _ if kind.is_giant() => &[(Streaks, 3.0), (Belts, 1.0), (Swirls, 1.0), (Billows, 1.0)],
+            Desert | Oasis | Dune | Canyon | Salt => &[(Streaks, 3.0), (Billows, 1.0), (Cells, 0.5)],
+            Tundra | Ice | Crystal => &[(Streaks, 2.0), (Billows, 2.0), (Swirls, 0.5)],
+            Jungle | Swamp | Fungal => &[(Cells, 2.0), (Billows, 2.0), (Swirls, 1.0)],
+            Ocean | Archipelago | Storm => &[(Billows, 2.0), (Swirls, 2.0), (Cells, 1.0), (Belts, 1.0)],
+            _ => &[(Billows, 3.0), (Belts, 1.5), (Cells, 1.0), (Swirls, 1.0), (Streaks, 0.7)],
+        };
+        c.pattern = *rng.weighted(patterns);
+    }
+    let (veil, cyclones, tempests) = match kind {
+        Storm => (0.6, 0.85, 0.7),
+        Ocean | Archipelago => (0.35, 0.45, 0.25),
+        Jungle => (0.35, 0.2, 0.7),
+        Swamp | City | Industrial | Toxic => (0.7, 0.1, 0.2),
+        Terran | Forest | Savanna | Mountain | Fungal => (0.35, 0.2, 0.25),
+        Tundra => (0.35, 0.15, 0.05),
+        Dark => (0.4, 0.15, 0.7),
+        _ if kind.is_giant() => (0.5, 0.0, 0.15),
+        _ => (0.3, 0.05, 0.1),
+    };
+    if c.veil > 0.0 {
+        c.veil = (c.veil * rng.range(0.7, 1.3)).min(0.8);
+    } else if rng.chance(veil) {
+        c.veil = rng.range(0.12, 0.45);
+        c.veil_color = c.color;
+    }
+    if c.veil > 0.0 {
+        c.veil_coverage = rng.range(0.35, 0.85);
+        c.veil_scale = rng.range(2.5, 7.0);
+    }
+    if c.cyclones > 0.0 || rng.chance(cyclones) {
+        c.cyclones = rng.range(0.15, 0.75);
+    }
+    if c.tempests > 0.0 || rng.chance(tempests) {
+        c.tempests = rng.range(0.1, 0.6);
+        c.lightning = rng.range(0.3, 1.0);
+    }
+    c.storm_size = rng.range(0.7, 1.4);
 }
 
 fn random_planet(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetEntry {
@@ -911,14 +998,20 @@ fn random_moon(rng: &mut Rng, host: PlanetKind, host_radius: f32, kelvin: f32) -
         (Tundra, 0.6),
         (Crystal, 0.4),
         (Toxic, 0.3),
+        // Famous moons: Endor around its giant, and a few others.
+        (ForestMoon, around_giant(0.6, 0.1)),
+        (Snowball, 0.15),
+        (SandSea, 0.1),
+        (Sinkhole, 0.1),
+        (MagmaWorld, around_giant(0.15, 0.0)),
     ];
-    let tidal = |k: PlanetKind| giant && matches!(k, Lava | Volcanic);
+    let tidal = |k: PlanetKind| giant && matches!(k.base(), Lava | Volcanic);
     let allowed: Vec<(PlanetKind, f32)> = options
         .into_iter()
-        .filter(|&(k, _)| k.allows(kelvin) || tidal(k))
+        .filter(|&(k, w)| w > 0.0 && (k.allows(kelvin) || tidal(k)))
         .collect();
     let kind = *rng.weighted(&allowed);
-    let airless = matches!(kind, Moon | Barren | Ice | Lava | Volcanic);
+    let airless = matches!(kind.base(), Moon | Barren | Ice | Lava | Volcanic);
     let share = if !airless {
         rng.range(0.34, 0.5)
     } else if giant {
@@ -957,7 +1050,8 @@ fn lights_rule(kind: PlanetKind) -> Option<(f32, (f32, f32))> {
         Ice | Crystal => Some((0.12, (0.04, 0.12))),
         Volcanic => Some((0.1, (0.02, 0.06))),
         Barren | Moon => Some((0.08, (0.03, 0.08))),
-        Lava | Toxic | GasGiant | IceGiant | CloudGiant | HotGiant | City | Industrial => None,
+        // Famous worlds keep the lights of their preset.
+        _ => None,
     }
 }
 
@@ -1185,9 +1279,21 @@ mod tests {
             let cfg = random_system(seed);
             assert_eq!(cfg.background.stars, crate::starfield::StarfieldParams::default());
             assert_eq!((cfg.adjust.planet_size, cfg.adjust.moon_size), (1.25, 1.55));
+            assert_eq!(cfg.adjust.relief, 0.33);
         }
         let bg = random_background(3, &Background::default());
         assert_eq!(bg.stars, Background::default().stars);
+    }
+
+    #[test]
+    fn stars_sit_three_quarters_off_the_left_edge() {
+        for seed in 0..50 {
+            let sun = random_star(seed);
+            assert!(sun.radius >= 250.0, "seed {seed}: star too small ({})", sun.radius);
+            // Share of the star's width that shows on the map.
+            let shown = (sun.x + sun.radius) / (2.0 * sun.radius);
+            assert!((0.22..=0.28).contains(&shown), "seed {seed}: {shown:.2} of the star shows");
+        }
     }
 
     #[test]
@@ -1368,12 +1474,39 @@ mod tests {
                 // At most a few cities aloft.
                 assert!(p.look.lights.coverage <= 0.1, "{k} lit {}", p.look.lights.coverage);
             }
-            if k == PlanetKind::City {
+            if k.base() == PlanetKind::City {
                 assert_eq!(p.look.lights.coverage, 1.0);
             }
             if p.look.lights.sea > 0.0 {
                 use PlanetKind::*;
-                assert!(matches!(k, Ocean | Terran | Archipelago | Storm | Industrial | City), "{k} with sea cities");
+                assert!(matches!(k.base(), Ocean | Terran | Archipelago | Storm | Industrial | City), "{k} with sea cities");
+            }
+        }
+    }
+
+    #[test]
+    fn famous_worlds_turn_up_and_stay_recognizable() {
+        let systems: Vec<SystemConfig> = (0..120).map(random_system).collect();
+        let famous: std::collections::HashSet<PlanetKind> = systems
+            .iter()
+            .flat_map(planets)
+            .flat_map(|p| std::iter::once(p.look.kind).chain(p.moons.iter().map(|m| m.look.kind)))
+            .filter(|k| k.famous().is_some())
+            .collect();
+        assert!(famous.len() >= 12, "only {} famous kinds: {famous:?}", famous.len());
+        let mut moons = systems.iter().flat_map(planets).flat_map(|p| &p.moons);
+        assert!(moons.any(|m| m.look.kind == PlanetKind::ForestMoon), "no forest moon");
+        // A rolled famous world keeps its preset's palette, weather and lights.
+        for k in PlanetKind::ALL.iter().copied().filter(|k| k.famous().is_some()) {
+            let preset = presets::planet(k);
+            for seed in 0..5 {
+                let look = random_look(seed, k, 280.0);
+                assert_eq!(look.surface.gradient, preset.surface.gradient, "{k}");
+                assert_eq!(look.clouds.pattern, preset.clouds.pattern, "{k}");
+                assert_eq!(look.clouds.veil, preset.clouds.veil, "{k}");
+                assert_eq!(look.lights.pattern, preset.lights.pattern, "{k}");
+                assert_eq!(look.lights.coverage, preset.lights.coverage, "{k}");
+                assert!(look.hue_shift.abs() <= 5.0);
             }
         }
     }

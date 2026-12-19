@@ -132,6 +132,11 @@ struct KindInfo {
     description: &'static str,
     /// Family, to group kinds in the editor.
     group: &'static str,
+    /// For famous worlds: the planet it is modeled on, and the family it is
+    /// built on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    famous: Option<&'static str>,
+    base: &'static str,
     /// Placement rule: where this kind belongs (K).
     min_kelvin: f32,
     max_kelvin: f32,
@@ -139,7 +144,8 @@ struct KindInfo {
     habitable: bool,
 }
 
-/// The planet kinds, as JSON: `[{name, description, group, min_kelvin, max_kelvin, giant, habitable}]`.
+/// The planet kinds, as JSON: `[{name, description, group, famous?, base,
+/// min_kelvin, max_kelvin, giant, habitable}]`.
 #[wasm_bindgen]
 pub fn kinds() -> Res<String> {
     let list: Vec<KindInfo> = PlanetKind::ALL
@@ -150,6 +156,8 @@ pub fn kinds() -> Res<String> {
                 name: k.name(),
                 description: k.description(),
                 group: k.group(),
+                famous: k.famous(),
+                base: k.base().name(),
                 min_kelvin: lo,
                 max_kelvin: hi,
                 giant: k.is_giant(),

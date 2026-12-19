@@ -6,6 +6,7 @@
 
 import init, * as core from '../pkg/spacegen.js';
 import { NativeRenderer, WorkerRenderer } from './renderers.js';
+import { kindLabel } from './dom.js';
 
 const WASM_URL = new URL('../pkg/spacegen_bg.wasm', import.meta.url);
 
@@ -37,7 +38,7 @@ export class Engine {
   constructor(renderer) {
     this.renderer = renderer;
     this.version = core.version();
-    /** [{name, description, min_kelvin, max_kelvin, giant, habitable}] */
+    /** [{name, description, group, famous?, base, min_kelvin, max_kelvin, giant, habitable}] */
     this.kinds = JSON.parse(core.kinds());
     /** {system, belt, nebula, rings} */
     this.defaults = JSON.parse(core.defaults());
@@ -46,6 +47,13 @@ export class Engine {
 
   kind(name) {
     return this.kinds.find((k) => k.name === name);
+  }
+
+  /** A kind's display name, with the planet it is modeled on for famous
+   * worlds ("World city · Coruscant"). */
+  label(name) {
+    const ref = this.kind(name)?.famous;
+    return ref ? `${kindLabel(name)} · ${ref}` : kindLabel(name);
   }
 
   /** The layout of a system: positions, cartography, rocks, temperatures. */

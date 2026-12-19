@@ -213,4 +213,20 @@ mod tests {
         let original = random_system(3);
         assert_eq!(cfg.bodies, original.bodies);
     }
+
+    #[test]
+    fn relief_scales_every_body_but_not_the_config() {
+        let mut cfg = random_system(3);
+        cfg.adjust.relief = 0.5;
+        let drawn = cfg.adjusted();
+        for (a, b) in cfg.bodies.iter().zip(&drawn.bodies) {
+            if let (Body::Planet(p), Body::Planet(q)) = (a, b) {
+                assert!((q.look.surface.bump - p.look.surface.bump * 0.5).abs() < 1e-6);
+                for (m, n) in p.moons.iter().zip(&q.moons) {
+                    assert!((n.look.surface.bump - m.look.surface.bump * 0.5).abs() < 1e-6);
+                }
+            }
+        }
+        assert_eq!(cfg.bodies, random_system(3).bodies);
+    }
 }

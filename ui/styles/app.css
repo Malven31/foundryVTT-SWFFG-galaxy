@@ -281,6 +281,8 @@
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(16px);
   animation: pop 0.14s var(--ease);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .menu-item {
@@ -1327,6 +1329,13 @@
 
 .chip.off-zone {
   opacity: 0.55;
+}
+
+/* The planet a famous kind is modeled on. */
+.chip .ref {
+  margin-left: -2px;
+  color: var(--faint);
+  font-size: 10.5px;
 }
 
 .chip.off-zone:hover {

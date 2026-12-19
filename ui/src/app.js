@@ -490,6 +490,7 @@ export class App {
         if (e.clouds) e.clouds.opacity = clamp(e.clouds.opacity * a.clouds, 0, 1);
         if (e.atmosphere) e.atmosphere.intensity *= a.atmosphere;
         if (e.lights) e.lights.intensity *= a.lights;
+        if (e.surface) e.surface.bump *= a.relief ?? 1;
       };
       for (const b of c.bodies) {
         if (b.type !== 'planet') continue;
@@ -501,7 +502,7 @@ export class App {
         }
       }
       // Baked in: nothing left to apply on top.
-      c.adjust = { planet_size: 1, moon_size: 1, hue_shift: 0, saturation: 1, brightness: 1, clouds: 1, atmosphere: 1, lights: 1 };
+      c.adjust = { planet_size: 1, moon_size: 1, hue_shift: 0, saturation: 1, brightness: 1, clouds: 1, atmosphere: 1, lights: 1, relief: 1 };
     }, 'bake adjustments');
   }
 

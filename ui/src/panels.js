@@ -31,7 +31,7 @@ export function drawThumb(canvas, img, fill = 0.42) {
 function describe(app, b, i) {
   const sb = app.scene.bodies[i];
   const parts = [];
-  parts.push(b.type === 'belt' ? 'Asteroid belt' : kindLabel(b.kind));
+  parts.push(b.type === 'belt' ? 'Asteroid belt' : app.engine.label(b.kind));
   if (sb) parts.push(`${Math.round(sb.kelvin)} K`);
   if (b.distance > 0 && app.config.orbit.spacing !== 'even') parts.push(`${fmt(b.distance)} AU`);
   return parts.join(' · ');
@@ -112,7 +112,11 @@ export class BodiesPanel {
   }
 
   addMenu(anchor) {
-    const kinds = this.app.engine.kinds.map((k) => ({ label: kindLabel(k.name), onclick: () => this.app.addPlanet(k.name) }));
+    // Grouped by family, famous worlds first, each with its model.
+    const kinds = this.app.engine.kinds.flatMap((k, i, all) => [
+      ...(i > 0 && all[i - 1].group !== k.group ? ['-'] : []),
+      { label: kindLabel(k.name), hint: k.famous ?? (all[i - 1]?.group !== k.group ? k.group : undefined), onclick: () => this.app.addPlanet(k.name) },
+    ]);
     openMenu(this.app.root, anchor, [
       { label: 'Planet that fits the orbit', icon: 'dice', onclick: () => this.app.addPlanet() },
       { label: 'Asteroid belt', icon: 'belt', onclick: () => this.app.addBelt() },
@@ -391,7 +395,7 @@ export class Inspector {
       case 'adjust':
         return [
           section('Adjust every body', [
-            h('p.hint', 'Applied on top of each planet and moon. Bodies keep their own settings: reset to go back to the default sizes (planets ×1.25, moons ×1.55).'),
+            h('p.hint', 'Applied on top of each planet and moon. Bodies keep their own settings: reset to go back to the defaults (planets ×1.25, moons ×1.55, relief ×0.33).'),
             ...f.build(ADJUST),
             h('div.actions',
               button('reset', 'Reset', () => app.update((c) => (c.adjust = structuredClone(app.engine.defaults.system.adjust)), 'reset adjustments')),
@@ -464,12 +468,12 @@ export class Inspector {
     const { app } = this;
     const b = app.config.bodies[sel.index];
     const sb = app.scene.bodies[sel.index];
-    const kinds = app.engine.kinds.map((k) => [k.name, kindLabel(k.name)]);
+    const kinds = app.engine.kinds.map((k) => [k.name, app.engine.label(k.name)]);
     const f = this.form({ get: () => app.entryOf(sel), prefix: pathOf(sel), defaults: { radius: 30 } });
     const even = app.config.orbit.spacing === 'even';
     const lum = app.config.sun.luminosity ?? 1;
     const out = [
-      this.card(sel, b, `${kindLabel(b.kind)} · ${Math.round(sb.kelvin)} K · ${zoneOf(sb.kelvin)}`, [
+      this.card(sel, b, `${app.engine.label(b.kind)} · ${Math.round(sb.kelvin)} K · ${zoneOf(sb.kelvin)}`, [
         button('edit', 'Edit planet', () => app.editBody(sel), 'primary'),
         iconButton('dice', 'New look (R)', () => app.rerollSelected()),
         iconButton('wand', 'New world for this orbit', () => app.newWorldSelected()),
@@ -503,7 +507,7 @@ export class Inspector {
     const rows = (b.moons ?? []).map((m, k) => {
       const msel = { type: 'moon', index: sel.index, moon: k };
       return h('div.mini-row', { onclick: () => app.select(msel), ondblclick: () => app.editBody(msel) },
-        h('span.name', m.name || `Moon ${k + 1}`), h('span.sub', kindLabel(m.kind)),
+        h('span.name', m.name || `Moon ${k + 1}`), h('span.sub', app.engine.label(m.kind)),
         iconButton('trash', 'Remove moon', (e) => {
           e.stopPropagation();
           app.removeMoon(sel.index, k);
@@ -520,10 +524,10 @@ export class Inspector {
     const p = app.config.bodies[sel.index];
     const m = p.moons[sel.moon];
     const sm = app.scene.bodies[sel.index].moons[sel.moon];
-    const kinds = app.engine.kinds.filter((k) => !k.giant).map((k) => [k.name, kindLabel(k.name)]);
+    const kinds = app.engine.kinds.filter((k) => !k.giant).map((k) => [k.name, app.engine.label(k.name)]);
     const f = this.form({ get: () => app.entryOf(sel), prefix: pathOf(sel), defaults: { radius: 8 } });
     return [
-      this.card(sel, m, `Moon of ${p.name || 'a planet'} · ${kindLabel(m.kind)}`, [
+      this.card(sel, m, `Moon of ${p.name || 'a planet'} · ${app.engine.label(m.kind)}`, [
         button('edit', 'Edit moon', () => app.editBody(sel), 'primary'),
         iconButton('dice', 'New look (R)', () => app.rerollSelected()),
         iconButton('wand', 'New moon', () => app.newWorldSelected()),

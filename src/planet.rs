@@ -354,7 +354,36 @@ impl Default for SurfaceParams {
     }
 }
 
-/// Cloud layer.
+/// Shape of the main cloud layer.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudPattern {
+    /// Rolling, warped cloud masses.
+    #[default]
+    Billows,
+    /// Long thin streaks along the winds (cirrus, blizzards, dust).
+    Streaks,
+    /// Clusters of small puffy convection cells.
+    Cells,
+    /// Belts along the parallels: cloudy at the equator and at mid-latitudes,
+    /// clear in between (the desert belts) and at the poles.
+    Belts,
+    /// Turbulent eddies, curled and marbled.
+    Swirls,
+}
+
+impl CloudPattern {
+    pub const ALL: [CloudPattern; 5] = [
+        CloudPattern::Billows,
+        CloudPattern::Streaks,
+        CloudPattern::Cells,
+        CloudPattern::Belts,
+        CloudPattern::Swirls,
+    ];
+}
+
+/// Clouds: a main layer (shaped by `pattern`, with cyclones and tempests in
+/// it) and an optional thin veil above it (high haze, cirrus or mist).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct CloudParams {
@@ -370,6 +399,22 @@ pub struct CloudParams {
     /// > 1 stretches clouds along latitude lines (wind bands).
     pub stretch: f32,
     pub color: Color,
+    pub pattern: CloudPattern,
+    /// Spiral storms with a clear eye: 0 = none, 1 = several. They curl the
+    /// clouds around them and turn with their hemisphere.
+    pub cyclones: f32,
+    /// Towering thunderstorm clusters: 0 = none, 1 = many.
+    pub tempests: f32,
+    /// Size of cyclones and tempests (1 = default).
+    pub storm_size: f32,
+    /// Lightning flashing in the tempests on the night side (0..1).
+    pub lightning: f32,
+    /// The veil, a thin layer above the clouds: opacity (0 = none), share of
+    /// the sky it covers, frequency (higher = finer wisps) and color.
+    pub veil: f32,
+    pub veil_coverage: f32,
+    pub veil_scale: f32,
+    pub veil_color: Color,
 }
 
 impl Default for CloudParams {
@@ -383,6 +428,15 @@ impl Default for CloudParams {
             sharpness: 0.35,
             stretch: 1.4,
             color: Color::WHITE,
+            pattern: CloudPattern::Billows,
+            cyclones: 0.0,
+            tempests: 0.0,
+            storm_size: 1.0,
+            lightning: 0.5,
+            veil: 0.0,
+            veil_coverage: 0.6,
+            veil_scale: 4.0,
+            veil_color: Color::WHITE,
         }
     }
 }
@@ -664,6 +718,9 @@ impl RingLook {
     }
 }
 
+/// Lightning in the clouds at full strength (linear light, blue-white).
+const LIGHTNING: Color = Color::new(0.75, 0.85, 1.0);
+
 struct Shader<'a> {
     tex: &'a PlanetTexture,
     to_body: Mat3,
@@ -678,6 +735,7 @@ struct Shader<'a> {
     rotation: f32,
     bump: f32,
     cloud_color: Color,
+    veil_color: Color,
     lights: Color,
     lights2: Color,
     lights_day: f32,
@@ -725,6 +783,7 @@ impl<'a> Shader<'a> {
             rotation: params.rotation.to_radians(),
             bump: params.surface.bump.max(0.0),
             cloud_color: params.clouds.color,
+            veil_color: params.clouds.veil_color,
             lights: params.lights.color * params.lights.intensity.max(0.0),
             lights2: params.lights.color2 * params.lights.intensity.max(0.0),
             lights_day: params.lights.day.clamp(0.0, 1.0),
@@ -807,6 +866,16 @@ impl<'a> Shader<'a> {
         if t.cloud > 0.0 {
             let lit_cloud = self.cloud_color * (self.light_color * direct + ambient);
             col = col.lerp(lit_cloud, t.cloud);
+        }
+        if t.flash > 0.0 {
+            // Lightning lights up the storm clouds from within, seen at night.
+            let night = 1.0 - smoothstep(-0.25, 0.05, geo);
+            col = col + LIGHTNING * (t.flash * night);
+        }
+        if t.veil > 0.0 {
+            // The veil floats above everything else.
+            let lit_veil = self.veil_color * (self.light_color * direct + ambient);
+            col = col.lerp(lit_veil, t.veil);
         }
         if let Some(a) = &self.atm {
             let (air, tau) = a.surface_air(n.z.max(0.0));

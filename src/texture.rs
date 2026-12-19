@@ -25,7 +25,7 @@ use crate::canvas::Canvas;
 use crate::color::{Color, Ramp};
 use crate::math::{lerp, smoothstep, Vec3};
 use crate::noise::{Cell, Noise};
-use crate::planet::{LightPattern, LightsParams, PlanetParams, SurfaceStyle};
+use crate::planet::{CloudParams, CloudPattern, LightPattern, LightsParams, PlanetParams, SurfaceStyle};
 use crate::rng::{derive_seed, Rng};
 
 /// One texel: surface color plus the maps the sphere shader needs.
@@ -42,6 +42,10 @@ pub struct Texel {
     pub light_tint: f32,
     /// Cloud opacity.
     pub cloud: f32,
+    /// Opacity of the veil, the thin layer above the clouds.
+    pub veil: f32,
+    /// Lightning in the clouds (night side).
+    pub flash: f32,
 }
 
 impl Texel {
@@ -55,6 +59,8 @@ impl Texel {
             lights: lerp(self.lights, o.lights, t),
             light_tint: lerp(self.light_tint, o.light_tint, t),
             cloud: lerp(self.cloud, o.cloud, t),
+            veil: lerp(self.veil, o.veil, t),
+            flash: lerp(self.flash, o.flash, t),
         }
     }
 }
@@ -123,15 +129,15 @@ impl PlanetTexture {
         lerp(top, bottom, fy)
     }
 
-    /// Surface color with the cloud layer composited, for export.
-    pub fn color_canvas(&self, cloud_color: Color) -> Canvas {
+    /// Surface color with the clouds and the veil composited, for export.
+    pub fn color_canvas(&self, clouds: &CloudParams) -> Canvas {
         Canvas {
             width: self.width,
             height: self.height,
             pixels: self
                 .texels
                 .par_iter()
-                .map(|t| t.albedo.lerp(cloud_color, t.cloud))
+                .map(|t| t.albedo.lerp(clouds.color, t.cloud).lerp(clouds.veil_color, t.veil))
                 .collect(),
         }
     }
@@ -166,6 +172,57 @@ struct Fields {
     k: f32,
     u: f32,
     s: f32,
+    /// Clouds of cyclones and tempests (0..1, on top of the cloud noise `c`),
+    /// the clear eyes of cyclones (0..1), the veil noise and lightning (0..1).
+    cb: f32,
+    ce: f32,
+    cv: f32,
+    fl: f32,
+}
+
+/// A spiral storm of the cloud layer: its center and tangent frame, angular
+/// radius (radians) and turn (+1 north, -1 south).
+struct Cyclone {
+    center: Vec3,
+    e1: Vec3,
+    e2: Vec3,
+    size: f32,
+    spin: f32,
+}
+
+/// Cyclones of a cloud layer, kept apart: the first is the largest.
+fn cyclones(c: &CloudParams, seed: u64) -> Vec<Cyclone> {
+    if c.opacity <= 0.0 || c.cyclones <= 0.0 {
+        return Vec::new();
+    }
+    let mut rng = Rng::new(derive_seed(seed, 20));
+    let n = 1 + (c.cyclones.clamp(0.0, 1.0) * 5.0).round() as usize;
+    let mut out: Vec<Cyclone> = Vec::with_capacity(n);
+    for i in 0..n * 6 {
+        if out.len() == n {
+            break;
+        }
+        let spin = if rng.chance(0.5) { 1.0 } else { -1.0 };
+        // Never on the equator, where they cannot turn, nor at the poles.
+        let lat = spin * rng.range(0.2, 0.9);
+        let lon = rng.range(-PI, PI);
+        let big = if i == 0 { 1.0 } else { rng.range(0.45, 0.85) };
+        let size = c.storm_size.max(0.05) * 0.26 * big;
+        let center = from_lat_lon(lat, lon);
+        if out.iter().any(|o| o.center.dot(center).clamp(-1.0, 1.0).acos() < (o.size + size) * 1.7) {
+            continue;
+        }
+        let (e1, e2) = tangent_frame(center);
+        out.push(Cyclone { center, e1, e2, size, spin });
+    }
+    out
+}
+
+/// Rotates `p` about the unit axis `k` by `angle` (Rodrigues).
+#[inline]
+fn rotate(p: Vec3, k: Vec3, angle: f32) -> Vec3 {
+    let (s, c) = angle.sin_cos();
+    p * c + k.cross(p) * s + k * (k.dot(p) * (1.0 - c))
 }
 
 /// An oval storm of a banded world (angles in radians).
@@ -236,6 +293,10 @@ struct Noises {
     tint: Noise,
     /// Where the spots of light of each size sit.
     spot: [Noise; 3],
+    /// The veil and the tempests.
+    veil: Noise,
+    tempest: Noise,
+    cyclones: Vec<Cyclone>,
     storms: Vec<Storm>,
     /// Axes of the great circles traffic lanes follow.
     lanes: Vec<Vec3>,
@@ -292,6 +353,9 @@ impl Noises {
             dune: Noise::new(derive_seed(seed, 12)),
             tint: Noise::new(derive_seed(seed, 15)),
             spot: [17, 18, 19].map(|k| Noise::new(derive_seed(seed, k))),
+            veil: Noise::new(derive_seed(seed, 21)),
+            tempest: Noise::new(derive_seed(seed, 22)),
+            cyclones: cyclones(&params.clouds, seed),
             storms,
             lanes,
             px: TAU / width.max(16) as f32,
@@ -360,13 +424,116 @@ impl Noises {
             let q = self.city.warp(p * lt.scale.max(0.1), 0.5, 2);
             out.l = self.city.fbm(q, 4, 2.0, 0.5);
         }
-        let c = &params.clouds;
-        if c.opacity > 0.0 {
-            let cp = Vec3::new(p.x, p.y * c.stretch, p.z) * c.scale;
-            let cp = self.cloud_warp.warp(cp, c.warp, 3);
-            out.c = self.cloud.fbm(cp, c.octaves, 2.0, 0.5);
+        if params.clouds.opacity > 0.0 {
+            self.clouds(p, &params.clouds, &mut out);
         }
         out
+    }
+
+    /// The cloud fields at `p`: the main layer's noise in its pattern, curled
+    /// by the cyclones; the clouds of the cyclones and tempests themselves
+    /// with the cyclones' eyes and the lightning; the veil's noise.
+    fn clouds(&self, p: Vec3, c: &CloudParams, out: &mut Fields) {
+        // Cyclones curl the clouds around them, most at their center, and add
+        // spiral arms around a dense eyewall and a clear eye.
+        let mut q = p;
+        let mut boost: f32 = 0.0;
+        for cy in &self.cyclones {
+            let d = p.dot(cy.center).clamp(-1.0, 1.0).acos();
+            let r = d / cy.size;
+            if r >= 2.2 {
+                continue;
+            }
+            q = rotate(q, cy.center, cy.spin * 3.5 * (-r * r * 1.1).exp());
+            let theta = p.dot(cy.e2).atan2(p.dot(cy.e1));
+            // Two logarithmic spiral arms, winding in toward the eye.
+            let arm = 0.5 + 0.5 * (2.0 * theta - cy.spin * 3.2 * (r + 0.04).ln()).cos();
+            let arms = (-r * r * 0.55).exp() * (0.25 + 0.95 * arm.powf(1.5));
+            let wall = (-((r - 0.17) / 0.09).powi(2)).exp();
+            let core = 1.0 - smoothstep(0.15, 0.7, r);
+            boost = boost.max((arms + 0.7 * wall + 0.7 * core).min(1.0));
+            out.ce = out.ce.max(1.0 - smoothstep(0.05, 0.11, r));
+        }
+
+        let sp = Vec3::new(q.x, q.y * c.stretch, q.z) * c.scale;
+        let oct = c.octaves.max(1);
+        out.c = match c.pattern {
+            CloudPattern::Billows => self.cloud.fbm(self.cloud_warp.warp(sp, c.warp, 3), oct, 2.0, 0.5),
+            CloudPattern::Streaks => {
+                // Thin ridges drawn out along the winds, in patches.
+                let w = self.cloud_warp.warp(Vec3::new(sp.x, sp.y * 2.5, sp.z), c.warp * 0.8, 3);
+                let streaks = self.cloud.ridged(w, oct.min(6), 2.0, 0.55);
+                let patches = self.cloud_warp.fbm(sp * 0.6, 3, 2.0, 0.5);
+                streaks * 0.6 + patches * 1.2
+            }
+            CloudPattern::Cells => {
+                // Puffs of many sizes on a jittered grid, gathered in clusters.
+                let w = self.cloud_warp.warp(sp, c.warp * 0.5, 2);
+                let cell = self.cloud.cells(w * 3.5);
+                let puff = 1.0 - smoothstep(0.1, 0.8, cell.d1 * (0.55 + 0.9 * cell.rand(0)));
+                let gather = self.cloud.fbm(w * 0.5, 3, 2.0, 0.5);
+                let detail = self.cloud_warp.fbm(w * 4.0, oct.min(4), 2.0, 0.5);
+                1.3 * gather + 0.4 * puff + 0.15 * detail
+            }
+            CloudPattern::Belts => {
+                let lat = q.y.clamp(-1.0, 1.0).asin();
+                let n = self.cloud.fbm(self.cloud_warp.warp(sp, c.warp, 3), oct, 2.0, 0.5);
+                n + 0.22 * (6.0 * lat).cos()
+            }
+            CloudPattern::Swirls => {
+                // Warped twice: eddies inside eddies.
+                let w = self.cloud_warp.warp(sp, c.warp + 0.6, 3);
+                let w = self.cloud.warp(w * 1.4, c.warp + 0.4, 3);
+                self.cloud.fbm(w, oct, 2.0, 0.5)
+            }
+        };
+
+        if c.tempests > 0.0 {
+            // Towering storm clusters on part of a grid: a dense lumpy core
+            // and its anvil, spread downwind (east).
+            let size = c.storm_size.max(0.05);
+            let share = c.tempests.clamp(0.0, 1.0) * 0.6;
+            let lightning = c.lightning.clamp(0.0, 1.0);
+            let mut lump = None;
+            sites(&self.tempest, p, 3.0 / size, 0.75, |s| {
+                let cell = &s.cell;
+                if cell.rand(0) >= share {
+                    return;
+                }
+                // The anvil reaches 2.15 radii downwind: within the sites' reach.
+                let rad = 0.18 + 0.16 * cell.rand(1);
+                let k = s.d / rad;
+                let anvil = ((s.x - 0.5 * rad) / (1.5 * rad)).hypot(s.y / (0.9 * rad));
+                if k >= 1.6 && anvil >= 1.4 {
+                    return;
+                }
+                let n = *lump.get_or_insert_with(|| self.tempest.fbm(p * (18.0 / size), 4, 2.0, 0.5));
+                let tower = 1.0 - smoothstep(0.55, 1.05, k + 0.5 * n);
+                let spread = 0.9 * (1.0 - smoothstep(0.5, 1.1, anvil + 0.4 * n));
+                boost = boost.max(tower.max(spread));
+                if lightning > 0.0 && k < 1.0 {
+                    // A few flashes around the core, some of them dim.
+                    for j in 0..4 {
+                        let lit = cell.rand(10 + j);
+                        if lit < 0.3 {
+                            continue;
+                        }
+                        let ox = (cell.rand(20 + j) - 0.5) * 1.1 * rad;
+                        let oy = (cell.rand(30 + j) - 0.5) * 1.1 * rad;
+                        let q = (s.x - ox).hypot(s.y - oy) / (0.22 * rad);
+                        out.fl = out.fl.max((-q * q).exp() * lit * lightning * 1.4);
+                    }
+                }
+            });
+        }
+        // The layer's own texture breaks up the storms' clouds.
+        out.cb = boost * (0.85 + 0.4 * out.c).clamp(0.6, 1.1);
+
+        if c.veil > 0.0 {
+            // Thin wisps along the winds.
+            let vp = Vec3::new(p.x, p.y * 1.6 * c.stretch.max(0.3), p.z) * c.veil_scale.max(0.1);
+            out.cv = self.veil.fbm(self.veil.warp(vp, 1.0, 3), 5, 2.0, 0.5);
+        }
     }
 
     /// Crack lines (0..1): the zero crossings of a warped noise form a
@@ -1009,6 +1176,8 @@ struct Stats {
     m_hi: f32,
     c_thr: f32,
     c_hi: f32,
+    v_thr: f32,
+    v_hi: f32,
     l_thr: f32,
     l_hi: f32,
     lake_thr: f32,
@@ -1022,9 +1191,16 @@ impl Stats {
         let s = &params.surface;
         let h = quantiles(fields, width, height, all(|f| f.h), &[0.002, s.ocean_coverage.clamp(0.0, 1.0), 0.998]);
         let m = quantiles(fields, width, height, all(|f| f.m), &[0.05, 0.95]);
-        let c = if params.clouds.opacity > 0.0 {
-            let cover = params.clouds.coverage.clamp(0.0, 1.0);
+        let clouds = &params.clouds;
+        let c = if clouds.opacity > 0.0 {
+            let cover = clouds.coverage.clamp(0.0, 1.0);
             quantiles(fields, width, height, all(|f| f.c), &[1.0 - cover, 0.995])
+        } else {
+            vec![f32::INFINITY, f32::INFINITY]
+        };
+        let v = if clouds.opacity > 0.0 && clouds.veil > 0.0 {
+            let cover = clouds.veil_coverage.clamp(0.0, 1.0);
+            quantiles(fields, width, height, all(|f| f.cv), &[1.0 - cover, 0.995])
         } else {
             vec![f32::INFINITY, f32::INFINITY]
         };
@@ -1056,6 +1232,8 @@ impl Stats {
             m_hi: m[1],
             c_thr: c[0],
             c_hi: c[1],
+            v_thr: v[0],
+            v_hi: v[1],
             l_thr: l[0],
             l_hi: l[1],
             lake_thr,
@@ -1195,14 +1373,23 @@ fn colorize(f: &Fields, lat: f32, st: &Stats, params: &PlanetParams, r: &Ramps) 
                 // Cities aloft, in the clouds of giants.
                 lights: f.d,
                 light_tint: f.t,
-                cloud: 0.0,
+                ..Texel::default()
             }
         }
     };
     let c = &params.clouds;
     if c.opacity > 0.0 && st.c_thr.is_finite() {
         let span = (st.c_hi - st.c_thr).max(1e-6) * lerp(1.0, 0.12, c.sharpness.clamp(0.0, 1.0));
-        t.cloud = smoothstep(st.c_thr, st.c_thr + span, f.c) * c.opacity.clamp(0.0, 1.0);
+        let layer = smoothstep(st.c_thr, st.c_thr + span, f.c);
+        // Cyclones and tempests stand out whatever the coverage; eyes are clear.
+        let storms = smoothstep(0.25, 0.65, f.cb);
+        t.cloud = layer.max(storms) * (1.0 - f.ce) * c.opacity.clamp(0.0, 1.0);
+        t.flash = f.fl;
+        if st.v_thr.is_finite() {
+            // The veil is always soft.
+            let span = (st.v_hi - st.v_thr).max(1e-6) * 0.8;
+            t.veil = smoothstep(st.v_thr, st.v_thr + span, f.cv) * c.veil.clamp(0.0, 1.0);
+        }
     }
     t
 }
@@ -1329,7 +1516,7 @@ fn rocky(f: &Fields, lat: f32, st: &Stats, params: &PlanetParams, r: &Ramps) -> 
         emission,
         lights,
         light_tint: f.t,
-        cloud: 0.0,
+        ..Texel::default()
     }
 }
 
@@ -1553,6 +1740,76 @@ mod tests {
         let mut city = presets::planet(PlanetKind::City);
         city.seed = 3;
         assert!(lit_shares(&city).0 > 0.6);
+    }
+
+    /// A cloudy world with no storms nor veil, to test one cloud feature at
+    /// a time.
+    fn calm_clouds(seed: u64) -> PlanetParams {
+        let mut p = presets::planet(PlanetKind::Terran);
+        p.seed = seed;
+        let c = &mut p.clouds;
+        c.opacity = 1.0;
+        c.coverage = 0.5;
+        c.cyclones = 0.0;
+        c.tempests = 0.0;
+        c.veil = 0.0;
+        p
+    }
+
+    #[test]
+    fn cloud_patterns_differ_and_keep_their_coverage() {
+        let mut p = calm_clouds(6);
+        let maps: Vec<Vec<f32>> = CloudPattern::ALL
+            .iter()
+            .map(|&pattern| {
+                p.clouds.pattern = pattern;
+                let tex = generate(&p, 256);
+                let cloudy = share(&tex, |t| t.cloud > 0.1);
+                assert!((0.25..0.75).contains(&cloudy), "{pattern:?} covers {cloudy}");
+                tex.texels.iter().map(|t| t.cloud).collect()
+            })
+            .collect();
+        for (i, a) in maps.iter().enumerate() {
+            for b in &maps[i + 1..] {
+                let diff = a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<f32>() / a.len() as f32;
+                assert!(diff > 0.08, "two patterns look alike ({diff})");
+            }
+        }
+    }
+
+    #[test]
+    fn cyclones_and_tempests_thicken_the_clouds() {
+        let mut p = calm_clouds(8);
+        let calm = generate(&p, 256);
+        let thick = |tex: &PlanetTexture| share(tex, |t| t.cloud > 0.9);
+        p.clouds.cyclones = 0.8;
+        let cyclones = generate(&p, 256);
+        assert!(thick(&cyclones) > thick(&calm) + 0.01, "{} vs {}", thick(&cyclones), thick(&calm));
+        p.clouds.cyclones = 0.0;
+        p.clouds.tempests = 0.6;
+        p.clouds.lightning = 1.0;
+        let tempests = generate(&p, 256);
+        assert!(thick(&tempests) > thick(&calm) + 0.01, "{} vs {}", thick(&tempests), thick(&calm));
+        // Lightning flashes inside the tempests only.
+        assert_eq!(calm.texels.iter().map(|t| t.flash).fold(0.0, f32::max), 0.0);
+        assert_eq!(cyclones.texels.iter().map(|t| t.flash).fold(0.0, f32::max), 0.0);
+        let flashes = share(&tempests, |t| t.flash > 0.1);
+        assert!((0.0005..0.1).contains(&flashes), "lightning share {flashes}");
+        p.clouds.lightning = 0.0;
+        assert_eq!(generate(&p, 128).texels.iter().map(|t| t.flash).fold(0.0, f32::max), 0.0);
+    }
+
+    #[test]
+    fn veil_covers_its_share() {
+        let mut p = calm_clouds(9);
+        assert!(generate(&p, 128).texels.iter().all(|t| t.veil == 0.0));
+        p.clouds.veil = 0.4;
+        p.clouds.veil_coverage = 0.6;
+        let tex = generate(&p, 256);
+        let veiled = share(&tex, |t| t.veil > 0.05);
+        assert!((0.35..0.85).contains(&veiled), "veil share {veiled}");
+        let top = tex.texels.iter().map(|t| t.veil).fold(0.0, f32::max);
+        assert!(top <= 0.4 + 1e-4 && top > 0.3, "veil peaks at {top}");
     }
 
     #[test]

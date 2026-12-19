@@ -130,8 +130,9 @@ export class PlanetEditor {
         'aria-pressed': e.kind === k.name,
         class: fits(k) ? 'fits' : 'off-zone',
         onclick: () => app.changeKind(sel, k.name),
-      }, h('span.dot', { style: { background: swatch(app.engine.preset(k.name)) } }), kindLabel(k.name));
-    // Kinds come grouped by family (verdant, water, arid, giants...).
+      }, h('span.dot', { style: { background: swatch(app.engine.preset(k.name)) } }), kindLabel(k.name),
+      k.famous ? h('span.ref', k.famous) : null);
+    // Kinds come grouped by family (famous, verdant, water, arid, giants...).
     const groups = [];
     for (const k of kinds) {
       const g = k.group ?? 'kinds';
@@ -172,7 +173,7 @@ export class PlanetEditor {
     const sections = [
       h('div.editor-title',
         h('div.big-name', e.name || (isMoon ? 'Unnamed moon' : 'Unnamed world')),
-        h('div.sub', `${kindLabel(e.kind)} · ${Math.round(sb.kelvin)} K · ${zoneOf(sb.kelvin)} orbit`)),
+        h('div.sub', `${app.engine.label(e.kind)} · ${Math.round(sb.kelvin)} K · ${zoneOf(sb.kelvin)} orbit`)),
       h('div.actions',
         button('dice', 'New look', () => app.rerollSelected(), 'primary'),
         button('wand', isMoon ? 'New moon' : 'New world', () => app.newWorldSelected()),

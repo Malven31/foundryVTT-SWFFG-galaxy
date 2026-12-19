@@ -18,7 +18,8 @@ pub struct SunParams {
     /// Radius (units).
     pub radius: f32,
     /// Center x (units from the left edge). Negative values push the star
-    /// partly off-image, as in the reference.
+    /// partly off-image: at `-radius / 2` three quarters of its width are
+    /// off the left edge, and orbits around its center run nearly straight.
     pub x: f32,
     /// Center y (units from the top). Defaults to the orbit line.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -50,8 +51,8 @@ impl Default for SunParams {
         Self {
             seed: 0,
             color: Color::hex("#dabc66").expect("valid color"),
-            radius: 210.0,
-            x: -10.0,
+            radius: 280.0,
+            x: -140.0,
             y: None,
             luminosity: 1.0,
             limb_darkening: 0.08,

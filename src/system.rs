@@ -85,16 +85,20 @@ pub struct Adjust {
     pub clouds: f32,
     pub atmosphere: f32,
     pub lights: f32,
+    /// Multiplies every body's relief shading (`surface.bump`).
+    pub relief: f32,
 }
 
 /// New maps draw planets a quarter larger and moons half again as large as
 /// their own sizes: bodies read well at a glance, and moons hold their own
-/// next to their planet.
+/// next to their planet. Relief is drawn at a third of the bodies' own
+/// strength: seen from afar, surfaces read best with subtle shading.
 impl Default for Adjust {
     fn default() -> Self {
         Self {
             planet_size: 1.25,
             moon_size: 1.55,
+            relief: 0.33,
             ..Self::IDENTITY
         }
     }
@@ -111,13 +115,14 @@ impl Adjust {
         clouds: 1.0,
         atmosphere: 1.0,
         lights: 1.0,
+        relief: 1.0,
     };
 
     pub fn is_identity(&self) -> bool {
         *self == Self::IDENTITY
     }
 
-    /// Applies the color and air adjustments to one body's look.
+    /// Applies the color, air and relief adjustments to one body's look.
     pub fn apply(&self, look: &mut PlanetParams) {
         look.hue_shift += self.hue_shift;
         look.saturation *= self.saturation.max(0.0);
@@ -125,6 +130,7 @@ impl Adjust {
         look.clouds.opacity = (look.clouds.opacity * self.clouds.max(0.0)).clamp(0.0, 1.0);
         look.atmosphere.intensity *= self.atmosphere.max(0.0);
         look.lights.intensity *= self.lights.max(0.0);
+        look.surface.bump *= self.relief.max(0.0);
     }
 }
 

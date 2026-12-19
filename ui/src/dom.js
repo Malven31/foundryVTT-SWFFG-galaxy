@@ -139,6 +139,8 @@ export function openMenu(root, anchor, items) {
   const r = host.getBoundingClientRect();
   menu.style.left = `${Math.min(a.left - r.left, r.width - menu.offsetWidth - 8)}px`;
   menu.style.top = `${a.bottom - r.top + 4}px`;
+  // Long menus scroll inside the window.
+  menu.style.maxHeight = `${Math.max(160, r.bottom - a.bottom - 12)}px`;
   const away = (e) => {
     if (!e.composedPath().includes(menu) && !e.composedPath().includes(anchor)) closeMenus(root);
   };
