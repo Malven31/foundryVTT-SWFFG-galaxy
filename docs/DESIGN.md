@@ -24,7 +24,12 @@ A Foundry VTT module for the Star Wars FFG system: one galaxy scene where the GM
 - Positions inside a grid square: SWGalacticMap when available, otherwise seeded random. SWGalacticMap gives every planet of a system the system's position, main world first (Corellia, Duro, Drall, Selonia…): when the appendix lists several of them as systems, only the first one listed takes the position, the others are placed like systems without data. The GM can drag systems in a "drag mode" (toggle), with the official map as a GM-only reference tile.
 - No random filler systems for now (only the 6,757 canon ones); filler may come later.
 - Hyperspace routes: the five major routes (Perlemian, Corellian Run, Corellian Trade Spine, Rimma, Hydian Way) entered by hand from the official map; minor routes later (Wookieepedia, CC BY-SA, separate data file with attribution). GM homebrew on top.
+  - Shipped in `module/data/routes.json` as ordered lists of system IDs only (no traced coordinates); systems the appendix does not list (The Wheel, Minos Cluster…) are left out. Names are translated in the interface (`RouteNames`; French names from the French rulebooks, "Course Corellienne" not found in them).
+  - At import, the systems of the major routes line up on them: a system without a trusted position goes on the straight line between the nearest trusted ones, spaced as their guessed positions were, and kept inside its own square. SWGalacticMap positions are trusted unless they make a route double back (a turn sharper than 100°): the worst is then treated as a guess too, one at a time, until no route does. Route ends, junctions (systems on two routes) and GM-moved systems always stay. Systems that keep their SWGalacticMap position are flagged `p`.
+  - Drawn as a smooth line (centripetal Catmull–Rom) through their systems, names along the line when zoomed in. The GM edits a route by clicking systems on the map (route editor), and draws homebrew routes the same way; major routes keep their name, and can be restored as shipped.
 - Sector borders: computed from the systems of each sector (merged zones, smoothed); GM can edit and add homebrew sectors. Revealed per player like routes.
+  - Computation (`galaxy/sectors.js`, in the client, cached until a system moves or changes sector): each cell of a fine raster (0.04 square) belongs to the sector of the nearest system within 0.45 square (systems without a sector claim nothing), then the edges between cells of different sectors, or between a sector and empty space, are chained, smoothed (Chaikin) and simplified.
+  - The GM edits borders by changing systems: a system's sector is set in its reveal dialog; a new name makes a homebrew sector. The GM sees every border (faint where no player knows the sector); players see the sectors they know. Borders fade in when zoomed in.
 - Principle: general data from official sources, GM homebrew on top.
 
 ## Generation
@@ -46,9 +51,11 @@ A Foundry VTT module for the Star Wars FFG system: one galaxy scene where the GM
 
 Foundry sends world documents to every client; hidden data is hidden in the interface only, and a player could read it from the console. Accepted.
 
-- One "Galaxy" journal entry per world, created by the module and owned by the GM. Its flags hold the systems list, routes, sectors, markers and settings (about 1 MB).
+- One "Galaxy" journal entry per world, created by the module and owned by the GM. Its flags hold the systems list, routes, markers and settings (about 1 MB); sectors are the systems' `s` field.
+  - `routes`: `{id: {n: name, sys: [system ids], c?: color, major?: 1}}`; `routesShipped: 1` once the major routes were added (routes the GM deletes stay deleted).
+  - `markers`: `{id: {k: kind, n: name, d?: text, sys?: system id, x?, y?: grid squares, img?: icon, j?: journal uuid, all?: 1}}`.
 - Each frozen system is a page of that journal: flags for settings and game data, page text for the GM's lore.
-- Player knowledge: in each player's User flags.
+- Player knowledge: in each player's User flags (players may update their own, so they load datapads themselves): `known` (system levels), `bodies` (body names learned), `routes`, `sectors` (sector keys, slugs of the names) and `markers`, each `{key: 1}`.
 - System pictures: webp files in `worlds/<world>/galaxy/`, rendered once by the GM's client when the system is first revealed. GM previews of unseen systems are rendered live and not saved.
 - Export / import of the whole galaxy as JSON (backup, moving to another world).
 
@@ -57,7 +64,9 @@ Foundry sends world documents to every client; hidden data is hidden in the inte
 - Per player. The GM can reveal to all players at once. Ship knowledge (navigation computer) comes later.
 - Levels per player and system: **unknown** (not shown), **located** (dot and name), **charted** (system window with bodies, names hidden until visited or revealed), **detailed** (names, game data, lore; per body). GM notes are never shown to players.
 - Crew of a ship = every player with at least Observer permission on its vehicle actor.
-- Datapads: SWFFG gear items carrying systems (with level), body names, routes and markers. On a character or in a ship's cargo, anyone with Observer permission on that actor can load it into their own map. Loading never lowers knowledge.
+- Datapads: SWFFG gear items carrying systems (with level), routes, markers and the borders of their systems' sectors (body names later). On a character or in a ship's cargo, anyone with Observer permission on the item (inherited from its actor) can load it into their own map, from the item sheet. Loading never lowers knowledge.
+  - The GM makes a gear item a datapad with the "Datapad" button of its sheet's title bar, and fills it in the datapad editor: name search, picking on the galaxy map, a whole sector, or what a player knows. Stored in the item's flags: `datapad = {sys: [[id, level]], routes: [ids], markers: [ids], sectors: 1}`.
+- A system's reveal dialog (GM) also sets who knows its sector's borders and each route through it, and the system's sector.
 - Common knowledge: a shipped list of names (about 150 systems located for everyone, about 20 hubs charted with names, the five major routes), editable by the GM before applying, applied automatically to new players. The same list marks "important" systems for labels.
 - GM tools: bulk reveal by region, sector, route or distance; a "who knows this" panel per system; a "view as player X" switch on the galaxy map.
 
@@ -89,6 +98,10 @@ Foundry sends world documents to every client; hidden data is hidden in the inte
 ## Markers
 
 Module markers (not Foundry notes), on a system or anywhere: objective, waypoint, danger, rumour or custom icon; visible to chosen players; optional journal link; also listed in the system window.
+
+- The GM's "Markers" tool: a click on a system places a marker on it (it follows the system), a click elsewhere places a free one; dragging moves one. Ctrl + right-click a marker, or click it with the tool, to edit it. "New marker" in a system window adds one there.
+- A marker is a tinted disc with its kind's icon, above left of its system's dot. Hovering shows its name, kind, text and (GM) who sees it. A player's click opens its linked journal, if they may see that journal.
+- Visible to all players, or to the chosen ones (`markers` in their User flags; datapads can carry markers too).
 
 ## Build order
 

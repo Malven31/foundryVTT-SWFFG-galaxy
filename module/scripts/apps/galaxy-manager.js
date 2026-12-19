@@ -1,18 +1,22 @@
 // The GM's galaxy manager: import the official appendix (and optionally
 // SWGalacticMap's planets.json), create the galaxy scene, place the reference
-// map, give common knowledge to the players.
+// map, manage the hyperspace routes, give common knowledge to the players.
 
 import { MODULE } from '../constants.js';
 import { normalizeEntries, parseAppendix } from '../import/appendix.js';
 import { enrichFromSWGalacticMap } from '../import/swgalacticmap.js';
 import { buildSystems, hashSeed } from '../galaxy/build.js';
-import { applyCommonKnowledge, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
+import { applyCommonKnowledge, knownSet, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
+import { addShippedRoutes, deleteRoute, routeName, routes as galaxyRoutes, shippedRouteLists } from '../galaxy/routes.js';
 import { createGalaxyScene, galaxyScene, referenceTile, setReferenceMap } from '../galaxy/scene.js';
-import { meta as galaxyMeta, saveImport, systems as galaxySystems } from '../galaxy/store.js';
+import { CHANGED_HOOK, meta as galaxyMeta, saveImport, systems as galaxySystems } from '../galaxy/store.js';
+import { openRouteEditor } from './route-editor.js';
 
 const t = (key, data) => (data ? game.i18n.format(`SWFFG_GALAXY.${key}`, data) : game.i18n.localize(`SWFFG_GALAXY.${key}`));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const GENERATION = 1; // bump when the import or placement rules change
+// Bump when the import or placement rules change. 2: systems lined up on the major routes.
+const GENERATION = 2;
+const hex = (c) => `#${(c ?? 0).toString(16).padStart(6, '0')}`;
 
 let instance = null;
 
@@ -50,8 +54,28 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
       scene: GalaxyManager.#onScene,
       reference: GalaxyManager.#onReference,
       common: GalaxyManager.#onCommon,
+      newRoute: () => openRouteEditor(),
+      editRoute: (_event, target) => openRouteEditor(target.dataset.id),
+      deleteRoute: GalaxyManager.#onDeleteRoute,
+      restoreRoutes: GalaxyManager.#onRestoreRoutes,
     },
   };
+
+  #hook = null;
+
+  _onFirstRender(context, options) {
+    super._onFirstRender?.(context, options);
+    // The route list follows the galaxy (the route editor saves while this is open).
+    this.#hook = Hooks.on(CHANGED_HOOK, (change) => {
+      if (change && ('routes' in change || 'meta' in change || change.systems === null)) this.render();
+    });
+  }
+
+  _onClose(options) {
+    Hooks.off(CHANGED_HOOK, this.#hook);
+    this.#hook = null;
+    super._onClose?.(options);
+  }
 
   async _renderHTML() {
     await loadCommonKnowledge();
@@ -61,9 +85,11 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
     const status = m
       ? t('Manager.Status', { count: count.toLocaleString(), seed: m.masterSeed, date: new Date(m.importedAt).toLocaleString(), enriched: m.enriched ?? 0 })
       : t('Manager.NoGalaxy');
+    const outdated = m && (m.version ?? 1) < GENERATION ? `<p class="notification warning">${esc(t('Manager.Outdated'))}</p>` : '';
     return `
       <section class="swffg-galaxy-manager-body">
         <p class="status-line">${esc(status)}</p>
+        ${outdated}
         <fieldset>
           <legend>${esc(t('Manager.ImportTitle'))}</legend>
           <p class="hint">${t('Manager.ImportHint')}</p>
@@ -84,6 +110,7 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
           <div class="form-group"><label>${esc(t('Manager.ReferenceFile'))}</label><input type="file" name="reference" accept="image/*"></div>
           <button type="button" data-action="reference" ${scene ? '' : 'disabled'}><i class="fas fa-crosshairs"></i> ${esc(t(referenceTile(scene) ? 'Manager.ReferenceReplace' : 'Manager.ReferencePlace'))}</button>
         </fieldset>
+        ${m ? this.#routesHTML() : ''}
         <fieldset>
           <legend>${esc(t('Manager.CommonTitle'))}</legend>
           <p class="hint">${esc(t('Manager.CommonHint'))}</p>
@@ -94,6 +121,34 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
 
   _replaceHTML(result, content) {
     content.innerHTML = result;
+  }
+
+  /** The hyperspace routes: each with its color, systems and the players who know it. */
+  #routesHTML() {
+    const users = players();
+    const rows = Object.entries(galaxyRoutes())
+      .sort(([a, ra], [b, rb]) => (rb.major ?? 0) - (ra.major ?? 0) || routeName(a, ra).localeCompare(routeName(b, rb)))
+      .map(([id, r]) => {
+        const knownBy = users.filter((u) => knownSet(u, 'routes')[id]).length;
+        const color = r.c ?? (r.major ? 0xf2f6ff : 0x8fd0ff);
+        return `<li>
+          <span class="swatch" style="background:${hex(color)}"></span>
+          <span class="name">${esc(routeName(id, r))}${r.major ? ` <small>${esc(t('Routes.Major'))}</small>` : ''}</span>
+          <span class="count">${esc(`${t('Routes.Systems', { n: r.sys?.length ?? 0 })} · ${knownBy > 1 ? t('Routes.KnownBy', { n: knownBy }) : t(knownBy ? 'Routes.KnownByOne' : 'Routes.KnownByNone')}`)}</span>
+          <button type="button" class="icon fas fa-pen" data-action="editRoute" data-id="${esc(id)}" data-tooltip="${esc(t('Routes.Edit'))}"></button>
+          <button type="button" class="icon fas fa-trash" data-action="deleteRoute" data-id="${esc(id)}" data-tooltip="${esc(t('Routes.Delete'))}"></button>
+        </li>`;
+      })
+      .join('');
+    return `<fieldset class="routes">
+        <legend>${esc(t('Routes.Title'))}</legend>
+        <p class="hint">${esc(t('Routes.Hint'))}</p>
+        <ul class="route-list">${rows || `<li class="empty">${esc(t('Routes.None'))}</li>`}</ul>
+        <div class="buttons">
+          <button type="button" data-action="newRoute"><i class="fas fa-route"></i> ${esc(t('Routes.New'))}</button>
+          <button type="button" data-action="restoreRoutes"><i class="fas fa-rotate-left"></i> ${esc(t('Routes.Restore'))}</button>
+        </div>
+      </fieldset>`;
   }
 
   #progress(text) {
@@ -120,7 +175,10 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
       if (entries.length < 100) throw new Error(t('Manager.NotAppendix'));
       let enrich = { matched: 0, placed: 0 };
       if (planetsFile) enrich = enrichFromSWGalacticMap(entries, JSON.parse(await planetsFile.text()));
-      const built = buildSystems(entries, { masterSeed });
+      // Positions the GM set stay; the systems of the major routes line up on them.
+      const fixed = {};
+      for (const [id, s] of Object.entries(galaxySystems())) if (s.m) fixed[id] = { x: s.x, y: s.y };
+      const built = buildSystems(entries, { masterSeed, routes: await shippedRouteLists(), fixed });
       this.#progress(t('Manager.Saving'));
       await saveImport(built, {
         version: GENERATION,
@@ -131,6 +189,7 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
         placed: enrich.placed,
         sources: { appendix: pdf.name, planets: planetsFile?.name ?? null },
       });
+      await addShippedRoutes();
       if (problems.length) console.warn(`${MODULE} | appendix lines not read:`, problems);
       ui.notifications.info(t('Manager.Imported', { count: entries.length.toLocaleString(), matched: enrich.matched }));
       this.render();
@@ -167,7 +226,29 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
 
   static async #onCommon() {
     const users = players();
-    const changed = await applyCommonKnowledge(users, galaxySystems());
+    const changed = await applyCommonKnowledge(users, galaxySystems(), galaxyRoutes());
     ui.notifications.info(t('Manager.CommonDone', { count: changed }));
+  }
+
+  static async #onDeleteRoute(_event, target) {
+    const id = target.dataset.id;
+    const name = routeName(id);
+    const confirmed = await foundry.applications.api.DialogV2.confirm({
+      window: { title: t('Routes.Delete') },
+      content: `<p>${esc(t('Routes.DeleteConfirm', { name }))}</p>`,
+      rejectClose: false,
+    });
+    if (confirmed) await deleteRoute(id);
+  }
+
+  static async #onRestoreRoutes() {
+    const confirmed = await foundry.applications.api.DialogV2.confirm({
+      window: { title: t('Routes.Restore') },
+      content: `<p>${esc(t('Routes.RestoreConfirm'))}</p>`,
+      rejectClose: false,
+    });
+    if (!confirmed) return;
+    const count = await addShippedRoutes({ restore: true });
+    ui.notifications.info(t('Routes.Restored', { count }));
   }
 }

@@ -1,5 +1,6 @@
 {
- "about": "Common knowledge: systems every character knows (1 = located, 2 = charted). Also marks important systems for labels. Names only; positions come from the imported appendix.",
+ "about": "Common knowledge: systems every character knows (1 = located, 2 = charted), and the major hyperspace routes (ids from routes.json). Also marks important systems for labels. Names only; positions come from the imported appendix.",
+ "routes": ["perlemian", "corellian-run", "corellian-trade-spine", "rimma", "hydian-way"],
  "systems": {
   "coruscant": 2,
   "corellia": 2,

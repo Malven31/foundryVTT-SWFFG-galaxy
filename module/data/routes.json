@@ -1,0 +1,26 @@
+{
+  "about": "The five major hyperspace routes: for each, the systems it passes through, in order (system ids from the imported appendix). Names only; positions come from the imported galaxy, and the drawn line runs through them. Read from the published galaxy map; the GM can edit them and add their own.",
+  "version": 1,
+  "routes": {
+    "perlemian": {
+      "n": "Perlemian Trade Route",
+      "sys": ["coruscant", "brentaal", "uveron", "raithal", "vurdon-ka", "tirahnn", "taanab", "gizer", "lantillies", "shantipole", "lateron", "ringo-vinda", "del-zennis", "centares", "anaxes", "lianna", "desevro", "quermia", "barton", "drahgor"]
+    },
+    "corellian-run": {
+      "n": "Corellian Run",
+      "sys": ["coruscant", "corellia", "tinnel", "loronar", "byblos", "abednedo", "denon", "allanteen", "milagro", "new-cov", "druckenwell", "mon-gazza", "christophsis", "arkanis", "ryloth", "ab-dalis", "wrea"]
+    },
+    "corellian-trade-spine": {
+      "n": "Corellian Trade Spine",
+      "sys": ["corellia", "nantoon", "foless", "bestine", "yagdhul", "roona", "cymoon", "kinyen", "blutopia", "bomis-koori", "kriselist", "geptish", "mugaar", "gerrenthum", "bespin", "isde-naha", "trenchenovu", "manpha", "zastiga", "terminus"]
+    },
+    "rimma": {
+      "n": "Rimma Trade Route",
+      "sys": ["abregado", "giju", "ghorman", "thyferra", "yagdhul", "wroona", "vandelhelm", "steergard", "vondarc", "najan-rovi", "sullust", "parwa", "eriadu", "clakdor", "triton", "sluis-van", "seatos", "tarabba-prime", "elrood", "kennerla", "septra", "kalshebbol"]
+    },
+    "hydian-way": {
+      "n": "Hydian Way",
+      "sys": ["bonadan", "cadomai", "ruuria", "ferrix", "jelucan", "targyon", "toprawa", "celanon", "botajef", "spellhaus", "bandomeer", "otors-hub", "corsin", "dassem", "bogden", "hevurion", "champala", "uviuy-exen", "coto-xana", "brentaal", "fedalle", "trellen", "glavis", "exodeen", "suntilla", "korbori", "candovant", "mardona", "denon", "chardaan", "pax", "malastare", "orish", "eriadu", "atravis", "terminus", "imynusoph"]
+    }
+  }
+}

@@ -58,6 +58,16 @@ export function registerGalaxySettings() {
     onChange: () => applyBackgroundLook(),
   });
   Hooks.on('canvasReady', () => applyBackgroundLook());
+  // Shown or hidden with the galaxy controls' switches (for this user only).
+  for (const key of ['showRoutes', 'showSectors']) {
+    game.settings.register(MODULE, key, {
+      scope: 'client',
+      config: false,
+      type: Boolean,
+      default: true,
+      onChange: () => canvas?.swffgGalaxy?.view?.build(),
+    });
+  }
 
   // Ctrl + F (Cmd + F on Mac) searches the galaxy map; elsewhere the key is
   // left to the browser.
@@ -98,8 +108,12 @@ const SHORTCUTS = [
   ['RightDrag', 'Pan', false],
   ['Hover', 'Card', false],
   ['LeftClick', 'Open', false],
+  ['MarkerClick', 'OpenMarker', false],
   ['CtrlRightClick', 'Reveal', true],
   ['MoveDrag', 'Move', true],
+  ['MarkerTool', 'PlaceMarker', true],
+  ['MarkerDrag', 'MoveMarker', true],
+  ['RouteTool', 'DrawRoute', true],
   ['ShipDrop', 'Arrive', true],
   ['ShipOrbit', 'Orbit', true],
 ];

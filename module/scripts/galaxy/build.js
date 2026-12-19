@@ -135,19 +135,118 @@ export function placeSystems(entries, masterSeed) {
 }
 
 const round = (v) => Math.round(v * 1000) / 1000;
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const SHARP = (100 * Math.PI) / 180; // a route turning more than this at a system doubles back
+
+/** How much a line turns at `q`, coming from `p` and going on to `n` (radians, 0..π). */
+function turnAt(p, q, n) {
+  const d = Math.abs(Math.atan2(n.y - q.y, n.x - q.x) - Math.atan2(q.y - p.y, q.x - p.x));
+  return d > Math.PI ? 2 * Math.PI - d : d;
+}
+
+/**
+ * Puts the systems of each route on its line, as on the published map. A
+ * member whose position is a guess (not in `reliable`) moves onto the
+ * straight line between the nearest reliable members on either side (or the
+ * route's ends), in order and spaced as their guessed positions were, then is
+ * kept inside its own square. A system on several routes follows the first
+ * one; later routes then pass through it.
+ *
+ * `reliable` positions come from SWGalacticMap (Legends), which does not
+ * always agree with the published map: where one makes a route double back,
+ * it is treated as a guess too, the worst first, until no route does. Route
+ * ends, junctions and the positions in `keep` (set by the GM) always stay.
+ * Mutates the entries; returns the ids whose positions stayed reliable.
+ */
+export function alignOnRoutes(entries, routes, reliable, keep = []) {
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  const lists = routes.map((ids) => ids.map((id) => byId.get(id)).filter(Boolean)).filter((m) => m.length >= 3);
+  const original = new Map();
+  const onRoutes = new Map(); // id -> number of routes through it
+  for (const members of lists) {
+    for (const e of members) {
+      original.set(e.id, [e.x, e.y]);
+      onRoutes.set(e.id, (onRoutes.get(e.id) ?? 0) + 1);
+    }
+  }
+  const trusted = new Set(reliable);
+  const kept = new Set(keep);
+  for (let pass = 0; pass <= original.size; pass++) {
+    for (const [id, [x, y]] of original) Object.assign(byId.get(id), { x, y });
+    lineUp(lists, trusted);
+    let worst = null;
+    let worstTurn = SHARP;
+    for (const members of lists) {
+      for (let i = 1; i < members.length - 1; i++) {
+        const e = members[i];
+        if (!trusted.has(e.id) || kept.has(e.id) || onRoutes.get(e.id) > 1) continue;
+        const turn = turnAt(members[i - 1], e, members[i + 1]);
+        if (turn > worstTurn) [worst, worstTurn] = [e.id, turn];
+      }
+    }
+    if (!worst) break;
+    trusted.delete(worst);
+  }
+  return trusted;
+}
+
+/** One pass of alignOnRoutes: places the members not in `trusted`. */
+function lineUp(lists, trusted) {
+  const placed = new Set(trusted);
+  for (const members of lists) {
+    const last = members.length - 1;
+    const anchor = members.map((e, i) => i === 0 || i === last || placed.has(e.id));
+    let from = 0;
+    for (let to = 1; to <= last; to++) {
+      if (!anchor[to]) continue;
+      const a = members[from];
+      const b = members[to];
+      // Where each one in between lies along the guessed path, from 0 to 1.
+      const steps = [0];
+      for (let k = from + 1; k <= to; k++) {
+        const p = members[k - 1];
+        const q = members[k];
+        steps.push(steps.at(-1) + Math.hypot(q.x - p.x, q.y - p.y));
+      }
+      const total = steps.at(-1) || 1;
+      for (let k = from + 1; k < to; k++) {
+        const e = members[k];
+        const f = steps[k - from] / total;
+        e.x = clamp(a.x + (b.x - a.x) * f, e.col + MARGIN, e.col + 1 - MARGIN);
+        e.y = clamp(a.y + (b.y - a.y) * f, e.row + MARGIN, e.row + 1 - MARGIN);
+      }
+      from = to;
+    }
+    for (const e of members) placed.add(e.id);
+  }
+}
 
 /**
  * The galaxy's systems from normalized (and possibly enriched) entries:
- * {[id]: {n, s, ss, r, g, x, y, ind?, sw?}}.
+ * {[id]: {n, s, ss, r, g, x, y, ind?, sw?, p?}}. `p` marks a position from
+ * SWGalacticMap. `routes` (lists of ids) line their systems up; `fixed`
+ * ({id: {x, y}}) are positions the GM set, which stay.
  */
-export function buildSystems(entries, { masterSeed }) {
+export function buildSystems(entries, { masterSeed, routes = [], fixed = {} }) {
   assignIds(entries);
   placeSystems(entries, masterSeed);
+  const reliable = [];
+  const keep = [];
+  for (const e of entries) {
+    const f = fixed[e.id];
+    if (f) {
+      [e.x, e.y] = [f.x, f.y];
+      keep.push(e.id);
+    }
+    if (f || e.sub) reliable.push(e.id);
+  }
+  const trusted = alignOnRoutes(entries, routes, reliable, keep);
   const systems = {};
   for (const e of entries) {
     const rec = { n: e.name, s: e.sector, ss: e.subsector, r: e.region, g: e.grid, x: round(e.x), y: round(e.y) };
     if (e.independent) rec.ind = 1;
     if (e.sw) rec.sw = e.sw;
+    if (e.sub && trusted.has(e.id)) rec.p = 1;
     systems[e.id] = rec;
   }
   return systems;

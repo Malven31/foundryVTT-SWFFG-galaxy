@@ -1,17 +1,25 @@
 // The galaxy layer, on the galaxy scene only: system dots, their labels and
-// the C–W / 1–21 grid, drawn in the primary canvas group between drawings and
-// tokens (so ship tokens stay on top); a hover card; GM tools (move systems
-// with the "move" tool, Ctrl + right-click to reveal). The shortcuts are
-// listed in the module settings (settings.js): keep both in step.
+// the C–W / 1–21 grid, sector borders, hyperspace routes and markers, drawn
+// in the primary canvas group between drawings and tokens (so ship tokens
+// stay on top); a hover card; GM tools (move systems with the "move" tool,
+// place markers with the "markers" tool, draw routes, Ctrl + right-click to
+// reveal). The shortcuts are listed in the module settings (settings.js):
+// keep both in step.
 //
-// Players see the systems they know (level >= located). The GM sees every
-// system, dimmed when no player knows it.
+// Players see the systems they know (level >= located), and the routes,
+// sectors and markers they know. The GM sees everything, dimmed where no
+// player knows it.
 
 import { GRID, LEVEL_KEYS, LEVELS, MODULE } from '../constants.js';
-import { fameRank, knowledgeOf, isImportant, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
+import { fameRank, knowledgeOf, knownByAnyPlayer, knownSet, isImportant, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
+import { MARKER_KINDS, canSee, markerIcon, markerPlace, markerTint, markers as galaxyMarkers, moveMarker, openMarkerLink } from '../galaxy/markers.js';
+import { labelSpots, routeName, routes as galaxyRoutes, smoothPath } from '../galaxy/routes.js';
 import { fromCanvas, isGalaxyScene, pxPerSquare, toCanvas } from '../galaxy/scene.js';
+import { sectorBorders } from '../galaxy/sectors.js';
 import { CHANGED_HOOK, systems as galaxySystems, updateSystems } from '../galaxy/store.js';
+import { openMarkerDialog } from '../apps/marker-dialog.js';
 import { openRevealDialog } from '../apps/reveal-dialog.js';
+import { openRouteEditor } from '../apps/route-editor.js';
 import { closeSystemSearch, openSystemSearch } from '../apps/system-search.js';
 import { openSystemWindow } from '../apps/system-window.js';
 import { SmoothZoom } from './smooth-zoom.js';
@@ -36,6 +44,18 @@ const GROW_FROM = 0.8; // …growing from (or shrinking to) this share of their 
 const HOLD = 0.8; // a shown label keeps its place while this share of it is free
 /** Labels grow slowly with the zoom: their size at a grid square of `sq` screen pixels. */
 const labelGrowth = (sq) => Math.min(1.35, Math.max(0.85, (sq / 170) ** 0.2));
+
+const MAJOR_ROUTE_COLOR = 0xf2f6ff; // the five major routes
+const ROUTE_COLOR = 0x8fd0ff; // other routes, unless the GM chose a color
+const ROUTE_WIDTH = { major: 3, other: 2 }; // screen pixels
+const ROUTE_LABEL_EVERY = 4; // grid squares between two names along a route
+const ROUTE_LABEL_ZOOM = 45; // route names show once a grid square is this many screen pixels wide
+const SECTOR_COLOR = 0xb4c2ff;
+const SECTOR_ZOOM = [60, 130]; // sector borders fade in between these grid square sizes
+const SECTOR_LABEL_ZOOM = 150; // sector names from this size on
+const MARKER_PX = 24; // marker size on screen
+const MARKER_TEX = 64; // marker texture size
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 /** Dot colors by region (the module's own palette). */
 export const REGION_COLORS = {
@@ -88,6 +108,31 @@ export class GalaxyLayer extends InteractionLayer {
           onClick: () => openSystemSearch(),
         },
         { name: 'move', title: 'SWFFG_GALAXY.Controls.Move', icon: 'fas fa-up-down-left-right', visible: gm },
+        { name: 'markers', title: 'SWFFG_GALAXY.Controls.Markers', icon: 'fas fa-location-dot', visible: gm },
+        {
+          name: 'route',
+          title: 'SWFFG_GALAXY.Controls.Route',
+          icon: 'fas fa-route',
+          button: true,
+          visible: gm,
+          onClick: () => openRouteEditor(),
+        },
+        {
+          name: 'showRoutes',
+          title: 'SWFFG_GALAXY.Controls.ShowRoutes',
+          icon: 'fas fa-bezier-curve',
+          toggle: true,
+          active: game.settings.get(MODULE, 'showRoutes'),
+          onClick: (active) => game.settings.set(MODULE, 'showRoutes', active),
+        },
+        {
+          name: 'showSectors',
+          title: 'SWFFG_GALAXY.Controls.ShowSectors',
+          icon: 'fas fa-draw-polygon',
+          toggle: true,
+          active: game.settings.get(MODULE, 'showSectors'),
+          onClick: (active) => game.settings.set(MODULE, 'showSectors', active),
+        },
         {
           name: 'reference',
           title: 'SWFFG_GALAXY.Controls.Reference',
@@ -159,59 +204,99 @@ export class GalaxyLayer extends InteractionLayer {
 
   /* Clicks and drags reach the layer while it is the active one. */
 
+  #point(event) {
+    return event.interactionData?.origin ?? event.getLocalPosition(canvas.stage);
+  }
+
   #hitAt(event) {
-    const p = event.interactionData?.origin ?? event.getLocalPosition(canvas.stage);
+    const p = this.#point(event);
     return this.view?.hitTest(p.x, p.y) ?? null;
   }
 
+  #markerAt(event) {
+    const p = this.#point(event);
+    return this.view?.markerAt(p.x, p.y) ?? null;
+  }
+
   _onClickLeft(event) {
+    const gm = game.user.isGM;
+    const tool = game.activeTool;
+    // Markers lie over systems: they answer first.
+    const markerId = this.#markerAt(event);
+    if (markerId) {
+      if (gm && tool === 'markers') return openMarkerDialog({ id: markerId });
+      return openMarkerLink(galaxyMarkers()[markerId]);
+    }
     const id = this.#hitAt(event);
+    if (gm && tool === 'markers') {
+      if (id) return openMarkerDialog({ sys: id });
+      const g = fromCanvas(this.#point(event).x, this.#point(event).y);
+      return openMarkerDialog({ at: { x: round3(g.x), y: round3(g.y) } });
+    }
     this.view?.select(id);
     if (!id) return;
-    Hooks.callAll('swffgGalaxy.systemClicked', id, event);
-    if (game.activeTool === 'inspect') openSystemWindow(id);
+    // A listener returning false takes the click (the route editor, a datapad being filled).
+    if (Hooks.call('swffgGalaxy.systemClicked', id, event) === false) return;
+    if (tool === 'inspect') openSystemWindow(id);
   }
 
   _onClickRight(event) {
     // Foundry sends the right-click as soon as the button goes down, before it
     // knows whether a pan follows: Ctrl (Cmd on Mac) marks the intent.
     if (!game.user.isGM || !game.keyboard.isModifierActive(KeyboardManager.MODIFIER_KEYS.CONTROL)) return;
+    const markerId = this.#markerAt(event);
+    if (markerId) return openMarkerDialog({ id: markerId });
     const id = this.#hitAt(event);
     if (id) openRevealDialog([id]);
   }
 
   _canDragLeftStart(user, event) {
-    return user.isGM && game.activeTool === 'move' && !!this.#hitAt(event);
+    if (!user.isGM) return false;
+    if (game.activeTool === 'markers') return !!this.#markerAt(event);
+    return game.activeTool === 'move' && !!this.#hitAt(event);
   }
 
   _onDragLeftStart(event) {
-    this.#dragging = this.#hitAt(event);
+    this.#dragging = game.activeTool === 'markers' ? { marker: this.#markerAt(event) } : { system: this.#hitAt(event) };
   }
 
   _onDragLeftMove(event) {
-    if (!this.#dragging) return;
+    const d = this.#dragging;
+    if (!d) return;
     const p = event.interactionData.destination;
-    this.view?.placeEntry(this.#dragging, p.x, p.y);
+    if (d.marker) this.view?.dragMarker(d.marker, p.x, p.y);
+    else if (d.system) this.view?.placeEntry(d.system, p.x, p.y);
   }
 
   async _onDragLeftDrop(event) {
-    const id = this.#dragging;
+    const d = this.#dragging;
     this.#dragging = null;
-    if (!id) return;
+    if (!d) return;
     const p = event.interactionData.destination;
     const g = fromCanvas(p.x, p.y);
+    // A marker dropped on a system follows it; elsewhere it stays put.
+    if (d.marker) {
+      const sys = this.view?.hitTest(p.x, p.y);
+      await moveMarker(d.marker, sys ? { sys } : { x: round3(g.x), y: round3(g.y) });
+      return this.view?.refresh();
+    }
+    const id = d.system;
+    if (!id) return;
     const sys = galaxySystems()[id];
-    const round = (v) => Math.round(v * 1000) / 1000;
-    await updateSystems({ [id]: { x: round(g.x), y: round(g.y), m: 1 } });
+    await updateSystems({ [id]: { x: round3(g.x), y: round3(g.y), m: 1 } });
     const square = `${String.fromCharCode(65 + Math.floor(g.x))}-${Math.floor(g.y) + 1}`;
     if (sys && square !== sys.g) ui.notifications.warn(game.i18n.format('SWFFG_GALAXY.Layer.OutsideSquare', { name: sys.n, grid: sys.g }));
   }
 
   _onDragLeftCancel(event) {
-    if (this.#dragging) this.view?.resetEntry(this.#dragging);
+    const d = this.#dragging;
     this.#dragging = null;
+    if (d?.system) this.view?.resetEntry(d.system);
+    else if (d?.marker) this.view?.refresh();
   }
 }
+
+const round3 = (v) => Math.round(v * 1000) / 1000;
 
 /* -------------------------------------------- */
 
@@ -228,8 +313,13 @@ class GalaxyView extends PIXI.Container {
   buckets = new Map(); // half-square cell -> [entry]
   labelCount = 0;
   selected = null;
+  routeLines = []; // {id, path (canvas pixels), color, major, dim, labels}
+  sectorNames = []; // {label, key, dim, x, y, w}
+  markerEntries = new Map(); // id -> {id, m, c (container), px, py, sys, slot, r}
+  draft = null; // the route being drawn: {sys: [ids], color}
   #queued = false;
   #fading = new Set(); // entries whose label is fading in or out
+  #sectorsQueued = null;
   #tick;
   #onMove;
   #onLeave;
@@ -242,10 +332,17 @@ class GalaxyView extends PIXI.Container {
     this.eventMode = 'none';
     this.grid = this.addChild(new PIXI.Graphics());
     this.gridLabels = this.addChild(new PIXI.Container());
+    this.sectorLines = this.addChild(new PIXI.Graphics()); // sectors some player knows (all, for a player)
+    this.sectorLinesDim = this.addChild(new PIXI.Graphics()); // GM: sectors nobody knows
+    this.sectorLabels = this.addChild(new PIXI.Container());
+    this.routes = this.addChild(new PIXI.Graphics());
+    this.routeLabels = this.addChild(new PIXI.Container());
     this.dots = this.addChild(new PIXI.Container());
     this.labels = this.addChild(new PIXI.Container());
+    this.markerLayer = this.addChild(new PIXI.Container());
     this.ring = this.addChild(new PIXI.Graphics());
     this.dotTexture = makeDotTexture();
+    this.markerTexture = makeMarkerTexture();
     this.#card = document.createElement('div');
     this.#card.className = 'swffg-galaxy-card';
     this.#card.hidden = true;
@@ -262,6 +359,7 @@ class GalaxyView extends PIXI.Container {
 
   dispose() {
     canvas.app?.ticker?.remove(this.#tick);
+    clearTimeout(this.#sectorsQueued);
     this.#fading.clear();
     canvas.app?.view?.removeEventListener('pointermove', this.#onMove);
     canvas.app?.view?.removeEventListener('pointerleave', this.#onLeave);
@@ -271,6 +369,7 @@ class GalaxyView extends PIXI.Container {
       this.destroy({ children: true });
     }
     this.dotTexture.destroy(true);
+    this.markerTexture.destroy(true);
   }
 
   /** What this client may see: GM everything; a player what they know. */
@@ -284,18 +383,19 @@ class GalaxyView extends PIXI.Container {
     return { gm: false, levels: knowledgeOf(game.user) };
   }
 
-  /** (Re)builds dots, grid and labels from the galaxy data. */
+  /** (Re)builds everything from the galaxy data. */
   build() {
     if (this.destroyed) return;
     const all = galaxySystems();
     const viewer = this.#viewer();
-    ensureFont(all);
+    ensureFont(all, this.#extraNames());
     this.dots.removeChildren().forEach((c) => c.destroy());
     this.labels.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.#fading.clear();
     this.entries.clear();
     this.buckets.clear();
     this.labelCount = 0;
+    this.#card.dataset.id = ''; // its text is made again on the next hover
     for (const [id, sys] of Object.entries(all)) {
       const level = viewer.levels[id] ?? LEVELS.UNKNOWN;
       if (!viewer.gm && level < LEVELS.LOCATED) continue;
@@ -314,13 +414,37 @@ class GalaxyView extends PIXI.Container {
     const byRank = (a, b) => (rank.get(a.id) === rank.get(b.id) ? 0 : rank.get(a.id) < rank.get(b.id) ? -1 : 1);
     this.order = [...this.entries.values()].sort((a, b) => a.tier - b.tier || byRank(a, b) || b.level - a.level);
     this.#drawGrid();
+    this.#buildSectors();
+    this.#buildRoutes();
+    this.#buildMarkers();
     if (this.selected && !this.entries.has(this.selected)) this.selected = null;
     this.refresh();
   }
 
-  /** Galaxy data changed: move what moved, rebuild otherwise. */
+  /** Names drawn besides the systems': routes and sectors (for the label fonts). */
+  #extraNames() {
+    const names = Object.entries(galaxyRoutes()).map(([id, r]) => routeName(id, r));
+    if (this.draft?.name) names.push(this.draft.name);
+    return names;
+  }
+
+  /**
+   * Galaxy data changed: redraw routes or markers alone, move the systems
+   * that moved, rebuild otherwise.
+   */
   onGalaxyChange(change) {
-    const changed = change?.systems;
+    const keys = Object.keys(change ?? {});
+    const partial = keys.length > 0 && keys.every((k) => ['systems', 'routes', 'markers'].includes(k));
+    if (!partial || ensureFont(galaxySystems(), this.#extraNames())) return this.build();
+    if (change.systems !== undefined && !this.#moveSystems(change.systems)) return this.build();
+    if (change.routes || change.systems) this.#buildRoutes();
+    if (change.markers || change.systems) this.#buildMarkers();
+    if (change.systems) this.#queueSectors();
+    this.refresh();
+  }
+
+  /** Moves the systems that moved; false when something else changed. */
+  #moveSystems(changed) {
     const ids = changed ? Object.keys(changed) : [];
     const movesOnly =
       ids.length > 0 &&
@@ -329,7 +453,7 @@ class GalaxyView extends PIXI.Container {
         const keys = Object.keys(changed[id] ?? {});
         return this.entries.has(id) && keys.length && keys.every((k) => ['x', 'y', 'm'].includes(k));
       });
-    if (!movesOnly) return this.build();
+    if (!movesOnly) return false;
     const all = galaxySystems();
     for (const id of ids) {
       const entry = this.entries.get(id);
@@ -337,7 +461,198 @@ class GalaxyView extends PIXI.Container {
       this.#unbucket(entry);
       this.#place(entry, entry.sys.x, entry.sys.y);
     }
+    return true;
+  }
+
+  /* -------------------------------------------- */
+  /*  Sectors                                     */
+  /* -------------------------------------------- */
+
+  /** Sector borders change with the systems: recomputed shortly after the last move. */
+  #queueSectors() {
+    clearTimeout(this.#sectorsQueued);
+    this.#sectorsQueued = setTimeout(() => {
+      if (this.destroyed) return;
+      this.#buildSectors();
+      this.refresh();
+    }, 400);
+  }
+
+  /** The borders and names of the sectors this user knows (the GM: all, dimmed where nobody knows them). */
+  #buildSectors() {
+    this.sectorLines.clear();
+    this.sectorLinesDim.clear();
+    this.sectorLabels.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.sectorNames = [];
+    if (!game.settings.get(MODULE, 'showSectors')) return;
+    const data = cachedSectors(galaxySystems());
+    const gm = game.user.isGM;
+    const known = gm ? knownByAnyPlayer('sectors') : knownSet(game.user, 'sectors');
+    const shown = (key) => !!key && (gm || !!known[key]);
+    for (const g of [this.sectorLines, this.sectorLinesDim]) g.lineStyle({ width: 1, color: SECTOR_COLOR, alpha: 1, native: true });
+    for (const b of data.borders) {
+      if (!shown(b.a) && !shown(b.b)) continue;
+      const g = !gm || known[b.a] || known[b.b] ? this.sectorLines : this.sectorLinesDim;
+      const [x0, y0] = b.pts[0];
+      const p0 = toCanvas(x0, y0);
+      g.moveTo(p0.x, p0.y);
+      for (let i = 1; i < b.pts.length; i++) {
+        const p = toCanvas(b.pts[i][0], b.pts[i][1]);
+        g.lineTo(p.x, p.y);
+      }
+    }
+    for (const [key, sec] of Object.entries(data.sectors)) {
+      if (!shown(key)) continue;
+      const label = this.sectorLabels.addChild(makeLabel(sec.name, 0.5, 0.5));
+      const p = toCanvas(sec.x, sec.y);
+      label.position.set(p.x, p.y);
+      label.visible = false;
+      this.sectorNames.push({ label, key, dim: gm && !known[key], x: p.x, y: p.y, w: label.textWidth / FONT_SIZE, n: sec.n });
+    }
+    // Big sectors first when names compete for room.
+    this.sectorNames.sort((a, b) => b.n - a.n);
+  }
+
+  /* -------------------------------------------- */
+  /*  Routes                                      */
+  /* -------------------------------------------- */
+
+  /** The routes this user knows (the GM: all, dimmed where nobody knows them), and the one being drawn. */
+  #buildRoutes() {
+    this.routeLabels.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.routeLines = [];
+    if (!game.settings.get(MODULE, 'showRoutes')) return;
+    const all = galaxySystems();
+    const gm = game.user.isGM;
+    const known = gm ? knownByAnyPlayer('routes') : knownSet(game.user, 'routes');
+    const every = ROUTE_LABEL_EVERY * pxPerSquare();
+    for (const [id, r] of Object.entries(galaxyRoutes())) {
+      if (!gm && !known[id]) continue;
+      if (this.draft?.id === id) continue; // drawn as the draft
+      const path = routePath(r.sys, all);
+      if (path.length < 2) continue;
+      const major = !!r.major;
+      const color = Number.isFinite(r.c) ? r.c : major ? MAJOR_ROUTE_COLOR : ROUTE_COLOR;
+      const line = { id, path, major, color, dim: gm && !known[id], labels: [] };
+      const name = routeName(id, r);
+      for (const spot of labelSpots(path, every)) {
+        const label = this.routeLabels.addChild(makeLabel(name, 0.5, 1.1));
+        label.position.set(spot.x, spot.y);
+        label.rotation = spot.angle;
+        label.visible = false;
+        line.labels.push(label);
+      }
+      this.routeLines.push(line);
+    }
+  }
+
+  /** Shows the route being drawn (null: none). `draft`: {id?, sys: [ids], color, name}. */
+  setDraft(draft) {
+    const changed = this.draft?.id !== draft?.id;
+    this.draft = draft;
+    if (changed) this.#buildRoutes();
     this.refresh();
+  }
+
+  /** Route lines and names for the zoom: widths stay the same on screen. */
+  #drawRoutes(scale, sq, view) {
+    const g = this.routes.clear();
+    const stroke = (path, width, color, alpha) => {
+      g.lineStyle({ width: width / scale, color, alpha, cap: PIXI.LINE_CAP.ROUND, join: PIXI.LINE_JOIN.ROUND });
+      g.moveTo(path[0][0], path[0][1]);
+      for (let i = 1; i < path.length; i++) g.lineTo(path[i][0], path[i][1]);
+    };
+    for (const line of this.routeLines) {
+      stroke(line.path, line.major ? ROUTE_WIDTH.major : ROUTE_WIDTH.other, line.color, line.dim ? 0.25 : line.major ? 0.55 : 0.75);
+    }
+    if (this.draft?.sys?.length) {
+      const all = galaxySystems();
+      const path = routePath(this.draft.sys, all);
+      if (path.length >= 2) stroke(path, ROUTE_WIDTH.major, this.draft.color ?? ROUTE_COLOR, 0.95);
+      g.lineStyle({ width: 2 / scale, color: 0xffffff, alpha: 0.9 });
+      for (const id of this.draft.sys) {
+        const s = all[id];
+        if (!s) continue;
+        const p = toCanvas(s.x, s.y);
+        g.drawCircle(p.x, p.y, 7 / scale);
+      }
+    }
+    const show = sq >= ROUTE_LABEL_ZOOM;
+    const k = (game.settings.get(MODULE, 'labelSize') * 0.8) / (FONT_SIZE * scale);
+    for (const line of this.routeLines) {
+      for (const label of line.labels) {
+        label.visible = show && label.x >= view.x0 && label.x <= view.x1 && label.y >= view.y0 && label.y <= view.y1;
+        if (!label.visible) continue;
+        label.scale.set(k);
+        label.alpha = line.dim ? 0.35 : 0.75;
+      }
+    }
+  }
+
+  /* -------------------------------------------- */
+  /*  Markers                                     */
+  /* -------------------------------------------- */
+
+  /** The markers this user sees: an icon on a dark disc, tinted by kind. */
+  #buildMarkers() {
+    for (const me of this.markerEntries.values()) me.c.destroy({ children: true });
+    this.markerEntries.clear();
+    this.#card.dataset.id = '';
+    const all = galaxySystems();
+    const slots = new Map(); // system -> markers on it so far
+    for (const [id, m] of Object.entries(galaxyMarkers())) {
+      if (!canSee(game.user, id, m)) continue;
+      const place = markerPlace(m, all);
+      if (!place) continue;
+      const c = this.markerLayer.addChild(new PIXI.Container());
+      const disc = c.addChild(new PIXI.Sprite(this.markerTexture));
+      disc.anchor.set(0.5);
+      disc.tint = markerTint(m);
+      const icon = c.addChild(new PIXI.Sprite(PIXI.Texture.EMPTY));
+      icon.anchor.set(0.5);
+      icon.tint = markerTint(m);
+      loadTexture(markerIcon(m)).then((tex) => {
+        if (!tex || icon.destroyed) return;
+        icon.texture = tex;
+        icon.scale.set((MARKER_TEX * 0.6) / Math.max(tex.width, tex.height, 1));
+      });
+      const p = toCanvas(place.x, place.y);
+      const slot = m.sys ? (slots.get(m.sys) ?? 0) : 0;
+      if (m.sys) slots.set(m.sys, slot + 1);
+      this.markerEntries.set(id, { id, m, c, px: p.x, py: p.y, sys: m.sys ?? null, slot, r: 0 });
+    }
+  }
+
+  /** Markers keep their size on screen; on a system, they line up above left of its dot. */
+  #placeMarkers(scale, grow) {
+    const size = (MARKER_PX * Math.min(1.3, Math.max(0.8, grow))) / scale;
+    for (const me of this.markerEntries.values()) {
+      me.c.scale.set(size / MARKER_TEX);
+      me.r = size / 2;
+      if (me.sys) {
+        const e = this.entries.get(me.sys);
+        const x = e?.dot.x ?? me.px;
+        const y = e?.dot.y ?? me.py;
+        const edge = e ? (e.r * TEX_EDGE) / TEX_CORE : 0;
+        me.c.position.set(x - edge - size * 0.4 - me.slot * size * 1.05, y - edge - size * 0.4);
+      } else me.c.position.set(me.px, me.py);
+    }
+  }
+
+  /** Moves a marker's drawing during a drag (canvas pixels); data unchanged. */
+  dragMarker(id, px, py) {
+    this.markerEntries.get(id)?.c.position.set(px, py);
+  }
+
+  /** The id of the marker under canvas point (px, py), or null. */
+  markerAt(px, py) {
+    let best = null;
+    let bestD = Infinity;
+    for (const me of this.markerEntries.values()) {
+      const d = Math.hypot(me.c.x - px, me.c.y - py);
+      if (d <= me.r * 1.15 && d < bestD) [best, bestD] = [me.id, d];
+    }
+    return best;
   }
 
   /** Places an entry at grid coordinates (x, y). */
@@ -451,8 +766,10 @@ class GalaxyView extends PIXI.Container {
       for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) taken.set(cx * 65536 + cy, owner);
       return true;
     };
-    // Zoomed in closest, no label covers another system's dot; farther out,
-    // the names of important systems matter more than the dots under them.
+    // Markers, then the dots (zoomed in closest): labels go around them.
+    // Farther out, the names of important systems matter more than the dots.
+    this.#placeMarkers(scale, grow);
+    for (const me of this.markerEntries.values()) claim(`m:${me.id}`, me.c.x - me.r, me.c.y - me.r, me.c.x + me.r, me.c.y + me.r);
     if (maxTier === TIER_ZOOM.length - 1) {
       for (const e of this.entries.values()) if (inView(e)) claim(e.id, e.dot.x - e.r, e.dot.y - e.r, e.dot.x + e.r, e.dot.y + e.r);
     }
@@ -501,6 +818,25 @@ class GalaxyView extends PIXI.Container {
       this.#styleLabel(e);
     }
 
+    // Sector borders fade in as you zoom; their names fill the room left.
+    const f = clamp01((sq - SECTOR_ZOOM[0]) / (SECTOR_ZOOM[1] - SECTOR_ZOOM[0]));
+    this.sectorLines.alpha = 0.45 * f;
+    this.sectorLinesDim.alpha = 0.2 * f;
+    this.sectorLines.visible = this.sectorLinesDim.visible = f > 0;
+    const showSectorNames = sq >= SECTOR_LABEL_ZOOM;
+    const sectorPx = labelPx * 0.95 * labelGrowth(sq);
+    const sk = sectorPx / (FONT_SIZE * scale);
+    for (const s of this.sectorNames) {
+      const h = sectorPx / scale;
+      const w = s.w * h;
+      const on = showSectorNames && s.x >= view.x0 && s.x <= view.x1 && s.y >= view.y0 && s.y <= view.y1 && claim(`s:${s.key}`, s.x - w / 2, s.y - h / 2, s.x + w / 2, s.y + h / 2);
+      s.label.visible = on;
+      if (!on) continue;
+      s.label.scale.set(sk);
+      s.label.alpha = s.dim ? 0.3 : 0.5;
+    }
+
+    this.#drawRoutes(scale, sq, view);
     const gridScale = (labelPx * 1.1) / (FONT_SIZE * scale);
     for (const label of this.gridLabels.children) label.scale.set(gridScale);
     this.#drawRing();
@@ -607,8 +943,32 @@ class GalaxyView extends PIXI.Container {
   #hover(event) {
     if (this.destroyed || !canvas.ready) return;
     const p = canvas.canvasCoordinatesFromClient({ x: event.clientX, y: event.clientY });
+    const markerId = this.markerAt(p.x, p.y);
+    if (markerId) return this.#showMarkerCard(this.markerEntries.get(markerId), event);
     const id = this.hitTest(p.x, p.y);
     this.#showCard(id ? this.entries.get(id) : null, event);
+  }
+
+  /** The hover card of a marker: name, kind, text; whether it opens a journal; for the GM, who sees it. */
+  #showMarkerCard(me, event) {
+    const card = this.#card;
+    const key = `m:${me.id}`;
+    if (card.dataset.id !== key) {
+      card.dataset.id = key;
+      const m = me.m;
+      const kind = MARKER_KINDS[m.k] ? t(`Markers.Kinds.${m.k}`) : '';
+      const lines = [`<strong>${esc(m.n)}</strong>`, `<span>${esc(kind)}${m.sys ? ` · ${esc(galaxySystems()[m.sys]?.n ?? '')}` : ''}</span>`];
+      if (m.d) lines.push(`<span class="text">${esc(m.d.length > 300 ? `${m.d.slice(0, 300)}…` : m.d).replace(/\n/g, '<br>')}</span>`);
+      if (m.j) lines.push(`<em>${esc(t('Markers.ClickToOpen'))}</em>`);
+      if (game.user.isGM) {
+        const who = m.all ? t('Markers.AllPlayers') : players().filter((u) => knownSet(u, 'markers')[me.id]).map((u) => u.name).join(', ');
+        lines.push(`<em>${esc(who || t('Markers.SeenByNobody'))}</em>`);
+      }
+      card.innerHTML = lines.join('');
+    }
+    card.hidden = false;
+    card.style.left = `${(event?.clientX ?? 0) + 16}px`;
+    card.style.top = `${(event?.clientY ?? 0) + 12}px`;
   }
 
   /** The hover card: name, sector, region, grid; for the GM, who knows it. */
@@ -645,20 +1005,32 @@ class GalaxyView extends PIXI.Container {
 /* -------------------------------------------- */
 
 let fontChars = '';
+/** Letters always in the fonts: ASCII, French and other Latin-1 letters, typographic marks. */
+const BASE_CHARS = (() => {
+  const chars = [];
+  for (let c = 32; c < 127; c++) chars.push(String.fromCharCode(c));
+  for (let c = 0xc0; c <= 0xff; c++) chars.push(String.fromCharCode(c));
+  return [...chars, 'Œ', 'œ', '’', '«', '»', '–', '—', '…'];
+})();
 
 /**
- * Builds the label fonts with every character the names use. A bitmap
- * font's outline is part of each letter and letters are spaced without it,
- * so each letter's outline would cover the one before. Hence two fonts with
- * the same metrics: the outline alone (drawn first) and the letters with a
- * transparent outline of the same thickness (drawn on top).
+ * Builds the label fonts with every character the names use (systems,
+ * sectors, and `extra`). Returns true when they were rebuilt: labels drawn
+ * with the old ones must be made again. A bitmap font's outline is part of
+ * each letter and letters are spaced without it, so each letter's outline
+ * would cover the one before. Hence two fonts with the same metrics: the
+ * outline alone (drawn first) and the letters with a transparent outline of
+ * the same thickness (drawn on top).
  */
-function ensureFont(all) {
-  const chars = new Set();
-  for (let c = 32; c < 127; c++) chars.add(String.fromCharCode(c));
-  for (const s of Object.values(all)) for (const ch of s.n ?? '') chars.add(ch);
+function ensureFont(all, extra = []) {
+  const chars = new Set(BASE_CHARS);
+  for (const s of Object.values(all)) {
+    for (const ch of s.n ?? '') chars.add(ch);
+    for (const ch of s.s ?? '') chars.add(ch);
+  }
+  for (const name of extra) for (const ch of name ?? '') chars.add(ch);
   const list = [...chars].sort().join('');
-  if (list === fontChars && PIXI.BitmapFont.available[FONT] && PIXI.BitmapFont.available[FONT_HALO]) return;
+  if (list === fontChars && PIXI.BitmapFont.available[FONT] && PIXI.BitmapFont.available[FONT_HALO]) return false;
   fontChars = list;
   const base = {
     fontFamily: CONFIG.canvasTextStyle?.fontFamily ?? 'Signika',
@@ -675,6 +1047,7 @@ function ensureFont(all) {
     if (PIXI.BitmapFont.available[name]) PIXI.BitmapFont.uninstall(name);
     PIXI.BitmapFont.from(name, style, { chars: [...chars], resolution: 2, padding: 8 });
   }
+  return true;
 }
 
 /** A label: its outline underneath, its letters on top (see ensureFont). */
@@ -701,6 +1074,42 @@ function makeDotTexture() {
   const texture = canvas.app.renderer.generateTexture(g, { resolution: 2 });
   g.destroy();
   return texture;
+}
+
+/** A marker's backdrop: a dark disc inside a white ring (tinted by kind). */
+function makeMarkerTexture() {
+  const r = MARKER_TEX / 2;
+  const g = new PIXI.Graphics();
+  g.beginFill(0xffffff, 1).drawCircle(0, 0, r).endFill();
+  g.beginFill(0x05070d, 0.92).drawCircle(0, 0, r - 4).endFill();
+  const texture = canvas.app.renderer.generateTexture(g, { resolution: 1 });
+  g.destroy();
+  return texture;
+}
+
+/** A route's smooth line through its systems, in canvas pixels ([[x, y]]). */
+function routePath(ids, all) {
+  const pts = (ids ?? []).map((id) => all[id]).filter(Boolean).map((s) => [s.x, s.y]);
+  return smoothPath(pts).map(([x, y]) => {
+    const p = toCanvas(x, y);
+    return [p.x, p.y];
+  });
+}
+
+let sectorCache = { key: null, data: null };
+
+/** Sector borders, computed again only when a system moved or changed sector. */
+function cachedSectors(all) {
+  let h = 0;
+  let n = 0;
+  for (const s of Object.values(all)) {
+    n++;
+    h = (Math.imul(h, 31) + Math.round(s.x * 1000) * 7 + Math.round(s.y * 1000)) | 0;
+    for (let i = 0; i < (s.s?.length ?? 0); i++) h = (Math.imul(h, 31) + s.s.charCodeAt(i)) | 0;
+  }
+  const key = `${n}:${h}`;
+  if (sectorCache.key !== key) sectorCache = { key, data: sectorBorders(all) };
+  return sectorCache.data;
 }
 
 const cellKey = (x, y) => `${Math.floor(x * 2)},${Math.floor(y * 2)}`;

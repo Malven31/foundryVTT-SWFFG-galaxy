@@ -1,9 +1,14 @@
-// What each player knows: User flags `known` = {[systemId]: level}, levels
-// from LEVELS (absent = unknown), and `bodies` = {[systemId]: [body keys]},
-// the bodies whose names they learned by orbiting them ("i" a planet or
-// belt, "i.j" a moon, as in the frozen system). Common knowledge: a shipped
-// list of famous systems (data/common-knowledge.json) that every character
-// knows; it also marks the systems labelled first on the map.
+// What each player knows, in their User flags (players may update their own,
+// so they load datapads themselves):
+//   known   = {[systemId]: level}, levels from LEVELS (absent = unknown);
+//   bodies  = {[systemId]: [body keys]}, the bodies whose names they learned
+//             by orbiting them ("i" a planet or belt, "i.j" a moon);
+//   routes  = {[routeId]: 1}, the hyperspace routes they know;
+//   sectors = {[sectorKey]: 1}, the sectors whose borders they know;
+//   markers = {[markerId]: 1}, the markers shown to them.
+// Common knowledge: a shipped list of famous systems and the major routes
+// (data/common-knowledge.json) that every character knows; it also marks the
+// systems labelled first on the map.
 
 import { LEVELS, MODULE, MODULE_PATH } from '../constants.js';
 
@@ -54,13 +59,50 @@ export async function learnBodies(users, id, keys) {
   return updates.length;
 }
 
+/** The keys of `field` ('routes', 'sectors' or 'markers') a user knows: {key: 1} (live: do not mutate). */
+export const knownSet = (user, field) => user?.flags?.[MODULE]?.[field] ?? {};
+
+export const knows = (user, field, key) => !!knownSet(user, field)[key];
+
+/** The keys of `field` some player knows: {key: 1} (the GM dims the others). */
+export function knownByAnyPlayer(field) {
+  const out = {};
+  for (const user of players()) Object.assign(out, knownSet(user, field));
+  return out;
+}
+
+/**
+ * Teaches `users` the `keys` of `field` ('routes', 'sectors' or 'markers'),
+ * or with `forget` makes them forget. Players can only change their own
+ * knowledge. Returns the number of users changed.
+ */
+export async function teach(users, field, keys, { forget = false } = {}) {
+  const updates = [];
+  for (const user of users) {
+    if (!game.user.isGM && user.id !== game.user.id) continue;
+    const known = knownSet(user, field);
+    const update = {};
+    for (const key of keys) {
+      if (!key || !!known[key] !== forget) continue;
+      if (forget) update[`flags.${MODULE}.${field}.-=${key}`] = null;
+      else update[`flags.${MODULE}.${field}.${key}`] = 1;
+    }
+    if (Object.keys(update).length) updates.push({ _id: user.id, ...update });
+  }
+  if (updates.length) await User.updateDocuments(updates);
+  return updates.length;
+}
+
 let common = null;
+let commonRoutes = [];
 
 /** The common-knowledge list: {[id]: level}. */
 export async function loadCommonKnowledge() {
   if (common) return common;
   const response = await fetch(`${MODULE_PATH}/data/common-knowledge.json`);
-  common = (await response.json()).systems ?? {};
+  const data = await response.json();
+  common = data.systems ?? {};
+  commonRoutes = data.routes ?? [];
   return common;
 }
 
@@ -80,8 +122,11 @@ export function fameRank(id) {
   return ranks.get(id) ?? Infinity;
 }
 
-/** Gives `users` the common knowledge, raising only. Returns the number of users changed. */
-export async function applyCommonKnowledge(users, galaxySystems) {
+/**
+ * Gives `users` the common knowledge, raising only: the famous systems and
+ * the major routes of `galaxyRoutes`. Returns the number of users changed.
+ */
+export async function applyCommonKnowledge(users, galaxySystems, galaxyRoutes = {}) {
   const list = await loadCommonKnowledge();
   const byLevel = new Map();
   for (const [id, level] of Object.entries(list)) {
@@ -91,6 +136,8 @@ export async function applyCommonKnowledge(users, galaxySystems) {
   }
   let changed = 0;
   for (const [level, ids] of byLevel) changed = Math.max(changed, await setLevel(users, ids, level, { raise: true }));
+  const routes = commonRoutes.filter((id) => galaxyRoutes[id]);
+  changed = Math.max(changed, await teach(users, 'routes', routes));
   return changed;
 }
 

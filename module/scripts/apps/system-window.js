@@ -16,11 +16,14 @@
 
 import { LEVEL_KEYS, LEVELS, MODULE } from '../constants.js';
 import { engine } from '../editor-window.js';
-import { bodiesKnown, levelOf } from '../galaxy/knowledge.js';
+import { bodiesKnown, knows, levelOf } from '../galaxy/knowledge.js';
+import { MARKER_KINDS, markerIcon, markers, markersOn, openMarkerLink } from '../galaxy/markers.js';
+import { routeName, routesThrough } from '../galaxy/routes.js';
 import { galaxyScene, isGalaxyScene } from '../galaxy/scene.js';
 import { orbitText, putInOrbit, shipOrbit, shipsIn, shipSystem } from '../galaxy/ships.js';
 import { CHANGED_HOOK, systems } from '../galaxy/store.js';
 import { bodyLabel, pictureOf, systemDefinition } from '../galaxy/systems.js';
+import { openMarkerDialog } from './marker-dialog.js';
 import { openRevealDialog } from './reveal-dialog.js';
 
 const t = (key) => game.i18n.localize(`SWFFG_GALAXY.${key}`);
@@ -56,6 +59,8 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     actions: {
       body: SystemWindow.#onBody,
       reveal: SystemWindow.#onReveal,
+      marker: SystemWindow.#onMarker,
+      addMarker: SystemWindow.#onAddMarker,
     },
   };
 
@@ -96,12 +101,19 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
       ['createJournalEntryPage', Hooks.on('createJournalEntryPage', (page) => mine(page) && reload())],
       ['updateJournalEntryPage', Hooks.on('updateJournalEntryPage', (page) => mine(page) && reload())],
       ['deleteJournalEntryPage', Hooks.on('deleteJournalEntryPage', (page) => mine(page) && reload())],
-      [CHANGED_HOOK, Hooks.on(CHANGED_HOOK, (change) => (change?.systems === null || change?.systems?.[this.systemId]) && this.render())],
+      [
+        CHANGED_HOOK,
+        Hooks.on(CHANGED_HOOK, (change) => {
+          if (!change) return;
+          if (change.systems === null || change.systems?.[this.systemId] || 'routes' in change || 'markers' in change) this.render();
+        }),
+      ],
       [
         'updateUser',
         Hooks.on('updateUser', (user, change) => {
           const f = change.flags?.[MODULE];
-          if ((f?.known || f?.bodies) && user.id === game.user.id) this.render();
+          if (!f || user.id !== game.user.id) return;
+          if (f.known || f.bodies || f.routes || f.markers) this.render();
         }),
       ],
       // Ships coming, going and moving in this system.
@@ -138,7 +150,8 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     this.level = level;
     if (level < LEVELS.CHARTED) {
       const note = level >= LEVELS.LOCATED ? 'Window.LocatedOnly' : 'Window.Unknown';
-      return `${this.#header(sys)}<p class="swffg-sys-note">${esc(t(note))}</p>`;
+      const extras = level >= LEVELS.LOCATED ? `<div class="swffg-sys-extras">${this.#markerList()}${this.#routeList()}</div>` : '';
+      return `${this.#header(sys)}<p class="swffg-sys-note">${esc(t(note))}</p>${extras}`;
     }
     if (!this.def) {
       this.def = await systemDefinition(id);
@@ -377,8 +390,48 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     return `<section class="ships"><h4>${esc(t('Ships.Title'))}</h4><ul>${rows.join('')}</ul>${hint}</section>`;
   }
 
+  /** The markers on this system this user sees; the GM adds and edits them here. */
+  #markerList() {
+    const list = markersOn(this.systemId);
+    const gm = game.user.isGM;
+    if (!list.length && !gm) return '';
+    const rows = list.map(([id, m]) => {
+      const kind = MARKER_KINDS[m.k] ? t(`Markers.Kinds.${m.k}`) : '';
+      const text = m.d ? `<span class="text">${esc(m.d)}</span>` : '';
+      const link = m.j ? ` <i class="fas fa-book-open" data-tooltip="${esc(t('Markers.ClickToOpen'))}"></i>` : '';
+      const tint = (MARKER_KINDS[m.k] ?? MARKER_KINDS.objective).color.toString(16).padStart(6, '0');
+      // The GM edits a marker; a player opens its journal, if any.
+      const clickable = gm || m.j;
+      const tag = clickable ? 'button type="button" data-action="marker"' : 'div';
+      return `<li><${tag} data-id="${esc(id)}" class="marker-row">
+          <img src="${esc(markerIcon(m))}" alt="" style="${m.img ? '' : `background:#${tint}`}">
+          <span><strong>${esc(m.n)}${link}</strong><small>${esc(kind)}</small>${text}</span>
+        </${clickable ? 'button' : 'div'}></li>`;
+    });
+    const add = gm ? `<button type="button" class="add" data-action="addMarker"><i class="fas fa-location-dot"></i> ${esc(t('Markers.New'))}</button>` : '';
+    return `<section class="markers"><h4>${esc(t('Markers.Title'))}</h4>${rows.length ? `<ul>${rows.join('')}</ul>` : ''}${add}</section>`;
+  }
+
+  /** The hyperspace routes through this system that this user knows. */
+  #routeList() {
+    const gm = game.user.isGM;
+    const list = routesThrough(this.systemId).filter(([id]) => gm || knows(game.user, 'routes', id));
+    if (!list.length) return '';
+    const all = systems();
+    const rows = list.map(([id, r]) => {
+      // The neighbours along the route, as far as this user knows them.
+      const at = r.sys.indexOf(this.systemId);
+      const near = [r.sys[at - 1], r.sys[at + 1]]
+        .filter((s) => s && all[s] && (gm || levelOf(game.user, s) >= LEVELS.LOCATED))
+        .map((s) => all[s].n);
+      const next = near.length ? `<small>${esc(near.join(' · '))}</small>` : '';
+      return `<li><i class="fas fa-route"></i><span><strong>${esc(routeName(id, r))}</strong>${next}</span></li>`;
+    });
+    return `<section class="routes"><h4>${esc(t('Routes.Through'))}</h4><ul>${rows.join('')}</ul></section>`;
+  }
+
   #info() {
-    const parts = [this.#shipList()];
+    const parts = [this.#shipList(), this.#markerList(), this.#routeList()];
     const data = this.def.data;
     const detailed = this.level >= LEVELS.DETAILED;
     if (detailed && data) {
@@ -433,6 +486,17 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
 
   static #onReveal() {
     openRevealDialog([this.systemId]);
+  }
+
+  /** A marker of the list: the GM edits it, a player opens its journal. */
+  static #onMarker(_event, target) {
+    const id = target.dataset.id;
+    if (game.user.isGM) return openMarkerDialog({ id });
+    return openMarkerLink(markers()[id]);
+  }
+
+  static #onAddMarker() {
+    return openMarkerDialog({ sys: this.systemId });
   }
 }
 
