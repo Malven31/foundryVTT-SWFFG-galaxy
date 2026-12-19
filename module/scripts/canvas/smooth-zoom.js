@@ -25,18 +25,18 @@ export class SmoothZoom {
   install() {
     canvas._onMouseWheel = (event) => this.#onWheel(event);
     this.#view = canvas.app.view;
-    this.#view.addEventListener('pointerdown', this.#stop);
+    this.#view.addEventListener('pointerdown', this.stop);
   }
 
   uninstall() {
     if (Object.hasOwn(canvas, '_onMouseWheel')) delete canvas._onMouseWheel;
-    this.#view?.removeEventListener('pointerdown', this.#stop);
+    this.#view?.removeEventListener('pointerdown', this.stop);
     this.#view = null;
-    this.#stop();
+    this.stop();
   }
 
   /** A drag or another pan takes over. */
-  #stop = () => {
+  stop = () => {
     if (this.#raf) cancelAnimationFrame(this.#raf);
     this.#raf = null;
     this.#target = null;

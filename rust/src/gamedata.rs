@@ -87,7 +87,8 @@ pub fn game_data(cfg: &SystemConfig, canon: &Canon, seed: u64) -> SystemData {
     if let Some(h) = home {
         if let Body::Planet(p) = &cfg.bodies[h] {
             let d = planet(&mut rng, p, kelvins[h], region, Some(canon), cap);
-            cap = d.population.unwrap_or(0);
+            // Around a giant main world, its moons may be the settled ones (Yavin 4).
+            cap = std::iter::once(&d).chain(&d.moons).filter_map(|b| b.population).max().unwrap_or(0);
             slots[h] = Some(d);
         }
     }
@@ -169,10 +170,11 @@ pub fn imperial_presence(rng: &mut Rng, canon: &Canon, max_pop: u8, valuable: bo
 }
 
 /// A planet and its moons. `home`: the canon of the system for its main
-/// world, whose moons are never more populated than it.
+/// world, whose moons are never more populated than it, unless it is a
+/// giant (Yavin and its fourth moon).
 fn planet(rng: &mut Rng, p: &PlanetEntry, kelvin: f32, region: &str, home: Option<&Canon>, cap: u8) -> BodyData {
     let mut d = world(rng, &p.look, kelvin, region, false, home, cap);
-    let moon_cap = if home.is_some() { d.population.unwrap_or(0) } else { cap };
+    let moon_cap = if home.is_some() && !p.look.kind.is_giant() { d.population.unwrap_or(0) } else { cap };
     d.moons = p.moons.iter().map(|m| world(rng, &m.look, kelvin, region, true, None, moon_cap)).collect();
     d
 }
@@ -572,10 +574,18 @@ mod tests {
                 let c = canon(name, region);
                 let d = game_data(&system_config(seed, &c), &c, seed);
                 let h = d.home.expect("main world");
-                let top = d.bodies[h].population.unwrap();
+                let main = &d.bodies[h];
+                // A giant main world counts with its moons (Bespin, Yavin).
+                let giant = matches!(&system_config(seed, &c).bodies[h], Body::Planet(p) if p.look.kind.is_giant());
+                let top = if giant {
+                    std::iter::once(main).chain(&main.moons).filter_map(|b| b.population).max().unwrap()
+                } else {
+                    main.population.unwrap()
+                };
                 let others = d.bodies.iter().enumerate().flat_map(|(i, b)| {
                     let own = (i != h).then_some(b);
-                    own.into_iter().chain(&b.moons)
+                    let moons = if i == h && giant { &[][..] } else { &b.moons[..] };
+                    own.into_iter().chain(moons)
                 });
                 for b in others {
                     assert!(b.population.unwrap() <= top, "{name} seed {seed}: a body outnumbers the main world");

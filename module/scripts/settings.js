@@ -2,6 +2,7 @@
 // speed, how strong the background is, and a button that lists the map's
 // mouse shortcuts (galaxy-layer.js handles them: keep both in step).
 
+import { openSystemSearch } from './apps/system-search.js';
 import { MODULE } from './constants.js';
 import { isGalaxyScene } from './galaxy/scene.js';
 
@@ -57,6 +58,16 @@ export function registerGalaxySettings() {
     onChange: () => applyBackgroundLook(),
   });
   Hooks.on('canvasReady', () => applyBackgroundLook());
+
+  // Ctrl + F (Cmd + F on Mac) searches the galaxy map; elsewhere the key is
+  // left to the browser.
+  game.keybindings.register(MODULE, 'searchSystem', {
+    name: 'SWFFG_GALAXY.Keybindings.Search.Name',
+    hint: 'SWFFG_GALAXY.Keybindings.Search.Hint',
+    editable: [{ key: 'KeyF', modifiers: [KeyboardManager.MODIFIER_KEYS.CONTROL] }],
+    onDown: () => !!openSystemSearch(),
+    restricted: false,
+  });
 }
 
 /**
@@ -82,6 +93,7 @@ function applyBackgroundLook() {
 
 /** The galaxy map's shortcuts: [keys, action, GM only]. */
 const SHORTCUTS = [
+  ['CtrlF', 'Search', false],
   ['Wheel', 'Zoom', false],
   ['RightDrag', 'Pan', false],
   ['Hover', 'Card', false],

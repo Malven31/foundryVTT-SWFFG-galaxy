@@ -28,6 +28,7 @@
       "Hint": "The mouse shortcuts of the galaxy map. GM: Ctrl + right-click a system to reveal it to the players.",
       "GmOnly": "GM",
       "Keys": {
+        "CtrlF": "Ctrl + F (Cmd + F on Mac), or the Galaxy tools' magnifier",
         "Wheel": "Mouse wheel",
         "RightDrag": "Right-click and drag",
         "Hover": "Hover a system",
@@ -36,6 +37,7 @@
         "MoveDrag": "\"Move systems\" tool, drag a system"
       },
       "Actions": {
+        "Search": "Search for a system by name and go there. Enter picks the first result, the arrows move through the list, Escape closes.",
         "Zoom": "Zoom in and out toward the cursor, faster the faster you turn it.",
         "Pan": "Move the view.",
         "Card": "Show its name, sector, region and grid square; for the GM, which players know it.",
@@ -71,6 +73,7 @@
     "Controls": {
       "Title": "Galaxy",
       "Inspect": "Inspect systems (GM: Ctrl + right-click a system to reveal it)",
+      "Search": "Search for a system (Ctrl + F)",
       "Move": "Move systems (drag a system to fix its position)",
       "Reference": "Show the reference map (GM only)",
       "Manager": "Galaxy manager"
@@ -98,6 +101,17 @@
       "Located": "Located",
       "Charted": "Charted",
       "Detailed": "Detailed"
+    },
+    "Search": {
+      "Title": "Search for a system",
+      "Placeholder": "System name…",
+      "NoMatch": "No system found."
+    },
+    "Keybindings": {
+      "Search": {
+        "Name": "Search for a system on the galaxy map",
+        "Hint": "Opens the search while the galaxy map is shown; elsewhere the shortcut keeps its usual effect."
+      }
     },
     "Reveal": {
       "Title": "Reveal systems",

@@ -28,6 +28,7 @@
       "Hint": "Les raccourcis souris de la carte galactique. MJ : Ctrl + clic droit sur un système pour le révéler aux joueurs.",
       "GmOnly": "MJ",
       "Keys": {
+        "CtrlF": "Ctrl + F (Cmd + F sur Mac), ou la loupe des outils Galaxie",
         "Wheel": "Molette",
         "RightDrag": "Clic droit maintenu et glisser",
         "Hover": "Survol d'un système",
@@ -36,6 +37,7 @@
         "MoveDrag": "Outil « Déplacer les systèmes », glisser un système"
       },
       "Actions": {
+        "Search": "Rechercher un système par son nom et y aller. Entrée choisit le premier résultat, les flèches parcourent la liste, Échap ferme.",
         "Zoom": "Zoomer et dézoomer vers le curseur, d'autant plus vite que vous la tournez vite.",
         "Pan": "Déplacer la vue.",
         "Card": "Affiche son nom, son secteur, sa région et sa case ; pour le MJ, les joueurs qui le connaissent.",
@@ -71,6 +73,7 @@
     "Controls": {
       "Title": "Galaxie",
       "Inspect": "Examiner les systèmes (MJ : Ctrl + clic droit sur un système pour le révéler)",
+      "Search": "Rechercher un système (Ctrl + F)",
       "Move": "Déplacer les systèmes (faites glisser un système pour corriger sa position)",
       "Reference": "Afficher la carte de référence (MJ seulement)",
       "Manager": "Gestion de la galaxie"
@@ -98,6 +101,17 @@
       "Located": "Localisé",
       "Charted": "Cartographié",
       "Detailed": "Détaillé"
+    },
+    "Search": {
+      "Title": "Rechercher un système",
+      "Placeholder": "Nom du système…",
+      "NoMatch": "Aucun système trouvé."
+    },
+    "Keybindings": {
+      "Search": {
+        "Name": "Rechercher un système sur la carte galactique",
+        "Hint": "Ouvre la recherche quand la carte galactique est affichée ; ailleurs, le raccourci garde son effet habituel."
+      }
     },
     "Reveal": {
       "Title": "Révéler des systèmes",

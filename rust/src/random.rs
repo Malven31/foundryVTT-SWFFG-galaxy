@@ -1011,6 +1011,12 @@ pub(crate) fn random_moon(rng: &mut Rng, host: PlanetKind, host_radius: f32, kel
         .filter(|&(k, w)| w > 0.0 && (k.allows(kelvin) || tidal(k)))
         .collect();
     let kind = *rng.weighted(&allowed);
+    moon_of_kind(rng, kind, giant, host_radius, kelvin)
+}
+
+/// A moon of `kind` around a host of `host_radius` (a giant: `giant`).
+pub(crate) fn moon_of_kind(rng: &mut Rng, kind: PlanetKind, giant: bool, host_radius: f32, kelvin: f32) -> MoonEntry {
+    use PlanetKind::*;
     let airless = matches!(kind.base(), Moon | Barren | Ice | Lava | Volcanic);
     let share = if !airless {
         rng.range(0.34, 0.5)

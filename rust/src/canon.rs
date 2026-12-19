@@ -9,8 +9,14 @@
 //! - the main world bears the system's name; famous worlds get their kind
 //!   (Tatooine a sand sea, Hoth a snowball...), on the orbit that suits it
 //!   unless SWGalacticMap gives its slot;
+//! - as in Star Wars, the other planets have names of their own (Ohann and
+//!   Adriana around Tatooine), now and then a numbered family (Vandor-1,
+//!   Vandor-2 around Coruscant); moons bear their planet's name and their
+//!   number from it outward (Yavin 4, the fourth moon of Yavin);
 //! - a second sun is drawn up and to the right of the first;
 //! - the game data follows ([`gamedata`]).
+
+use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +24,7 @@ use crate::gamedata::{self, SystemData};
 use crate::names;
 use crate::presets::PlanetKind;
 use crate::random::{self, FROST_LINE};
-use crate::rng::Rng;
+use crate::rng::{derive_seed, Rng};
 use crate::sun::SunParams;
 use crate::system::{BeltEntry, Body, Spacing, SystemConfig, UNITS_PER_HEIGHT};
 
@@ -26,6 +32,18 @@ use crate::system::{BeltEntry, Body, Spacing, SystemConfig, UNITS_PER_HEIGHT};
 const MAX_SLOT: u32 = 12;
 /// The most moons drawn around the main world (more would not fit).
 const MAX_HOME_MOONS: u32 = 6;
+/// Names come from their own random stream: naming never changes the rest.
+const NAMES_SALT: u64 = 0x4e61_6d65;
+/// The chance that neighboring planets without moons form a numbered family.
+const FAMILY_CHANCE: f32 = 0.12;
+
+/// Famous moons of a main world: system, moon number (from the planet
+/// outward), kind.
+const LORE_MOONS: &[(&str, usize, PlanetKind)] = &[("Yavin", 4, PlanetKind::Jungle)];
+
+fn lore_moon(system: &str) -> Option<&'static (&'static str, usize, PlanetKind)> {
+    LORE_MOONS.iter().find(|(s, _, _)| s.eq_ignore_ascii_case(system))
+}
 
 /// What is known of a galaxy system.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -194,7 +212,6 @@ pub fn system_config(seed: u64, canon: &Canon) -> SystemConfig {
                 _ => random::pick_kind(&mut rng, kelvin),
             };
             let mut p = random::random_planet(&mut rng, kind, kelvin);
-            p.name = format!("{name} {}", names::roman(numeral));
             p.distance = distance;
             cfg.bodies.push(Body::Planet(p));
         }
@@ -208,9 +225,18 @@ pub fn system_config(seed: u64, canon: &Canon) -> SystemConfig {
         && let Body::Planet(p) = &mut cfg.bodies[i]
     {
         p.name = name;
+        let (kind, radius) = (p.look.kind, p.radius);
         if let Some(n) = canon.moons {
-            let (kind, radius) = (p.look.kind, p.radius);
             p.moons = (0..n.min(MAX_HOME_MOONS)).map(|_| random::random_moon(&mut rng, kind, radius, temps[i])).collect();
+        }
+        // Only about three moons fit under a planet: a famous moon is drawn
+        // first, the smaller ones before it are left out (Yavin has 26).
+        if let Some(&(_, _, moon_kind)) = lore_moon(&canon.name) {
+            let moon = random::moon_of_kind(&mut rng, moon_kind, kind.is_giant(), radius, temps[i]);
+            match p.moons.first_mut() {
+                Some(first) => *first = moon,
+                None => p.moons.push(moon),
+            }
         }
         // The world the system is named after is most likely its home.
         if p.look.lights.coverage <= 0.0
@@ -225,8 +251,75 @@ pub fn system_config(seed: u64, canon: &Canon) -> SystemConfig {
         let line_y = cfg.orbit.y.unwrap_or(UNITS_PER_HEIGHT / 2.0);
         cfg.companion = Some(companion(&mut rng, &cfg.sun, line_y));
     }
+    name_bodies(seed, &mut cfg, home);
     random::fit_system(&mut cfg);
     cfg
+}
+
+/// Names the planets but the main world (already named), and every moon
+/// (see the module docs). Belts keep the system's name.
+fn name_bodies(seed: u64, cfg: &mut SystemConfig, home: Option<usize>) {
+    let mut rng = Rng::new(derive_seed(seed, NAMES_SALT));
+    let mut used = HashSet::from([cfg.name.to_lowercase()]);
+    let planets: Vec<usize> = (0..cfg.bodies.len())
+        .filter(|&i| Some(i) != home && matches!(cfg.bodies[i], Body::Planet(_)))
+        .collect();
+    let moonless = |i: usize| matches!(&cfg.bodies[i], Body::Planet(p) if p.moons.is_empty());
+
+    // A numbered family: two or three neighboring orbits.
+    let mut family: Vec<usize> = Vec::new();
+    if rng.chance(FAMILY_CHANCE) {
+        let starts: Vec<usize> = planets
+            .windows(2)
+            .filter(|w| w[1] == w[0] + 1 && moonless(w[0]) && moonless(w[1]))
+            .map(|w| w[0])
+            .collect();
+        if !starts.is_empty() {
+            let first = *rng.pick(&starts);
+            family = vec![first, first + 1];
+            let third = first + 2;
+            if planets.contains(&third) && moonless(third) && rng.chance(0.5) {
+                family.push(third);
+            }
+        }
+    }
+    let base = (!family.is_empty()).then(|| fresh_name(&mut rng, &mut used));
+    for &i in &planets {
+        let name = match family.iter().position(|&f| f == i) {
+            Some(k) => format!("{}-{}", base.as_deref().expect("a family has a name"), k + 1),
+            None => fresh_name(&mut rng, &mut used),
+        };
+        if let Body::Planet(p) = &mut cfg.bodies[i] {
+            p.name = name;
+        }
+    }
+    // Moons are numbered from their planet outward. Giants have many small
+    // moons too small to draw, so the numbers of the drawn ones skip some.
+    let lore = lore_moon(&cfg.name).map(|&(_, n, _)| n);
+    for (i, body) in cfg.bodies.iter_mut().enumerate() {
+        if let Body::Planet(p) = body {
+            let giant = p.look.kind.is_giant();
+            let mut number = 0;
+            for (j, m) in p.moons.iter_mut().enumerate() {
+                number = match lore {
+                    Some(n) if j == 0 && Some(i) == home => n,
+                    _ if giant => number + rng.range_usize(1, 3),
+                    _ => number + 1,
+                };
+                m.name = format!("{} {number}", p.name);
+            }
+        }
+    }
+}
+
+/// A world name not used yet in the system.
+fn fresh_name(rng: &mut Rng, used: &mut HashSet<String>) -> String {
+    loop {
+        let name = names::world_name(rng);
+        if used.insert(name.to_lowercase()) {
+            return name;
+        }
+    }
 }
 
 /// The index (among `temps`) of the orbit that best suits `kind`: inside its
@@ -323,6 +416,81 @@ mod tests {
             assert!(comp.y.unwrap() > 0.0 && comp.y.unwrap() < UNITS_PER_HEIGHT / 2.0);
         }
         assert!(system_config(1, &canon("Tatooine")).companion.is_none());
+    }
+
+    #[test]
+    fn planets_have_names_of_their_own_and_moons_their_planets() {
+        let mut families = 0;
+        for seed in 1..200 {
+            let cfg = system_config(seed, &Canon { moons: Some(2), ..canon("Tatooine") });
+            let list = planets(&cfg);
+            let names: HashSet<&str> = list.iter().map(|p| p.name.as_str()).collect();
+            assert_eq!(names.len(), list.len(), "seed {seed}: two planets share a name");
+            for p in &list {
+                assert!(!p.name.is_empty());
+                // Only the main world bears the system's name; no "Tatooine II".
+                assert!(p.name == "Tatooine" || !p.name.starts_with("Tatooine"), "seed {seed}: {}", p.name);
+                let mut last = 0;
+                for (j, m) in p.moons.iter().enumerate() {
+                    let number: usize = m
+                        .name
+                        .strip_prefix(&format!("{} ", p.name))
+                        .and_then(|n| n.parse().ok())
+                        .unwrap_or_else(|| panic!("seed {seed}: moon {} of {}", m.name, p.name));
+                    assert!(number > last, "seed {seed}: {} after number {last}", m.name);
+                    if !p.look.kind.is_giant() {
+                        assert_eq!(number, j + 1, "seed {seed}: {}", m.name);
+                    }
+                    last = number;
+                }
+                if p.name.ends_with("-1") {
+                    families += 1;
+                    let base = p.name.trim_end_matches("-1");
+                    assert!(names.contains(format!("{base}-2").as_str()), "seed {seed}: a family of one");
+                }
+            }
+        }
+        assert!((5..60).contains(&families), "{families} numbered families in 199 systems");
+        // Naming draws from its own stream: the rest of the system is unchanged.
+        let a = system_config(9, &canon("Tatooine"));
+        assert_eq!(home(&a, "Tatooine").look, home(&system_config(9, &canon("Tatooine")), "Tatooine").look);
+    }
+
+    #[test]
+    fn yavin_4_is_the_jungle_fourth_moon_of_yavin() {
+        for seed in 1..20 {
+            let cfg = system_config(seed, &canon("Yavin"));
+            let yavin = home(&cfg, "Yavin");
+            assert_eq!(yavin.look.kind, PlanetKind::GasGiant);
+            let moon = yavin.moons.first().expect("Yavin has moons");
+            assert_eq!(moon.name, "Yavin 4");
+            assert_eq!(moon.look.kind, PlanetKind::Jungle);
+            for m in &yavin.moons[1..] {
+                assert!(m.name.trim_start_matches("Yavin ").parse::<usize>().unwrap() > 4, "{}", m.name);
+            }
+        }
+    }
+
+    /// `cargo test --lib naming_sample -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn naming_sample() {
+        for (seed, name) in [(1, "Tatooine"), (2, "Yavin"), (3, "Coruscant"), (4, "Bespin"), (5, "Lothal"), (6, "Duro")] {
+            let cfg = system_config(seed, &canon(name));
+            let line: Vec<String> = cfg
+                .bodies
+                .iter()
+                .map(|b| match b {
+                    Body::Planet(p) if p.moons.is_empty() => p.name.clone(),
+                    Body::Planet(p) => {
+                        let moons: Vec<&str> = p.moons.iter().map(|m| m.name.as_str()).collect();
+                        format!("{} ({})", p.name, moons.join(", "))
+                    }
+                    Body::Belt(b) => format!("[{}]", b.name),
+                })
+                .collect();
+            println!("{name}: {}", line.join(" | "));
+        }
     }
 
     #[test]

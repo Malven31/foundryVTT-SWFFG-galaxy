@@ -12,11 +12,14 @@ import { fameRank, knowledgeOf, isImportant, loadCommonKnowledge, players } from
 import { fromCanvas, isGalaxyScene, pxPerSquare, toCanvas } from '../galaxy/scene.js';
 import { CHANGED_HOOK, systems as galaxySystems, updateSystems } from '../galaxy/store.js';
 import { openRevealDialog } from '../apps/reveal-dialog.js';
+import { closeSystemSearch, openSystemSearch } from '../apps/system-search.js';
 import { openSystemWindow } from '../apps/system-window.js';
 import { SmoothZoom } from './smooth-zoom.js';
 
-const FONT = 'SWFFGGalaxy';
+const FONT = 'SWFFGGalaxy'; // the letters
+const FONT_HALO = 'SWFFGGalaxyHalo'; // their dark outline, drawn underneath
 const FONT_SIZE = 36; // the bitmap font's own size; labels are scaled from it
+const HALO = 9; // outline thickness at FONT_SIZE
 const SORT_LAYER = 650; // primary group: drawings 600 < galaxy < tokens 700
 const DOT_PX = 3.2; // dot core radius on screen at a medium zoom
 const IMPORTANT_DOT = 1.3; // important systems: bigger dots…
@@ -72,6 +75,13 @@ export class GalaxyLayer extends InteractionLayer {
       activeTool: 'inspect',
       tools: [
         { name: 'inspect', title: 'SWFFG_GALAXY.Controls.Inspect', icon: 'fas fa-magnifying-glass' },
+        {
+          name: 'search',
+          title: 'SWFFG_GALAXY.Controls.Search',
+          icon: 'fas fa-magnifying-glass-location',
+          button: true,
+          onClick: () => openSystemSearch(),
+        },
         { name: 'move', title: 'SWFFG_GALAXY.Controls.Move', icon: 'fas fa-up-down-left-right', visible: gm },
         {
           name: 'reference',
@@ -115,7 +125,24 @@ export class GalaxyLayer extends InteractionLayer {
     ];
   }
 
+  /**
+   * Centers the view on system `id`, zoomed in enough to read every name
+   * around it (never zooms out), selects it and pings it for this user only.
+   */
+  async focusSystem(id) {
+    const e = this.view?.entries.get(id);
+    if (!e) return false;
+    this.#zoom.stop();
+    this.view.select(id);
+    const close = (TIER_ZOOM[2] * 1.2) / pxPerSquare();
+    const scale = Math.min(CONFIG.Canvas.maxZoom, Math.max(canvas.stage.scale.x, close));
+    await canvas.animatePan({ x: e.px, y: e.py, scale, duration: 700 });
+    canvas.controls.drawPing({ x: e.px, y: e.py }, { style: 'pulse', user: game.user });
+    return true;
+  }
+
   async _tearDown(options) {
+    closeSystemSearch();
     for (const [name, id] of this.#hooks) Hooks.off(name, id);
     this.#hooks = [];
     this.#zoom.uninstall();
@@ -247,7 +274,7 @@ class GalaxyView extends PIXI.Container {
     const viewer = this.#viewer();
     ensureFont(all);
     this.dots.removeChildren().forEach((c) => c.destroy());
-    this.labels.removeChildren().forEach((c) => c.destroy());
+    this.labels.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.entries.clear();
     this.buckets.clear();
     this.labelCount = 0;
@@ -318,7 +345,10 @@ class GalaxyView extends PIXI.Container {
     const entry = this.entries.get(id);
     if (!entry) return;
     entry.dot.position.set(px, py);
-    if (entry.label) entry.label.position.set(px + this.#labelOffset(entry), py);
+    if (entry.label) {
+      const [dx, dy] = entry.labelAt ?? [this.#labelOffset(entry), 0];
+      entry.label.position.set(px + dx, py + dy);
+    }
     if (this.selected === id) this.#drawRing();
   }
 
@@ -368,8 +398,9 @@ class GalaxyView extends PIXI.Container {
 
   /**
    * Sizes dots and text for the zoom, and shows the labels that fit: by
-   * priority (the selected system, then `order`), a label that would overlap
-   * one already placed stays hidden.
+   * priority (the selected system, then `order`), each label goes right of
+   * its dot, or left, above or below where that would overlap a label
+   * already placed; with no room anywhere, it stays hidden.
    */
   refresh() {
     if (this.destroyed || !canvas.ready) return;
@@ -386,34 +417,53 @@ class GalaxyView extends PIXI.Container {
     const view = viewRect(80 / scale);
     const inView = (e) => e.px >= view.x0 && e.px <= view.x1 && e.py >= view.y0 && e.py <= view.y1;
 
-    // Label collisions on a coarse screen grid.
+    // Label collisions on a coarse screen grid: cell -> the system holding it.
     const cell = LABEL_CELL / scale;
-    const taken = new Set();
-    const claim = (x0, y0, x1, y1) => {
+    const taken = new Map();
+    const claim = (owner, x0, y0, x1, y1) => {
       const cx0 = Math.floor(x0 / cell);
       const cx1 = Math.floor(x1 / cell);
       const cy0 = Math.floor(y0 / cell);
       const cy1 = Math.floor(y1 / cell);
-      for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) if (taken.has(cx * 65536 + cy)) return false;
-      for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) taken.add(cx * 65536 + cy);
+      for (let cx = cx0; cx <= cx1; cx++) {
+        for (let cy = cy0; cy <= cy1; cy++) {
+          const held = taken.get(cx * 65536 + cy);
+          if (held !== undefined && held !== owner) return false;
+        }
+      }
+      for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) taken.set(cx * 65536 + cy, owner);
       return true;
     };
+    // Zoomed in closest, no label covers another system's dot; farther out,
+    // the names of important systems matter more than the dots under them.
+    if (maxTier === TIER_ZOOM.length - 1) {
+      for (const e of this.entries.values()) if (inView(e)) claim(e.id, e.dot.x - e.r, e.dot.y - e.r, e.dot.x + e.r, e.dot.y + e.r);
+    }
     const layout = (e, wanted) => {
       if (!wanted) return this.#hideLabel(e);
       if (!e.label) {
-        e.label = this.labels.addChild(new PIXI.BitmapText(e.sys.n, { fontName: FONT, fontSize: FONT_SIZE }));
-        e.label.anchor.set(0, 0.5);
+        e.label = this.labels.addChild(makeLabel(e.sys.n, 0, 0.5));
         e.label.alpha = Math.max(0.7, e.dot.alpha);
         e.w = e.label.textWidth / FONT_SIZE; // width per pixel of height
         this.labelCount++;
       }
       const px = e.important ? labelPx * IMPORTANT_LABEL : labelPx;
-      const x = e.dot.x + this.#labelOffset(e);
       const h = px / scale;
-      if (!claim(x, e.dot.y - h / 2, x + (e.w * px) / scale, e.dot.y + h / 2)) return this.#hideLabel(e);
+      const w = (e.w * px) / scale;
+      const off = this.#labelOffset(e);
+      // Right of the dot; where that is taken, left, then above or below.
+      const spots = [
+        [off, 0],
+        [-off - w, 0],
+        [off * 0.5, -h * 1.15],
+        [off * 0.5, h * 1.15],
+      ];
+      const spot = spots.find(([dx, dy]) => claim(e.id, e.dot.x + dx, e.dot.y + dy - h / 2, e.dot.x + dx + w, e.dot.y + dy + h / 2));
+      if (!spot) return this.#hideLabel(e);
+      e.labelAt = spot;
       e.label.visible = true;
       e.label.scale.set(px / (FONT_SIZE * scale));
-      e.label.position.set(x, e.dot.y);
+      e.label.position.set(e.dot.x + spot[0], e.dot.y + spot[1]);
     };
     const first = this.selected ? this.entries.get(this.selected) : null;
     if (first) layout(first, inView(first));
@@ -427,7 +477,7 @@ class GalaxyView extends PIXI.Container {
   #hideLabel(e) {
     if (!e.label) return;
     if (this.labelCount > MAX_LABELS) {
-      e.label.destroy();
+      e.label.destroy({ children: true });
       e.label = null;
       this.labelCount--;
     } else e.label.visible = false;
@@ -451,11 +501,10 @@ class GalaxyView extends PIXI.Container {
       const b = toCanvas(GRID.col1, r);
       g.moveTo(a.x, a.y).lineTo(b.x, b.y);
     }
-    this.gridLabels.removeChildren().forEach((c) => c.destroy());
+    this.gridLabels.removeChildren().forEach((c) => c.destroy({ children: true }));
     const add = (text, x, y) => {
       const p = toCanvas(x, y);
-      const label = this.gridLabels.addChild(new PIXI.BitmapText(text, { fontName: FONT, fontSize: FONT_SIZE }));
-      label.anchor.set(0.5);
+      const label = this.gridLabels.addChild(makeLabel(text, 0.5, 0.5));
       label.alpha = 0.55;
       label.position.set(p.x, p.y);
     };
@@ -521,28 +570,46 @@ class GalaxyView extends PIXI.Container {
 
 let fontChars = '';
 
-/** Builds the label font with every character the names use. */
+/**
+ * Builds the label fonts with every character the names use. A bitmap
+ * font's outline is part of each letter and letters are spaced without it,
+ * so each letter's outline would cover the one before. Hence two fonts with
+ * the same metrics: the outline alone (drawn first) and the letters with a
+ * transparent outline of the same thickness (drawn on top).
+ */
 function ensureFont(all) {
   const chars = new Set();
   for (let c = 32; c < 127; c++) chars.add(String.fromCharCode(c));
   for (const s of Object.values(all)) for (const ch of s.n ?? '') chars.add(ch);
   const list = [...chars].sort().join('');
-  if (list === fontChars && PIXI.BitmapFont.available[FONT]) return;
+  if (list === fontChars && PIXI.BitmapFont.available[FONT] && PIXI.BitmapFont.available[FONT_HALO]) return;
   fontChars = list;
-  if (PIXI.BitmapFont.available[FONT]) PIXI.BitmapFont.uninstall(FONT);
-  PIXI.BitmapFont.from(
-    FONT,
-    {
-      fontFamily: CONFIG.canvasTextStyle?.fontFamily ?? 'Signika',
-      fontSize: FONT_SIZE,
-      fontWeight: '600',
-      fill: 0xf4f7fb,
-      stroke: 0x020308,
-      strokeThickness: 11, // a dark outline, to lift the text off the background
-      lineJoin: 'round',
-    },
-    { chars: [...chars], resolution: 2, padding: 8 },
-  );
+  const base = {
+    fontFamily: CONFIG.canvasTextStyle?.fontFamily ?? 'Signika',
+    fontSize: FONT_SIZE,
+    fontWeight: '600',
+    strokeThickness: HALO,
+    lineJoin: 'round',
+  };
+  const fonts = [
+    [FONT_HALO, { ...base, fill: 0x020308, stroke: 0x020308 }],
+    [FONT, { ...base, fill: 0xf4f7fb, stroke: 'rgba(0,0,0,0)' }],
+  ];
+  for (const [name, style] of fonts) {
+    if (PIXI.BitmapFont.available[name]) PIXI.BitmapFont.uninstall(name);
+    PIXI.BitmapFont.from(name, style, { chars: [...chars], resolution: 2, padding: 8 });
+  }
+}
+
+/** A label: its outline underneath, its letters on top (see ensureFont). */
+function makeLabel(text, anchorX, anchorY) {
+  const label = new PIXI.Container();
+  for (const fontName of [FONT_HALO, FONT]) {
+    const part = label.addChild(new PIXI.BitmapText(text, { fontName, fontSize: FONT_SIZE }));
+    part.anchor.set(anchorX, anchorY);
+  }
+  label.textWidth = label.children[1].textWidth;
+  return label;
 }
 
 /** A white core (tinted by region) inside a dark border; the tint leaves black as it is. */

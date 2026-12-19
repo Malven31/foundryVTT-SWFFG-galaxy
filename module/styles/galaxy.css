@@ -95,6 +95,65 @@
   padding: 4px 8px;
 }
 
+/* Search: a field and the matching systems. */
+
+.swffg-galaxy-search .window-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+
+.swffg-galaxy-search input[type='search'] {
+  width: 100%;
+  height: 30px;
+  font-size: 15px;
+}
+
+.swffg-galaxy-search .results {
+  max-height: 420px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.swffg-galaxy-search .results:empty {
+  display: none;
+}
+
+.swffg-galaxy-search .results button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  margin: 0 0 2px;
+  padding: 4px 8px;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.swffg-galaxy-search .results button.active {
+  border-color: #ffd166;
+  box-shadow: 0 0 4px #ffd166;
+}
+
+.swffg-galaxy-search .results strong {
+  font-size: 14px;
+}
+
+.swffg-galaxy-search .results span,
+.swffg-galaxy-search .results em {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.swffg-galaxy-search .empty {
+  margin: 0;
+  font-style: italic;
+  opacity: 0.8;
+}
+
 /* System window: the picture with its clickable bodies, and a side panel. */
 
 .swffg-galaxy-system .window-content {
