@@ -277,6 +277,78 @@
   backdrop-filter: brightness(1.25) saturate(1.1);
 }
 
+/* Ships in the system: token pictures at the arrival point or beside a body. */
+/* Beside a body: from its lower right, ships line up rightward (--k = place in line). */
+.swffg-galaxy-system .swffg-sys-picture .ship {
+  position: absolute;
+  z-index: 5;
+  width: 32px;
+  height: 32px;
+  transform: translate(calc(2px + var(--k, 0) * 34px), 2px);
+  object-fit: contain;
+  border: none;
+  filter: drop-shadow(0 0 3px #000) drop-shadow(0 0 6px rgba(150, 200, 255, 0.6));
+}
+
+/* At the arrival point (top-right corner): leftward. */
+.swffg-galaxy-system .swffg-sys-picture .ship.arrival {
+  transform: translate(calc(-100% - var(--k, 0) * 34px), 0);
+}
+
+.swffg-galaxy-system .swffg-sys-picture .ship.draggable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.swffg-galaxy-system .swffg-sys-picture .ship.dragging {
+  z-index: 6;
+  transform: translate(-50%, -50%);
+  cursor: grabbing;
+  opacity: 0.85;
+}
+
+.swffg-galaxy-system .swffg-sys-picture .ship.hidden,
+.swffg-galaxy-system .swffg-sys-info .ships li.hidden {
+  opacity: 0.5;
+}
+
+.swffg-galaxy-system .swffg-sys-info .ships {
+  margin-bottom: 0.75em;
+  padding-bottom: 0.5em;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.swffg-galaxy-system .swffg-sys-info .ships h4 {
+  margin: 0 0 0.3em;
+  border: none;
+}
+
+.swffg-galaxy-system .swffg-sys-info .ships ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.swffg-galaxy-system .swffg-sys-info .ships li {
+  display: flex;
+  gap: 0.5em;
+  align-items: center;
+  margin: 0.2em 0;
+}
+
+.swffg-galaxy-system .swffg-sys-info .ships li img {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  border: none;
+}
+
+.swffg-galaxy-system .swffg-sys-info .ships li span {
+  display: flex;
+  flex-direction: column;
+}
+
 .swffg-galaxy-system .swffg-sys-picture .label.moon-label {
   transform: translate(0, -50%);
   font-size: 12px;

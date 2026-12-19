@@ -20,7 +20,23 @@
       "BackgroundBlur": {
         "Name": "Flou du fond de la carte galactique",
         "Hint": "Flou de l'image de la galaxie, en pixels d'écran (pour vous seulement) ; 0 le désactive."
+      },
+      "ArrivalReveal": {
+        "Name": "L'arrivée d'un vaisseau cartographie le système",
+        "Hint": "Quand le MJ amène un vaisseau dans un système sur la carte galactique, son équipage (les joueurs au moins observateurs de son acteur) connaît le système au niveau « Cartographié »."
       }
+    },
+    "Ships": {
+      "Title": "Vaisseaux présents",
+      "Arrival": "au point d'arrivée",
+      "DeepSpace": "Espace profond",
+      "UnknownSystem": "Système inconnu",
+      "InBelt": "dans la ceinture d'astéroïdes",
+      "OrbitingPlanet": "en orbite d'une planète",
+      "OrbitingMoon": "en orbite d'une lune",
+      "Orbiting": "en orbite de {body}",
+      "OrbitingVowel": "en orbite d'{body}",
+      "DragHint": "Faites glisser un vaisseau près d'une planète, d'une lune ou d'une ceinture pour l'y mettre en orbite : son équipage en apprend le nom. Loin de tout corps, il revient au point d'arrivée."
     },
     "Shortcuts": {
       "Name": "Raccourcis de la carte galactique",
@@ -34,7 +50,9 @@
         "Hover": "Survol d'un système",
         "LeftClick": "Clic gauche sur un système",
         "CtrlRightClick": "Ctrl + clic droit sur un système (Cmd sur Mac)",
-        "MoveDrag": "Outil « Déplacer les systèmes », glisser un système"
+        "MoveDrag": "Outil « Déplacer les systèmes », glisser un système",
+        "ShipDrop": "Déposer un jeton de vaisseau près d'un système",
+        "ShipOrbit": "Glisser un vaisseau dans la fenêtre d'un système"
       },
       "Actions": {
         "Search": "Rechercher un système par son nom et y aller. Entrée choisit le premier résultat, les flèches parcourent la liste, Échap ferme.",
@@ -43,7 +61,9 @@
         "Card": "Affiche son nom, son secteur, sa région et sa case ; pour le MJ, les joueurs qui le connaissent.",
         "Open": "Ouvrir sa fenêtre (planètes et données) avec l'outil « Examiner ».",
         "Reveal": "Régler ce que chaque joueur en connaît, et le marquer important.",
-        "Move": "Corriger sa position sur la carte."
+        "Move": "Corriger sa position sur la carte.",
+        "Arrive": "Le vaisseau entre dans le système, en haut à droite de son point ; son équipage le cartographie. Ailleurs, il est dans l'espace profond.",
+        "Orbit": "Le mettre en orbite d'une planète, d'une lune ou d'une ceinture ; son équipage en apprend le nom."
       }
     },
     "Editor": {

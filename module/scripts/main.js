@@ -7,6 +7,7 @@ import { openManager, registerManagerEntryPoints } from './apps/galaxy-manager.j
 import { openRevealDialog } from './apps/reveal-dialog.js';
 import { openSystemWindow } from './apps/system-window.js';
 import { isGalaxyScene, registerReferenceHooks, registerReferenceSettings, showReference } from './galaxy/scene.js';
+import { registerShipHooks } from './galaxy/ships.js';
 import { registerStoreHooks } from './galaxy/store.js';
 import { registerSystemHooks, systemDefinition } from './galaxy/systems.js';
 import { registerGalaxySettings } from './settings.js';
@@ -20,6 +21,7 @@ Hooks.once('init', () => {
   registerStoreHooks();
   registerReferenceHooks();
   registerSystemHooks();
+  registerShipHooks();
 
   // The galaxy layer: drawn only on the galaxy scene.
   CONFIG.Canvas.layers.swffgGalaxy = { layerClass: GalaxyLayer, group: 'interface' };

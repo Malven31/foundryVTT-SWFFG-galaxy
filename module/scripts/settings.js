@@ -100,6 +100,8 @@ const SHORTCUTS = [
   ['LeftClick', 'Open', false],
   ['CtrlRightClick', 'Reveal', true],
   ['MoveDrag', 'Move', true],
+  ['ShipDrop', 'Arrive', true],
+  ['ShipOrbit', 'Orbit', true],
 ];
 
 class ShortcutsHelp extends foundry.applications.api.ApplicationV2 {

@@ -31,6 +31,11 @@ const LABEL_CELL = 6; // label collision grid, in screen pixels
 /** Labels appear by tier once a grid square is this many screen pixels wide. */
 const TIER_ZOOM = [25, 170, 420]; // important, with SWGalacticMap data, all
 const MAX_LABELS = 900; // label objects kept alive before old ones are freed
+const FADE_MS = 200; // labels fade in or out over this long…
+const GROW_FROM = 0.8; // …growing from (or shrinking to) this share of their size
+const HOLD = 0.8; // a shown label keeps its place while this share of it is free
+/** Labels grow slowly with the zoom: their size at a grid square of `sq` screen pixels. */
+const labelGrowth = (sq) => Math.min(1.35, Math.max(0.85, (sq / 170) ** 0.2));
 
 /** Dot colors by region (the module's own palette). */
 export const REGION_COLORS = {
@@ -210,14 +215,22 @@ export class GalaxyLayer extends InteractionLayer {
 
 /* -------------------------------------------- */
 
-/** Everything drawn for the galaxy, as one container of the primary group. */
+/**
+ * Everything drawn for the galaxy, as one container of the primary group.
+ *
+ * An entry's label: `side` ('right' or 'left' of the dot, kept while shown),
+ * `shown` (wanted on screen), `fade` (0 hidden to 1 shown, animated toward
+ * `shown`), `base` (its scale at full size for the zoom).
+ */
 class GalaxyView extends PIXI.Container {
-  entries = new Map(); // id -> {id, sys, dot, label, w, tier, important, level, r, px, py, gx, gy}
+  entries = new Map(); // id -> {id, sys, dot, label, w, tier, important, level, r, px, py, gx, gy, side, shown, fade, base}
   order = []; // entries by label priority: tier, fame, then best known
   buckets = new Map(); // half-square cell -> [entry]
   labelCount = 0;
   selected = null;
   #queued = false;
+  #fading = new Set(); // entries whose label is fading in or out
+  #tick;
   #onMove;
   #onLeave;
   #card;
@@ -243,9 +256,13 @@ class GalaxyView extends PIXI.Container {
     this.#onLeave = () => this.#showCard(null);
     canvas.app.view.addEventListener('pointermove', this.#onMove);
     canvas.app.view.addEventListener('pointerleave', this.#onLeave);
+    this.#tick = () => this.#fadeLabels(canvas.app.ticker.deltaMS);
+    canvas.app.ticker.add(this.#tick);
   }
 
   dispose() {
+    canvas.app?.ticker?.remove(this.#tick);
+    this.#fading.clear();
     canvas.app?.view?.removeEventListener('pointermove', this.#onMove);
     canvas.app?.view?.removeEventListener('pointerleave', this.#onLeave);
     this.#card.remove();
@@ -275,6 +292,7 @@ class GalaxyView extends PIXI.Container {
     ensureFont(all);
     this.dots.removeChildren().forEach((c) => c.destroy());
     this.labels.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.#fading.clear();
     this.entries.clear();
     this.buckets.clear();
     this.labelCount = 0;
@@ -287,7 +305,8 @@ class GalaxyView extends PIXI.Container {
       dot.alpha = viewer.gm && level < LEVELS.LOCATED ? 0.4 : 1;
       this.dots.addChild(dot);
       const important = isImportant(id, sys);
-      const entry = { id, sys, dot, label: null, w: 0, level, important, tier: important ? 0 : sys.sw ? 1 : 2, r: 0, px: 0, py: 0, gx: 0, gy: 0 };
+      const tier = important ? 0 : sys.sw ? 1 : 2;
+      const entry = { id, sys, dot, label: null, w: 0, level, important, tier, r: 0, px: 0, py: 0, gx: 0, gy: 0, side: null, shown: false, fade: 0, base: 0 };
       this.entries.set(id, entry);
       this.#place(entry, sys.x, sys.y);
     }
@@ -345,10 +364,7 @@ class GalaxyView extends PIXI.Container {
     const entry = this.entries.get(id);
     if (!entry) return;
     entry.dot.position.set(px, py);
-    if (entry.label) {
-      const [dx, dy] = entry.labelAt ?? [this.#labelOffset(entry), 0];
-      entry.label.position.set(px + dx, py + dy);
-    }
+    if (entry.label) this.#placeLabel(entry);
     if (this.selected === id) this.#drawRing();
   }
 
@@ -399,8 +415,9 @@ class GalaxyView extends PIXI.Container {
   /**
    * Sizes dots and text for the zoom, and shows the labels that fit: by
    * priority (the selected system, then `order`), each label goes right of
-   * its dot, or left, above or below where that would overlap a label
-   * already placed; with no room anywhere, it stays hidden.
+   * its dot, or left where that would overlap a label already placed. A
+   * shown label keeps its side: when that gets crowded, it fades out rather
+   * than jumping. Labels fade in and out (see #fadeLabels).
    */
   refresh() {
     if (this.destroyed || !canvas.ready) return;
@@ -439,48 +456,107 @@ class GalaxyView extends PIXI.Container {
     if (maxTier === TIER_ZOOM.length - 1) {
       for (const e of this.entries.values()) if (inView(e)) claim(e.id, e.dot.x - e.r, e.dot.y - e.r, e.dot.x + e.r, e.dot.y + e.r);
     }
+    const sizePx = labelPx * labelGrowth(sq);
     const layout = (e, wanted) => {
-      if (!wanted) return this.#hideLabel(e);
+      if (!wanted) return this.#fadeOut(e);
       if (!e.label) {
         e.label = this.labels.addChild(makeLabel(e.sys.n, 0, 0.5));
-        e.label.alpha = Math.max(0.7, e.dot.alpha);
+        e.label.visible = false;
         e.w = e.label.textWidth / FONT_SIZE; // width per pixel of height
         this.labelCount++;
       }
-      const px = e.important ? labelPx * IMPORTANT_LABEL : labelPx;
+      const px = e.important ? sizePx * IMPORTANT_LABEL : sizePx;
       const h = px / scale;
       const w = (e.w * px) / scale;
       const off = this.#labelOffset(e);
-      // Right of the dot; where that is taken, left, then above or below.
-      const spots = [
-        [off, 0],
-        [-off - w, 0],
-        [off * 0.5, -h * 1.15],
-        [off * 0.5, h * 1.15],
-      ];
-      const spot = spots.find(([dx, dy]) => claim(e.id, e.dot.x + dx, e.dot.y + dy - h / 2, e.dot.x + dx + w, e.dot.y + dy + h / 2));
-      if (!spot) return this.#hideLabel(e);
-      e.labelAt = spot;
-      e.label.visible = true;
-      e.label.scale.set(px / (FONT_SIZE * scale));
-      e.label.position.set(e.dot.x + spot[0], e.dot.y + spot[1]);
+      // A shown label holds its place with a smaller box: no flicker.
+      const keep = e.shown ? HOLD : 1;
+      const fits = (side) => {
+        const x0 = side === 'right' ? e.dot.x + off : e.dot.x - off - w;
+        const mx = (w * (1 - keep)) / 2;
+        const hh = (h * keep) / 2;
+        return claim(e.id, x0 + mx, e.dot.y - hh, x0 + w - mx, e.dot.y + hh);
+      };
+      // While it is on screen at all, even fading, a label keeps its side.
+      const side = (e.side ? [e.side] : ['right', 'left']).find(fits);
+      if (!side) return this.#fadeOut(e);
+      if (side !== e.side) {
+        e.side = side;
+        setAnchor(e.label, side === 'right' ? 0 : 1, 0.5);
+      }
+      e.base = px / (FONT_SIZE * scale);
+      e.shown = true;
+      this.#placeLabel(e);
+      this.#styleLabel(e);
+      if (e.fade < 1) this.#fading.add(e);
     };
     const first = this.selected ? this.entries.get(this.selected) : null;
     if (first) layout(first, inView(first));
     for (const e of this.order) if (e !== first) layout(e, e.tier <= maxTier && inView(e));
+    // Labels fading out still follow the zoom.
+    for (const e of this.#fading) {
+      if (e.shown || !e.label) continue;
+      e.base = (e.important ? sizePx * IMPORTANT_LABEL : sizePx) / (FONT_SIZE * scale);
+      this.#placeLabel(e);
+      this.#styleLabel(e);
+    }
 
     const gridScale = (labelPx * 1.1) / (FONT_SIZE * scale);
     for (const label of this.gridLabels.children) label.scale.set(gridScale);
     this.#drawRing();
   }
 
+  /** Starts fading a label out (it keeps its side until gone). */
+  #fadeOut(e) {
+    if (!e.label || !e.shown) return;
+    e.shown = false;
+    if (e.fade > 0) this.#fading.add(e);
+    else this.#hideLabel(e);
+  }
+
+  /** A label fully gone: hidden, or freed when too many are kept. */
   #hideLabel(e) {
     if (!e.label) return;
+    e.side = null;
+    e.fade = 0;
     if (this.labelCount > MAX_LABELS) {
       e.label.destroy({ children: true });
       e.label = null;
       this.labelCount--;
     } else e.label.visible = false;
+  }
+
+  /** Beside its dot, on its side. */
+  #placeLabel(e) {
+    const off = this.#labelOffset(e);
+    e.label.position.set(e.dot.x + (e.side === 'left' ? -off : off), e.dot.y);
+  }
+
+  /** Alpha and size from the fade: it grows in and shrinks out. */
+  #styleLabel(e) {
+    const f = e.fade;
+    e.label.visible = f > 0;
+    e.label.alpha = f * Math.max(0.7, e.dot.alpha);
+    const ease = 1 - (1 - f) * (1 - f);
+    e.label.scale.set(e.base * (GROW_FROM + (1 - GROW_FROM) * ease));
+  }
+
+  /** Moves the fading labels on by `ms` (called every frame). */
+  #fadeLabels(ms) {
+    if (!this.#fading.size || this.destroyed) return;
+    const step = ms / FADE_MS;
+    for (const e of this.#fading) {
+      if (!e.label) {
+        this.#fading.delete(e);
+        continue;
+      }
+      e.fade = e.shown ? Math.min(1, e.fade + step) : Math.max(0, e.fade - step);
+      this.#styleLabel(e);
+      if (e.fade === (e.shown ? 1 : 0)) {
+        this.#fading.delete(e);
+        if (!e.shown) this.#hideLabel(e);
+      }
+    }
   }
 
   /** From the dot's center to its label: past the dark border, plus a gap. */
@@ -610,6 +686,11 @@ function makeLabel(text, anchorX, anchorY) {
   }
   label.textWidth = label.children[1].textWidth;
   return label;
+}
+
+/** Sets the anchor of both parts of a label. */
+function setAnchor(label, x, y) {
+  for (const part of label.children) part.anchor.set(x, y);
 }
 
 /** A white core (tinted by region) inside a dark border; the tint leaves black as it is. */

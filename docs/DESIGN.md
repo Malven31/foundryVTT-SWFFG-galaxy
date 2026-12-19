@@ -66,6 +66,8 @@ Foundry sends world documents to every client; hidden data is hidden in the inte
 - Background: an original spiral galaxy rendered by the generator (shippable), official orientation. Regions and sectors are drawn by the module from the imported data, not baked in the image.
 - Scale: one galaxy grid square = 500 px; Foundry grid = 100 px = 1,000 light-years (hidden; the module draws the C–W / 1–21 grid and its labels). Background 4096 px stretched to the scene. Ship tokens default to 0.5 × 0.5 units.
 - Labels by zoom level: important systems first, all labels when zoomed in. Sectors as faint labels when zoomed in.
+  - A label that would overlap another stays hidden; once shown, it keeps its side of the dot (right, else left) and only needs most of its room to stay, so it does not jump while zooming.
+  - Labels fade in and grow from 80 % over 200 ms, and fade out the same way. Their size grows gently with the zoom.
 - Smooth zoom toward the cursor, eased over a few frames: a little slower than Foundry per wheel notch when scrolling slowly, up to four times more per notch when scrolling fast (speed measured over the last 300 ms). A client setting scales it; pressing a mouse button stops it.
 - Tokens: ships and enemies are normal Foundry tokens (enemies use the usual "hidden" toggle). A token dropped near a system snaps to the top right of its dot and counts as being in that system; a token away from every system is "in deep space / hyperspace".
 - Travel: display only. The GM moves ships; no course plotting for now.
@@ -75,8 +77,12 @@ Foundry sends world documents to every client; hidden data is hidden in the inte
 - Clicking a known system opens a window: the system picture, clickable bodies, game data, markers, and the ships present (players only see tokens they may see).
   - Located: the system's place only. Charted: the picture (2088 × 1440, half the editor's size) and every body, unnamed except the main world, with its planet kind. Detailed: all names, the game data of each body and the system's faction and Imperial presence. The GM sees everything and whether the system is saved yet.
   - Pictures are saved by the active GM's client when a system is frozen; before that, each client draws it live.
-- A ship arriving in a system appears at the top-right corner of the picture (hyperspace arrival point). Only the GM moves it, next to a planet, moon or belt; it snaps to that body ("orbiting Ohann"). The crew then learns that body's name, shown in the window and on the galaxy map ("Tatooine — orbiting Ohann").
+- A ship arriving in a system appears at the top-right corner of the picture (hyperspace arrival point). Only the GM moves it, next to a planet, moon or belt; it snaps to that body ("orbiting Ohann") and stands at its lower right, ships side by side. The crew then learns that body's name, shown in the window and on the galaxy map ("Tatooine — orbiting Ohann").
+  - Crew: every player with at least Observer permission on the token's actor.
+  - Stored on the token (flags `system`, `orbit`, `orbitKind`, `orbitName`); learned bodies in each user's flags (`bodies.<system>`). A learned body is named and glows like a famous one, even below "detailed".
+  - Players who don't know the body read "orbiting a planet / a moon".
 - When the GM drops the party ship on a system, its crew gets the system at "charted" (setting to turn this off).
+- The ship token's name plate shows where it is ("Tatooine — orbiting Ohann", "Deep space"), as the viewing player knows it.
 - The GM can turn a system into a full Foundry scene for an encounter ("Create scene").
 - Fine-tuning: "Edit" opens the generator editor on the frozen settings; saving writes back and redraws the picture. Game data in a form, lore in the journal page.
 

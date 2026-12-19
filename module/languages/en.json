@@ -20,7 +20,23 @@
       "BackgroundBlur": {
         "Name": "Galaxy map background blur",
         "Hint": "Blur of the galaxy picture, in screen pixels (for you only); 0 turns it off."
+      },
+      "ArrivalReveal": {
+        "Name": "A ship's arrival charts the system",
+        "Hint": "When the GM brings a ship into a system on the galaxy map, its crew (players with at least Observer permission on its actor) knows the system at the \"Charted\" level."
       }
+    },
+    "Ships": {
+      "Title": "Ships present",
+      "Arrival": "at the arrival point",
+      "DeepSpace": "Deep space",
+      "UnknownSystem": "Unknown system",
+      "InBelt": "in the asteroid belt",
+      "OrbitingPlanet": "orbiting a planet",
+      "OrbitingMoon": "orbiting a moon",
+      "Orbiting": "orbiting {body}",
+      "OrbitingVowel": "orbiting {body}",
+      "DragHint": "Drag a ship next to a planet, moon or belt to put it in orbit there: its crew learns the body's name. Away from every body, it goes back to the arrival point."
     },
     "Shortcuts": {
       "Name": "Galaxy map shortcuts",
@@ -34,7 +50,9 @@
         "Hover": "Hover a system",
         "LeftClick": "Left-click a system",
         "CtrlRightClick": "Ctrl + right-click a system (Cmd on Mac)",
-        "MoveDrag": "\"Move systems\" tool, drag a system"
+        "MoveDrag": "\"Move systems\" tool, drag a system",
+        "ShipDrop": "Drop a ship token near a system",
+        "ShipOrbit": "Drag a ship in a system's window"
       },
       "Actions": {
         "Search": "Search for a system by name and go there. Enter picks the first result, the arrows move through the list, Escape closes.",
@@ -43,7 +61,9 @@
         "Card": "Show its name, sector, region and grid square; for the GM, which players know it.",
         "Open": "Open its window (planets and data) with the \"Inspect\" tool.",
         "Reveal": "Set what each player knows of it, and mark it important.",
-        "Move": "Fix its position on the map."
+        "Move": "Fix its position on the map.",
+        "Arrive": "The ship enters the system, at the top right of its dot; its crew charts it. Anywhere else, it is in deep space.",
+        "Orbit": "Put it in orbit of a planet, moon or belt; its crew learns the body's name."
       }
     },
     "Editor": {

@@ -1,7 +1,9 @@
 // What each player knows: User flags `known` = {[systemId]: level}, levels
-// from LEVELS (absent = unknown). Common knowledge: a shipped list of famous
-// systems (data/common-knowledge.json) that every character knows; it also
-// marks the systems labelled first on the map.
+// from LEVELS (absent = unknown), and `bodies` = {[systemId]: [body keys]},
+// the bodies whose names they learned by orbiting them ("i" a planet or
+// belt, "i.j" a moon, as in the frozen system). Common knowledge: a shipped
+// list of famous systems (data/common-knowledge.json) that every character
+// knows; it also marks the systems labelled first on the map.
 
 import { LEVELS, MODULE, MODULE_PATH } from '../constants.js';
 
@@ -31,6 +33,22 @@ export async function setLevel(users, ids, level, { raise = false } = {}) {
       else update[`flags.${MODULE}.known.${id}`] = level;
     }
     if (Object.keys(update).length) updates.push({ _id: user.id, ...update });
+  }
+  if (updates.length) await User.updateDocuments(updates);
+  return updates.length;
+}
+
+/** The body keys a user learned in system `id` (the live flag array: do not mutate). */
+export const bodiesKnown = (user, id) => user?.flags?.[MODULE]?.bodies?.[id] ?? [];
+
+/** Teaches `users` the names of bodies `keys` of system `id`. Returns the number of users changed. */
+export async function learnBodies(users, id, keys) {
+  const updates = [];
+  for (const user of users) {
+    if (!game.user.isGM && user.id !== game.user.id) continue;
+    const known = bodiesKnown(user, id);
+    const add = keys.filter((k) => !known.includes(k));
+    if (add.length) updates.push({ _id: user.id, [`flags.${MODULE}.bodies.${id}`]: [...known, ...add] });
   }
   if (updates.length) await User.updateDocuments(updates);
   return updates.length;

@@ -7,11 +7,18 @@
 //              and its famous moons' (Nar Shaddaa);
 //   detailed - names and game data.
 // The GM sees everything, and whether the system is frozen yet. Known bodies
-// (the main world, famous moons) glow, to stand out of the picture.
+// (the main world, famous moons, those a player's ship orbited) glow, to
+// stand out of the picture.
+//
+// Ships in the system (galaxy/ships.js) show in the picture: at the arrival
+// point (top right) or beside the body they orbit. The GM drags one next to
+// a body to put it in orbit; its crew then learns the body's name.
 
 import { LEVEL_KEYS, LEVELS, MODULE } from '../constants.js';
 import { engine } from '../editor-window.js';
-import { levelOf } from '../galaxy/knowledge.js';
+import { bodiesKnown, levelOf } from '../galaxy/knowledge.js';
+import { galaxyScene, isGalaxyScene } from '../galaxy/scene.js';
+import { orbitText, putInOrbit, shipOrbit, shipsIn, shipSystem } from '../galaxy/ships.js';
 import { CHANGED_HOOK, systems } from '../galaxy/store.js';
 import { bodyLabel, pictureOf, systemDefinition } from '../galaxy/systems.js';
 import { openRevealDialog } from './reveal-dialog.js';
@@ -21,6 +28,8 @@ const fmt = (key, data) => game.i18n.format(`SWFFG_GALAXY.${key}`, data);
 const has = (key) => game.i18n.has(`SWFFG_GALAXY.${key}`);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const pct = (v, total) => `${((v / total) * 100).toFixed(3)}%`;
+
+const ORBIT_REACH = 160; // a ship dropped this close to a body's edge orbits it (picture units)
 
 const windows = new Map();
 
@@ -51,6 +60,7 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
   };
 
   #hooks = [];
+  #shownShips = new Set(); // ids of the tokens drawn in the picture
 
   constructor(id) {
     super({ id: `swffg-galaxy-system-${id}` });
@@ -90,10 +100,27 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
       [
         'updateUser',
         Hooks.on('updateUser', (user, change) => {
-          if (change.flags?.[MODULE]?.known && user.id === game.user.id) this.render();
+          const f = change.flags?.[MODULE];
+          if ((f?.known || f?.bodies) && user.id === game.user.id) this.render();
         }),
       ],
+      // Ships coming, going and moving in this system.
+      ...['createToken', 'updateToken', 'deleteToken'].map((hook) => [
+        hook,
+        Hooks.on(hook, (token) => {
+          if (!isGalaxyScene(token.parent)) return;
+          if (shipSystem(token) === this.systemId || this.#shownShips.has(token.id)) this.render();
+        }),
+      ]),
     ];
+  }
+
+  _onRender(context, options) {
+    super._onRender?.(context, options);
+    if (!game.user.isGM) return;
+    for (const img of this.element.querySelectorAll('.swffg-sys-picture .ship')) {
+      img.addEventListener('pointerdown', (event) => this.#dragShip(event, img));
+    }
   }
 
   _onClose(options) {
@@ -198,11 +225,109 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
         if (knownMoon) parts.push(`<span class="label moon-label" style="left:${pct(m.x + mr + 6, W)};top:${pct(m.y, H)}">${esc(moonName)}</span>`);
       });
     });
-    return `<div class="swffg-sys-picture" style="aspect-ratio:${W} / ${H}">${img}${parts.join('')}</div>`;
+    return `<div class="swffg-sys-picture" style="aspect-ratio:${W} / ${H}">${img}${parts.join('')}${this.#shipMarkers()}</div>`;
+  }
+
+  /** The ships in the system, at the arrival point (top right) or beside the body they orbit. */
+  #shipMarkers() {
+    const L = this.layout;
+    const ships = shipsIn(this.systemId);
+    this.#shownShips = new Set(ships.map((tok) => tok.id));
+    const count = new Map(); // place -> ships already there
+    return ships
+      .map((tok) => {
+        const orbit = shipOrbit(tok);
+        const p = orbit === null ? null : this.#orbitPoint(orbit);
+        const place = p ? orbit : 'arrival';
+        const k = count.get(place) ?? 0;
+        count.set(place, k + 1);
+        // The arrival point is the top-right corner: ships there line up
+        // leftward; beside a body, rightward (CSS, by --k).
+        const at = p ?? { x: L.width * 0.98, y: L.height * 0.03 };
+        const cls = ['ship', p ? '' : 'arrival', tok.hidden ? 'hidden' : '', game.user.isGM ? 'draggable' : ''].filter(Boolean).join(' ');
+        const tip = `${tok.name} — ${orbitText(tok) || t('Ships.Arrival')}`;
+        const style = `left:${pct(at.x, L.width)};top:${pct(at.y, L.height)};--k:${k}`;
+        return `<img class="${cls}" data-token="${esc(tok.id)}" src="${esc(tok.texture.src)}" style="${style}" data-tooltip="${esc(tip)}" alt="" draggable="false">`;
+      })
+      .join('');
+  }
+
+  /**
+   * Where a ship orbiting body `key` ("i" or "i.j") stands: its lower right,
+   * clear of the name above and of the moons below (picture units).
+   */
+  #orbitPoint(key) {
+    const [i, j] = String(key).split('.').map(Number);
+    const b = this.layout.bodies[i];
+    if (!b) return null;
+    if (b.type === 'belt') return { x: b.x, y: b.y + 60 };
+    const body = Number.isInteger(j) ? b.moons?.[j] : b;
+    if (!body) return null;
+    const r = Math.max(body.radius, 12);
+    return { x: body.x + r * 0.7, y: body.y + r * 0.7 };
+  }
+
+  /** The body nearest picture point (x, y), within reach: {key, kind, name, famous}, or null. */
+  #bodyAt(x, y) {
+    const cfg = this.def.config;
+    const data = this.def.data;
+    let best = null;
+    let bestD = ORBIT_REACH;
+    const consider = (d, orbit) => {
+      if (d < bestD) [bestD, best] = [d, orbit];
+    };
+    this.layout.bodies.forEach((b, i) => {
+      if (b.type === 'belt') {
+        // Inside the band: a planet or moon close by still wins.
+        if (Math.abs(x - b.x) <= b.half_width && Math.abs(y - b.y) <= 180) consider(40, { key: String(i), kind: 'belt', name: null, famous: false });
+        return;
+      }
+      const planet = cfg.bodies[i];
+      consider(Math.hypot(x - b.x, y - b.y) - b.radius, { key: String(i), kind: 'planet', name: planet?.name ?? null, famous: i === data?.home });
+      b.moons.forEach((m, j) => {
+        const famous = !!data?.bodies?.[i]?.moons?.[j]?.famous;
+        consider(Math.hypot(x - m.x, y - m.y) - m.radius, { key: `${i}.${j}`, kind: 'moon', name: planet?.moons?.[j]?.name ?? null, famous });
+      });
+    });
+    return best;
+  }
+
+  /** GM: drag a ship next to a body to put it in orbit (away from every body: back to the arrival point). */
+  #dragShip(event, img) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const pic = img.closest('.swffg-sys-picture');
+    const L = this.layout;
+    const at = (ev) => {
+      const r = pic.getBoundingClientRect();
+      return { fx: (ev.clientX - r.left) / r.width, fy: (ev.clientY - r.top) / r.height };
+    };
+    img.setPointerCapture(event.pointerId);
+    img.classList.add('dragging');
+    const move = (ev) => {
+      const { fx, fy } = at(ev);
+      img.style.left = `${(fx * 100).toFixed(3)}%`;
+      img.style.top = `${(fy * 100).toFixed(3)}%`;
+    };
+    const up = async (ev) => {
+      img.removeEventListener('pointermove', move);
+      img.removeEventListener('pointerup', up);
+      img.removeEventListener('pointercancel', up);
+      img.classList.remove('dragging');
+      if (ev.type === 'pointercancel') return this.render();
+      const { fx, fy } = at(ev);
+      const token = galaxyScene()?.tokens.get(img.dataset.token);
+      if (token) await putInOrbit(token, this.#bodyAt(fx * L.width, fy * L.height));
+      else this.render();
+    };
+    img.addEventListener('pointermove', move);
+    img.addEventListener('pointerup', up);
+    img.addEventListener('pointercancel', up);
   }
 
   #knowsName(i) {
-    return this.level >= LEVELS.DETAILED || i === this.def.data?.home;
+    return this.level >= LEVELS.DETAILED || i === this.def.data?.home || this.#learned(String(i));
   }
 
   /** A famous moon of the main world (Nar Shaddaa). */
@@ -210,12 +335,18 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     return !!this.def.data?.bodies?.[i]?.moons?.[j]?.famous;
   }
 
+  /** A body this player learned by orbiting it ("i" or "i.j"). */
+  #learned(key) {
+    return !game.user.isGM && bodiesKnown(game.user, this.systemId).includes(key);
+  }
+
   /**
-   * A body everyone who charts the system knows by name: the main world and
-   * its famous moons. They glow in the picture.
+   * A body this user knows by name besides the full detail: the main world,
+   * its famous moons, those their ship orbited. They glow in the picture.
    */
   #isKnown(i, j) {
-    return j === null ? i === this.def.data?.home : this.#isFamous(i, j);
+    if (j === null) return i === this.def.data?.home || this.#learned(String(i));
+    return this.#isFamous(i, j) || this.#learned(`${i}.${j}`);
   }
 
   /** A body's name as this user knows it (`j`: moon index, or null). */
@@ -230,12 +361,24 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
       }
       return this.#knowsName(i) ? bodyLabel(body.name) || t('Window.UnknownPlanet') : t('Window.UnknownPlanet');
     }
-    if (this.level < LEVELS.DETAILED && !this.#isFamous(i, j)) return t('Window.UnknownMoon');
+    if (this.level < LEVELS.DETAILED && !this.#isKnown(i, j)) return t('Window.UnknownMoon');
     return bodyLabel(body.moons?.[j]?.name) || fmt('Window.MoonOf', { n: j + 1, planet: body.name });
   }
 
+  /** The ships present, for the side panel. */
+  #shipList() {
+    const ships = shipsIn(this.systemId);
+    if (!ships.length) return '';
+    const rows = ships.map(
+      (tok) =>
+        `<li${tok.hidden ? ' class="hidden"' : ''}><img src="${esc(tok.texture.src)}" alt=""><span><strong>${esc(tok.name)}</strong>${esc(orbitText(tok) || t('Ships.Arrival'))}</span></li>`,
+    );
+    const hint = game.user.isGM ? `<p class="hint">${esc(t('Ships.DragHint'))}</p>` : '';
+    return `<section class="ships"><h4>${esc(t('Ships.Title'))}</h4><ul>${rows.join('')}</ul>${hint}</section>`;
+  }
+
   #info() {
-    const parts = [];
+    const parts = [this.#shipList()];
     const data = this.def.data;
     const detailed = this.level >= LEVELS.DETAILED;
     if (detailed && data) {
