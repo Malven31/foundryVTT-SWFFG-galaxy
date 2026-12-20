@@ -1,10 +1,11 @@
 // Hyperspace routes: lists of systems, in order, drawn as a smooth line
 // through them. Stored in the galaxy journal's flags `routes`:
-//   {[id]: {n: name, sys: [systemIds], c?: color (0xRRGGBB), major?: 1}}
-// The five major routes ship with the module (data/routes.json, names and
-// system ids only); their names are translated (RouteNames.<id>). The GM
-// edits them and adds their own. Players know routes one by one
-// (knowledge.js, 'routes').
+//   {[id]: {n: name, sys: [systemIds], c?: color (0xRRGGBB), major?: 1, shipped?: 1}}
+// The routes of the published map ship with the module (data/routes.json,
+// names and system ids only): the five major routes and the thinner lanes
+// (`shipped`). Their names are translated (RouteNames.<id>); a lane with no
+// known name is named after its two ends. The GM edits them and adds their
+// own. Players know routes one by one (knowledge.js, 'routes').
 
 import { MODULE, MODULE_PATH } from '../constants.js';
 import { slugify } from '../import/appendix.js';
@@ -15,26 +16,58 @@ export function routes() {
   return galaxyEntry()?.flags?.[MODULE]?.routes ?? {};
 }
 
-let shipped = null;
+/** A route's kind: 'major', 'lane' (a thinner route of the published map) or 'other' (the GM's). */
+export const routeKind = (r) => (r?.major ? 'major' : r?.shipped ? 'lane' : 'other');
 
-/** The major routes shipped with the module: {[id]: {n, sys}}. */
+/** Default colors by kind: soft white like the published map, light blue for the GM's own. */
+export const ROUTE_COLORS = Object.freeze({ major: 0xf2f6ff, lane: 0xdde6f3, other: 0x8fd0ff });
+
+/** A route's color: the GM's choice, else its kind's. */
+export const routeColor = (r) => (Number.isFinite(r?.c) ? r.c : ROUTE_COLORS[routeKind(r)]);
+
+let shipped = null;
+let shippedVersion = 1;
+
+/**
+ * The routes shipped with the module: {[id]: {n, sys, major?: 1, v?}}, `v`
+ * the version of routes.json that brought them (absent: 1).
+ */
 export async function loadShippedRoutes() {
   if (shipped) return shipped;
   const response = await fetch(`${MODULE_PATH}/data/routes.json`);
-  shipped = (await response.json()).routes ?? {};
+  const data = await response.json();
+  shipped = data.routes ?? {};
+  shippedVersion = data.version ?? 1;
   return shipped;
 }
 
-/** The system lists of the shipped routes, for the import (systems on a route are lined up on it). */
+/** The version of the shipped routes (after loadShippedRoutes). */
+export const shippedRoutesVersion = () => shippedVersion;
+
+/** The system lists of the shipped major routes, for the import (systems on a major route are lined up on it). */
 export async function shippedRouteLists() {
-  return Object.values(await loadShippedRoutes()).map((r) => r.sys);
+  return Object.values(await loadShippedRoutes())
+    .filter((r) => r.major)
+    .map((r) => r.sys);
 }
 
-/** A route's shown name: a major route's translation, else its own name. */
-export function routeName(id, route = routes()[id]) {
+/** Has the route a name of its own (not one made from its ends)? */
+export const routeHasName = (id, route = routes()[id]) =>
+  !!route?.n || ((route?.major || route?.shipped) && game.i18n.has(`SWFFG_GALAXY.RouteNames.${id}`));
+
+/**
+ * A route's shown name: the translation of a shipped route's name, else its
+ * own name, else (a shipped lane with no known name) its two ends, the
+ * outermost systems `canSee(systemId)` allows (a player: those located).
+ */
+export function routeName(id, route = routes()[id], canSee = null) {
   const key = `SWFFG_GALAXY.RouteNames.${id}`;
-  if (route?.major && game.i18n.has(key)) return game.i18n.localize(key);
-  return route?.n || id;
+  if ((route?.major || route?.shipped) && game.i18n.has(key)) return game.i18n.localize(key);
+  if (route?.n) return route.n;
+  const all = galaxyEntry()?.flags?.[MODULE]?.systems ?? {};
+  const ends = (route?.sys ?? []).filter((s) => all[s] && (!canSee || canSee(s)));
+  if (ends.length >= 2) return game.i18n.format('SWFFG_GALAXY.Routes.Between', { from: all[ends[0]].n, to: all[ends.at(-1)].n });
+  return game.i18n.localize('SWFFG_GALAXY.Routes.Unnamed');
 }
 
 /** The routes through system `sysId`: [[id, route]], sorted by name. */
@@ -45,33 +78,36 @@ export function routesThrough(sysId) {
 }
 
 /**
- * Adds the shipped major routes the galaxy lacks; with `restore`, puts them
- * all back as shipped (their colors stay). GM. Returns the number added.
+ * Adds the shipped routes the galaxy lacks, those newer than version `since`
+ * only (older ones the GM deleted stay deleted); with `restore`, puts them
+ * all back as shipped (their colors stay). GM. Returns the ids added.
  */
-export async function addShippedRoutes({ restore = false } = {}) {
+export async function addShippedRoutes({ restore = false, since = 0 } = {}) {
   const entry = galaxyEntry();
-  if (!entry || !game.user.isGM) return 0;
+  if (!entry || !game.user.isGM) return [];
   const have = routes();
   const add = {};
+  const ids = [];
   for (const [id, r] of Object.entries(await loadShippedRoutes())) {
     if (have[id] && !restore) continue;
-    add[`flags.${MODULE}.routes.${id}`] = { n: r.n, sys: [...r.sys], major: 1 };
+    if (!restore && (r.v ?? 1) <= since) continue;
+    add[`flags.${MODULE}.routes.${id}`] = { n: r.n ?? '', sys: [...r.sys], major: r.major ? 1 : 0, shipped: 1 };
+    ids.push(id);
   }
-  const count = Object.keys(add).length;
-  // routesShipped: they were added once (routes the GM deletes later stay deleted).
-  if (count || !entry.flags[MODULE].routesShipped) await entry.update({ ...add, [`flags.${MODULE}.routesShipped`]: 1 });
-  return count;
+  // routesShipped: the version of the shipped routes the galaxy got.
+  if (ids.length || routesShipped() < shippedVersion) await entry.update({ ...add, [`flags.${MODULE}.routesShipped`]: shippedVersion });
+  return ids;
 }
 
-/** Were the major routes ever added to this galaxy? */
-export const routesShipped = () => !!galaxyEntry()?.flags?.[MODULE]?.routesShipped;
+/** The version of the shipped routes this galaxy got (0: never). */
+export const routesShipped = () => Number(galaxyEntry()?.flags?.[MODULE]?.routesShipped ?? 0);
 
 /** Saves route `id` (a new id when null). Returns the id. GM. */
-export async function saveRoute(id, { n, sys, c = null, major = false }) {
+export async function saveRoute(id, { n, sys, c = null, major = false, shipped = false }) {
   const entry = galaxyEntry();
   if (!entry) return null;
   id ??= newRouteId(n);
-  const route = { n, sys: [...sys], c, major: major ? 1 : 0 };
+  const route = { n, sys: [...sys], c, major: major ? 1 : 0, shipped: shipped ? 1 : 0 };
   await entry.update({ [`flags.${MODULE}.routes.${id}`]: route });
   return id;
 }
@@ -99,12 +135,15 @@ function newRouteId(name) {
 /*  Drawing                                     */
 /* -------------------------------------------- */
 
+/** Points per stretch between two stops in a smoothed route line. */
+export const SMOOTH_STEPS = 8;
+
 /**
  * Points along a smooth line through `pts` ([[x, y]]), `steps` per stretch:
  * a centripetal Catmull–Rom spline, which never loops or overshoots between
  * close points. No Foundry dependency.
  */
-export function smoothPath(pts, steps = 8) {
+export function smoothPath(pts, steps = SMOOTH_STEPS) {
   if (pts.length < 3) return pts.map((p) => [...p]);
   const n = pts.length;
   // Beyond the ends, mirror the next point.
@@ -142,27 +181,50 @@ export function smoothPath(pts, steps = 8) {
 }
 
 /**
- * Where to write a route's name along `path` ([[x, y]], canvas pixels):
- * every `every` pixels of its length, starting half that far in. Each spot
- * is {x, y, angle}, the angle turned so the text never reads upside down.
+ * Where to write a route's name along `path` ([[x, y]], canvas pixels, a
+ * stop every `stride` points): about every `every` pixels of its length,
+ * starting half that far in, and once on a route shorter than that. Each name
+ * goes on the longest stretch between two stops near its place, in the
+ * middle, or on a long stretch where it fell but kept clear of the stops, so
+ * it sits between two systems rather than on one. Each spot is {x, y, angle},
+ * the angle turned so the text never reads upside down.
  */
-export function labelSpots(path, every) {
-  const spots = [];
-  let next = every / 2;
-  let run = 0;
-  for (let i = 1; i < path.length; i++) {
+export function labelSpots(path, every, stride = 1) {
+  if (path.length < 2) return [];
+  const at = [0]; // length run at each point
+  for (let i = 1; i < path.length; i++) at.push(at[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+  const total = at.at(-1);
+  if (!(total > 0)) return [];
+  const legs = [];
+  for (let i = 0; i < path.length - 1; i += stride) legs.push({ a: at[i], b: at[Math.min(i + stride, path.length - 1)] });
+  const point = (t) => {
+    let i = 1;
+    while (i < at.length - 1 && at[i] < t) i++;
     const [ax, ay] = path[i - 1];
     const [bx, by] = path[i];
-    const len = Math.hypot(bx - ax, by - ay);
-    while (len > 0 && run + len >= next) {
-      const f = (next - run) / len;
-      let angle = Math.atan2(by - ay, bx - ax);
-      if (angle > Math.PI / 2) angle -= Math.PI;
-      else if (angle < -Math.PI / 2) angle += Math.PI;
-      spots.push({ x: ax + (bx - ax) * f, y: ay + (by - ay) * f, angle });
-      next += every;
-    }
-    run += len;
+    const f = Math.min(1, Math.max(0, (t - at[i - 1]) / (at[i] - at[i - 1] || 1)));
+    let angle = Math.atan2(by - ay, bx - ax);
+    if (angle > Math.PI / 2) angle -= Math.PI;
+    else if (angle < -Math.PI / 2) angle += Math.PI;
+    return { x: ax + (bx - ax) * f, y: ay + (by - ay) * f, angle };
+  };
+  const targets = [];
+  for (let t = every / 2; t < total; t += every) targets.push(t);
+  if (!targets.length) targets.push(total / 2);
+  const spots = [];
+  const used = new Set();
+  let last = -Infinity;
+  for (const t of targets) {
+    const near = legs.filter((l) => !used.has(l) && l.b > t - every / 4 && l.a < t + every / 4);
+    if (!near.length) continue;
+    const leg = near.reduce((p, q) => (q.b - q.a > p.b - p.a ? q : p));
+    const len = leg.b - leg.a;
+    const pad = Math.min(len / 2, every / 4);
+    const place = len < every ? (leg.a + leg.b) / 2 : Math.min(leg.b - pad, Math.max(leg.a + pad, t));
+    if (place - last < every / 2) continue;
+    if (len < every) used.add(leg);
+    last = place;
+    spots.push(point(place));
   }
   return spots;
 }

@@ -15,7 +15,7 @@ import { chooseViewAs, gmView, VIEW_HOOK, viewer } from '../galaxy/view-as.js';
 import { openBulkReveal } from '../apps/bulk-reveal.js';
 import { fameRank, knowledgeOf, knownByAnyPlayer, knownSet, isImportant, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
 import { MARKER_KINDS, canSee, markerIcon, markerPlace, markerTint, markers as galaxyMarkers, moveMarker, openMarkerLink } from '../galaxy/markers.js';
-import { labelSpots, routeName, routes as galaxyRoutes, smoothPath } from '../galaxy/routes.js';
+import { labelSpots, ROUTE_COLORS, routeColor, routeHasName, routeKind, routeName, routes as galaxyRoutes, SMOOTH_STEPS, smoothPath } from '../galaxy/routes.js';
 import { fromCanvas, isGalaxyScene, pxPerSquare, toCanvas } from '../galaxy/scene.js';
 import { sectorBorders } from '../galaxy/sectors.js';
 import { CHANGED_HOOK, systems as galaxySystems, updateSystems } from '../galaxy/store.js';
@@ -47,9 +47,10 @@ const HOLD = 0.8; // a shown label keeps its place while this share of it is fre
 /** Labels grow slowly with the zoom: their size at a grid square of `sq` screen pixels. */
 const labelGrowth = (sq) => Math.min(1.35, Math.max(0.85, (sq / 170) ** 0.2));
 
-const MAJOR_ROUTE_COLOR = 0xf2f6ff; // the five major routes
-const ROUTE_COLOR = 0x8fd0ff; // other routes, unless the GM chose a color
-const ROUTE_WIDTH = { major: 3, other: 2 }; // screen pixels
+const ROUTE_COLOR = ROUTE_COLORS.other; // the route being drawn, unless the GM chose a color
+// By kind (routes.js): the five major routes, the published map's thinner lanes, the GM's routes.
+const ROUTE_WIDTH = { major: 3, lane: 1.5, other: 2 }; // screen pixels
+const ROUTE_ALPHA = { major: 0.55, lane: 0.5, other: 0.75 };
 const ROUTE_LABEL_EVERY = 4; // grid squares between two names along a route
 const ROUTE_LABEL_ZOOM = 45; // route names show once a grid square is this many screen pixels wide
 const SECTOR_COLOR = 0xb4c2ff;
@@ -333,12 +334,13 @@ class GalaxyView extends PIXI.Container {
   buckets = new Map(); // half-square cell -> [entry]
   labelCount = 0;
   selected = null;
-  routeLines = []; // {id, path (canvas pixels), color, major, dim, labels}
+  routeLines = []; // {id, path (canvas pixels), kind, major, color, dim, labels}
   sectorNames = []; // {label, key, dim, x, y, w}
   markerEntries = new Map(); // id -> {id, m, c (container), px, py, sys, slot, r}
   draft = null; // the route being drawn: {sys: [ids], color}
   #queued = false;
   #fading = new Set(); // entries whose label is fading in or out
+  #routeFading = new Set(); // route names fading in or out
   #sectorsQueued = null;
   #tick;
   #onMove;
@@ -540,6 +542,7 @@ class GalaxyView extends PIXI.Container {
   /** The routes this user knows (the GM: all, dimmed where nobody knows them), and the one being drawn. */
   #buildRoutes() {
     this.routeLabels.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.#routeFading.clear();
     this.routeLines = [];
     if (!game.settings.get(MODULE, 'showRoutes')) return;
     const all = galaxySystems();
@@ -551,15 +554,21 @@ class GalaxyView extends PIXI.Container {
       if (this.draft?.id === id) continue; // drawn as the draft
       const path = routePath(r.sys, all);
       if (path.length < 2) continue;
-      const major = !!r.major;
-      const color = Number.isFinite(r.c) ? r.c : major ? MAJOR_ROUTE_COLOR : ROUTE_COLOR;
-      const line = { id, path, major, color, dim: gm && !known[id], labels: [] };
+      const kind = routeKind(r);
+      const line = { id, path, kind, major: kind === 'major', color: routeColor(r), dim: gm && !known[id], labels: [] };
+      // Names along the line: a lane without a name of its own shows its name only on hover.
+      if (!routeHasName(id, r)) {
+        this.routeLines.push(line);
+        continue;
+      }
       const name = routeName(id, r);
-      for (const spot of labelSpots(path, every)) {
+      for (const spot of labelSpots(path, every, path.length > 2 ? SMOOTH_STEPS : 1)) {
         const label = this.routeLabels.addChild(makeLabel(name, 0.5, 1.1));
         label.position.set(spot.x, spot.y);
         label.rotation = spot.angle;
         label.visible = false;
+        label.on = false; // wanted on screen
+        label.fade = 0;
         line.labels.push(label);
       }
       this.routeLines.push(line);
@@ -574,8 +583,12 @@ class GalaxyView extends PIXI.Container {
     this.refresh();
   }
 
-  /** Route lines and names for the zoom: widths stay the same on screen. */
-  #drawRoutes(scale, sq, view) {
+  /**
+   * Route lines and names for the zoom: widths stay the same on screen. A
+   * name shows where it covers no system or sector name already placed
+   * (`claimAll`), fading in and out like them.
+   */
+  #drawRoutes(scale, sq, view, claimAll) {
     const g = this.routes.clear();
     const stroke = (path, width, color, alpha) => {
       g.lineStyle({ width: width / scale, color, alpha, cap: PIXI.LINE_CAP.ROUND, join: PIXI.LINE_JOIN.ROUND });
@@ -583,7 +596,7 @@ class GalaxyView extends PIXI.Container {
       for (let i = 1; i < path.length; i++) g.lineTo(path[i][0], path[i][1]);
     };
     for (const line of this.routeLines) {
-      stroke(line.path, line.major ? ROUTE_WIDTH.major : ROUTE_WIDTH.other, line.color, line.dim ? 0.25 : line.major ? 0.55 : 0.75);
+      stroke(line.path, ROUTE_WIDTH[line.kind], line.color, line.dim ? 0.25 : ROUTE_ALPHA[line.kind]);
     }
     if (this.draft?.sys?.length) {
       const all = galaxySystems();
@@ -600,12 +613,20 @@ class GalaxyView extends PIXI.Container {
     const show = sq >= ROUTE_LABEL_ZOOM;
     const k = (game.settings.get(MODULE, 'labelSize') * 0.8) / (FONT_SIZE * scale);
     for (const line of this.routeLines) {
-      for (const label of line.labels) {
-        label.visible = show && label.x >= view.x0 && label.x <= view.x1 && label.y >= view.y0 && label.y <= view.y1;
-        if (!label.visible) continue;
+      line.labels.forEach((label, i) => {
         label.scale.set(k);
-        label.alpha = line.dim ? 0.35 : 0.75;
-      }
+        label.peak = line.dim ? 0.35 : 0.75;
+        const on =
+          show &&
+          label.x >= view.x0 && label.x <= view.x1 && label.y >= view.y0 && label.y <= view.y1 &&
+          claimAll(`r:${line.id}:${i}`, routeLabelBoxes(label, label.textWidth * k, FONT_SIZE * k));
+        if (on !== label.on) {
+          label.on = on;
+          this.#routeFading.add(label);
+        }
+        label.visible = label.fade > 0;
+        label.alpha = label.peak * label.fade;
+      });
     }
   }
 
@@ -786,6 +807,22 @@ class GalaxyView extends PIXI.Container {
       for (let cx = cx0; cx <= cx1; cx++) for (let cy = cy0; cy <= cy1; cy++) taken.set(cx * 65536 + cy, owner);
       return true;
     };
+    // Several boxes at once (a slanted route name), or none of them.
+    const claimAll = (owner, boxes) => {
+      const keys = [];
+      for (const [x0, y0, x1, y1] of boxes) {
+        for (let cx = Math.floor(x0 / cell); cx <= Math.floor(x1 / cell); cx++) {
+          for (let cy = Math.floor(y0 / cell); cy <= Math.floor(y1 / cell); cy++) {
+            const key = cx * 65536 + cy;
+            const held = taken.get(key);
+            if (held !== undefined && held !== owner) return false;
+            keys.push(key);
+          }
+        }
+      }
+      for (const key of keys) taken.set(key, owner);
+      return true;
+    };
     // Markers, then the dots (zoomed in closest): labels go around them.
     // Farther out, the names of important systems matter more than the dots.
     this.#placeMarkers(scale, grow);
@@ -856,7 +893,7 @@ class GalaxyView extends PIXI.Container {
       s.label.alpha = s.dim ? 0.3 : 0.5;
     }
 
-    this.#drawRoutes(scale, sq, view);
+    this.#drawRoutes(scale, sq, view, claimAll);
     const gridScale = (labelPx * 1.1) / (FONT_SIZE * scale);
     for (const label of this.gridLabels.children) label.scale.set(gridScale);
     this.#drawRing();
@@ -899,8 +936,19 @@ class GalaxyView extends PIXI.Container {
 
   /** Moves the fading labels on by `ms` (called every frame). */
   #fadeLabels(ms) {
-    if (!this.#fading.size || this.destroyed) return;
+    if (this.destroyed) return;
     const step = ms / FADE_MS;
+    for (const label of this.#routeFading) {
+      if (label.destroyed) {
+        this.#routeFading.delete(label);
+        continue;
+      }
+      label.fade = label.on ? Math.min(1, label.fade + step) : Math.max(0, label.fade - step);
+      label.visible = label.fade > 0;
+      label.alpha = label.peak * label.fade;
+      if (label.fade === (label.on ? 1 : 0)) this.#routeFading.delete(label);
+    }
+    if (!this.#fading.size) return;
     for (const e of this.#fading) {
       if (!e.label) {
         this.#fading.delete(e);
@@ -1004,10 +1052,12 @@ class GalaxyView extends PIXI.Container {
       const all = galaxySystems();
       const gm = gmView();
       // Its ends: the first and last systems this user has located along it.
-      const seen = (r?.sys ?? []).filter((s) => all[s] && (gm || (knowledgeOf(viewer())[s] ?? 0) >= LEVELS.LOCATED));
-      const kind = r?.major ? t('Routes.Major') : t('Routes.Route');
-      const lines = [`<strong>${esc(routeName(line.id, r ?? {}))}</strong>`, `<span>${esc(kind)} · ${esc(fmt('Routes.Systems', { n: r?.sys?.length ?? 0 }))}</span>`];
-      if (seen.length >= 2) lines.push(`<span>${esc(fmt('Routes.FromTo', { from: all[seen[0]].n, to: all[seen.at(-1)].n }))}</span>`);
+      const canSee = (s) => gm || (knowledgeOf(viewer())[s] ?? 0) >= LEVELS.LOCATED;
+      const seen = (r?.sys ?? []).filter((s) => all[s] && canSee(s));
+      const kind = t({ major: 'Routes.Major', lane: 'Routes.Lane', other: 'Routes.Route' }[routeKind(r)]);
+      const lines = [`<strong>${esc(routeName(line.id, r ?? {}, canSee))}</strong>`, `<span>${esc(kind)} · ${esc(fmt('Routes.Systems', { n: r?.sys?.length ?? 0 }))}</span>`];
+      // (A lane without a name of its own is already named after these ends.)
+      if (seen.length >= 2 && routeHasName(line.id, r)) lines.push(`<span>${esc(fmt('Routes.FromTo', { from: all[seen[0]].n, to: all[seen.at(-1)].n }))}</span>`);
       if (gm) {
         const who = players().filter((u) => knownSet(u, 'routes')[line.id]).map((u) => u.name);
         lines.push(`<em>${esc(who.length ? who.join(', ') : t('Routes.KnownByNone'))}</em>`);
@@ -1129,6 +1179,26 @@ function makeLabel(text, anchorX, anchorY) {
   }
   label.textWidth = label.children[1].textWidth;
   return label;
+}
+
+/**
+ * Where a slanted route name (anchored above its line, `w` × `h` canvas
+ * pixels) lies: [x0, y0, x1, y1] boxes along it, a little inside the letters.
+ */
+function routeLabelBoxes(label, w, h) {
+  const cos = Math.cos(label.rotation);
+  const sin = Math.sin(label.rotation);
+  const r = h * 0.4;
+  const n = Math.max(1, Math.round(w / h));
+  const ly = -0.6 * h; // the text's middle, above the line
+  const boxes = [];
+  for (let i = 0; i < n; i++) {
+    const lx = -w / 2 + (w * (i + 0.5)) / n;
+    const x = label.x + lx * cos - ly * sin;
+    const y = label.y + lx * sin + ly * cos;
+    boxes.push([x - r, y - r, x + r, y + r]);
+  }
+  return boxes;
 }
 
 /** Sets the anchor of both parts of a label. */

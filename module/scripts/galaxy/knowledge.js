@@ -9,9 +9,9 @@
 //   commonGiven = 1, once they had the common knowledge.
 // Common knowledge: what every character knows, as a knowledge pack (the
 // shape of a datapad's). The shipped list (data/common-knowledge.json: famous
-// systems, major routes) unless the GM edited it: then the galaxy's flags
-// `common`. New players get it automatically. Its order also ranks the
-// systems labelled first on the map.
+// systems, the routes of the published map and the systems along them)
+// unless the GM edited it: then the galaxy's flags `common`. New players get
+// it automatically. Its order also ranks the systems labelled first on the map.
 
 import { LEVELS, MODULE, MODULE_PATH } from '../constants.js';
 import { sectorKey } from './sectors.js';
@@ -99,17 +99,23 @@ export async function teach(users, field, keys, { forget = false } = {}) {
 
 let shipped = null; // the shipped list, as a knowledge pack
 let famous = []; // famous systems nobody knows at first (labelled early all the same)
+let routeOnly = new Set(); // systems known only for lying on a common route (labelled after the famous)
 
 /**
  * Loads the shipped common-knowledge list (once), as a knowledge pack:
- * {sys: [[id, level]], routes: [ids], markers: [], sectors: 0}, in fame order.
+ * {sys: [[id, level]], routes: [ids], markers: [], sectors: 0}, in fame order,
+ * then the systems along the common routes (`routeSystems`), located.
  */
 export async function loadCommonKnowledge() {
   if (shipped) return shipped;
   const response = await fetch(`${MODULE_PATH}/data/common-knowledge.json`);
   const data = await response.json();
   famous = data.famous ?? [];
-  shipped = { sys: Object.entries(data.systems ?? {}), routes: data.routes ?? [], markers: [], sectors: 0 };
+  const sys = Object.entries(data.systems ?? {});
+  const listed = new Set(sys.map(([id]) => id));
+  routeOnly = new Set((data.routeSystems ?? []).filter((id) => !listed.has(id)));
+  for (const id of routeOnly) sys.push([id, LEVELS.LOCATED]);
+  shipped = { sys, routes: data.routes ?? [], markers: [], sectors: 0 };
   return shipped;
 }
 
@@ -134,8 +140,11 @@ let ranked = null; // [pack.sys, famous list, Map id -> rank, {id: level}]
 function rankings() {
   const sys = commonPack().sys;
   if (ranked?.[0] !== sys || ranked[1] !== famous) {
-    const rank = new Map(sys.map(([id], i) => [id, i]));
+    // The listed systems, then the famous nobody knows, then those only on a common route.
+    const rank = new Map();
+    for (const [id] of sys) if (!routeOnly.has(id)) rank.set(id, rank.size);
     for (const id of famous) if (!rank.has(id)) rank.set(id, rank.size);
+    for (const [id] of sys) if (!rank.has(id)) rank.set(id, rank.size);
     ranked = [sys, famous, rank, Object.fromEntries(sys)];
   }
   return ranked;
@@ -181,6 +190,24 @@ export async function applyCommonKnowledge(users, galaxySystems, galaxyRoutes = 
   const mark = users.filter((u) => !u.flags?.[MODULE]?.commonGiven).map((u) => ({ _id: u.id, [`flags.${MODULE}.commonGiven`]: 1 }));
   if (mark.length && game.user.isGM) await User.updateDocuments(mark);
   return changed;
+}
+
+/**
+ * For routes newly shipped with the module (`ids`, just added to the galaxy):
+ * the players who already had the shipped common knowledge learn those it
+ * lists, and the systems along the common routes, located (raising only).
+ * A GM's own common knowledge is theirs to give. GM. Returns the number of
+ * users changed.
+ */
+export async function giveNewCommonRoutes(ids, galaxySystems, galaxyRoutes = {}) {
+  await loadCommonKnowledge();
+  if (commonEdited() || !game.user.isGM) return 0;
+  const routeIds = ids.filter((id) => shipped.routes.includes(id) && galaxyRoutes[id]);
+  if (!routeIds.length) return 0;
+  const users = players().filter((u) => u.flags?.[MODULE]?.commonGiven);
+  const along = [...routeOnly].filter((id) => galaxySystems[id]);
+  const changed = await setLevel(users, along, LEVELS.LOCATED, { raise: true });
+  return Math.max(changed, await teach(users, 'routes', routeIds));
 }
 
 /** Saves the world's common knowledge (a knowledge pack), or with null goes back to the shipped list. GM. */

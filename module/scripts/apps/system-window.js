@@ -656,14 +656,15 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     const list = routesThrough(this.systemId).filter(([id]) => gm || knows(user, 'routes', id));
     if (!list.length) return '';
     const all = systems();
+    const canSee = (s) => gm || levelOf(user, s) >= LEVELS.LOCATED;
     const rows = list.map(([id, r]) => {
       // The neighbours along the route, as far as this user knows them.
       const at = r.sys.indexOf(this.systemId);
       const near = [r.sys[at - 1], r.sys[at + 1]]
-        .filter((s) => s && all[s] && (gm || levelOf(user, s) >= LEVELS.LOCATED))
+        .filter((s) => s && all[s] && canSee(s))
         .map((s) => all[s].n);
       const next = near.length ? `<small>${esc(near.join(' · '))}</small>` : '';
-      return `<li><i class="fas fa-route"></i><span><strong>${esc(routeName(id, r))}</strong>${next}</span></li>`;
+      return `<li><i class="fas fa-route"></i><span><strong>${esc(routeName(id, r, canSee))}</strong>${next}</span></li>`;
     });
     return `<section class="routes"><h4>${esc(t('Routes.Through'))}</h4><ul>${rows.join('')}</ul></section>`;
   }

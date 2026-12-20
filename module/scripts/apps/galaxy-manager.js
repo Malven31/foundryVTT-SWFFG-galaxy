@@ -9,7 +9,7 @@ import { enrichFromSWGalacticMap } from '../import/swgalacticmap.js';
 import { exportGalaxy, importGalaxy } from '../galaxy/backup.js';
 import { buildSystems, hashSeed } from '../galaxy/build.js';
 import { applyCommonKnowledge, commonEdited, commonPack, knownSet, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
-import { addShippedRoutes, deleteRoute, routeName, routes as galaxyRoutes, shippedRouteLists } from '../galaxy/routes.js';
+import { addShippedRoutes, deleteRoute, routeColor, routeName, routes as galaxyRoutes, shippedRouteLists } from '../galaxy/routes.js';
 import { createGalaxyScene, galaxyScene, referenceTile, setReferenceMap } from '../galaxy/scene.js';
 import { CHANGED_HOOK, meta as galaxyMeta, saveImport, systems as galaxySystems } from '../galaxy/store.js';
 import { openBulkReveal } from './bulk-reveal.js';
@@ -179,7 +179,7 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
       .sort(([a, ra], [b, rb]) => (rb.major ?? 0) - (ra.major ?? 0) || routeName(a, ra).localeCompare(routeName(b, rb)))
       .map(([id, r]) => {
         const knownBy = users.filter((u) => knownSet(u, 'routes')[id]).length;
-        const color = r.c ?? (r.major ? 0xf2f6ff : 0x8fd0ff);
+        const color = routeColor(r);
         return `<li>
           <span class="swatch" style="background:${hex(color)}"></span>
           <span class="name">${esc(routeName(id, r))}${r.major ? ` <small>${esc(t('Routes.Major'))}</small>` : ''}</span>
@@ -336,7 +336,7 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
       rejectClose: false,
     });
     if (!confirmed) return;
-    const count = await addShippedRoutes({ restore: true });
+    const count = (await addShippedRoutes({ restore: true })).length;
     ui.notifications.info(t('Routes.Restored', { count }));
   }
 }

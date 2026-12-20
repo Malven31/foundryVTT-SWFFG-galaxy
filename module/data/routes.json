@@ -1,26 +1,457 @@
 {
-  "about": "The five major hyperspace routes: for each, the systems it passes through, in order (system ids from the imported appendix). Names only; positions come from the imported galaxy, and the drawn line runs through them. Read from the published galaxy map; the GM can edit them and add their own.",
-  "version": 1,
+  "about": "The hyperspace routes of the published galaxy map, each the systems it passes through, in order (system ids from the imported appendix): the five major routes (major), then the thinner lanes, traced from the map (v: 2, the version that brought them). The map names none of the lanes: their names come from Wookieepedia (starwars.fandom.com, CC BY-SA) where a documented hyperlane matches their stops; a lane without one is named after its ends. Names only; positions come from the imported galaxy, and the drawn line runs through them. The GM can edit them and add their own.",
+  "version": 2,
   "routes": {
     "perlemian": {
       "n": "Perlemian Trade Route",
-      "sys": ["coruscant", "brentaal", "uveron", "raithal", "vurdon-ka", "tirahnn", "taanab", "gizer", "lantillies", "shantipole", "lateron", "ringo-vinda", "del-zennis", "centares", "anaxes", "lianna", "desevro", "quermia", "barton", "drahgor"]
+      "sys": ["coruscant", "brentaal", "uveron", "raithal", "vurdon-ka", "tirahnn", "taanab", "gizer", "lantillies", "shantipole", "lateron", "ringo-vinda", "del-zennis", "centares", "anaxes", "lianna", "desevro", "quermia", "barton", "drahgor"],
+      "major": 1
     },
     "corellian-run": {
       "n": "Corellian Run",
-      "sys": ["coruscant", "corellia", "tinnel", "loronar", "byblos", "abednedo", "denon", "allanteen", "milagro", "new-cov", "druckenwell", "mon-gazza", "christophsis", "arkanis", "ryloth", "ab-dalis", "wrea"]
+      "sys": ["coruscant", "corellia", "tinnel", "loronar", "byblos", "abednedo", "denon", "allanteen", "milagro", "new-cov", "druckenwell", "mon-gazza", "christophsis", "arkanis", "ryloth", "ab-dalis", "wrea"],
+      "major": 1
     },
     "corellian-trade-spine": {
       "n": "Corellian Trade Spine",
-      "sys": ["corellia", "nantoon", "foless", "bestine", "yagdhul", "roona", "cymoon", "kinyen", "blutopia", "bomis-koori", "kriselist", "geptish", "mugaar", "gerrenthum", "bespin", "isde-naha", "trenchenovu", "manpha", "zastiga", "terminus"]
+      "sys": ["corellia", "nantoon", "foless", "bestine", "yagdhul", "roona", "cymoon", "kinyen", "blutopia", "bomis-koori", "kriselist", "geptish", "mugaar", "gerrenthum", "bespin", "isde-naha", "trenchenovu", "manpha", "zastiga", "terminus"],
+      "major": 1
     },
     "rimma": {
       "n": "Rimma Trade Route",
-      "sys": ["abregado", "giju", "ghorman", "thyferra", "yagdhul", "wroona", "vandelhelm", "steergard", "vondarc", "najan-rovi", "sullust", "parwa", "eriadu", "clakdor", "triton", "sluis-van", "seatos", "tarabba-prime", "elrood", "kennerla", "septra", "kalshebbol"]
+      "sys": ["abregado", "giju", "ghorman", "thyferra", "yagdhul", "wroona", "vandelhelm", "steergard", "vondarc", "najan-rovi", "sullust", "parwa", "eriadu", "clakdor", "triton", "sluis-van", "seatos", "tarabba-prime", "elrood", "kennerla", "septra", "kalshebbol"],
+      "major": 1
     },
     "hydian-way": {
       "n": "Hydian Way",
-      "sys": ["bonadan", "cadomai", "ruuria", "ferrix", "jelucan", "targyon", "toprawa", "celanon", "botajef", "spellhaus", "bandomeer", "otors-hub", "corsin", "dassem", "bogden", "hevurion", "champala", "uviuy-exen", "coto-xana", "brentaal", "fedalle", "trellen", "glavis", "exodeen", "suntilla", "korbori", "candovant", "mardona", "denon", "chardaan", "pax", "malastare", "orish", "eriadu", "atravis", "terminus", "imynusoph"]
+      "sys": ["bonadan", "cadomai", "ruuria", "ferrix", "jelucan", "targyon", "toprawa", "celanon", "botajef", "spellhaus", "bandomeer", "otors-hub", "corsin", "dassem", "bogden", "hevurion", "champala", "uviuy-exen", "coto-xana", "brentaal", "fedalle", "trellen", "glavis", "exodeen", "suntilla", "korbori", "candovant", "mardona", "denon", "chardaan", "pax", "malastare", "orish", "eriadu", "atravis", "terminus", "imynusoph"],
+      "major": 1
+    },
+    "lane-boonta-formos": {
+      "sys": ["boonta", "sriluur", "kegan", "baroonda", "kubindi", "oba-diah", "formos"],
+      "v": 2
+    },
+    "triellus-trade-route": {
+      "n": "Triellus Trade Route",
+      "sys": ["formos", "eadu", "aduba", "teth", "barab", "syvris", "gamorr", "molavar", "nurasenti", "cosmatanic-steppes", "tatooine", "arkanis", "yerbana", "llanic"],
+      "v": 2
+    },
+    "lane-llanic-cyclor": {
+      "sys": ["llanic", "farstine", "naboo", "cyclor"],
+      "v": 2
+    },
+    "lane-foless-byss": {
+      "sys": ["foless", "fondor", "abregado", "botor", "khomm", "cusver", "byss"],
+      "v": 2
+    },
+    "byss-run": {
+      "n": "Byss Run",
+      "sys": ["byss", "empress-teta"],
+      "v": 2
+    },
+    "koros-trunk-line": {
+      "n": "Koros Trunk Line",
+      "sys": ["empress-teta", "nacon", "coruscant"],
+      "v": 2
+    },
+    "namadii-corridor": {
+      "n": "Namadii Corridor",
+      "sys": ["coruscant", "pantolomin", "borleias", "palanhi", "bilbringi", "dorin", "glee-anselm", "ansion", "namadii"],
+      "v": 2
+    },
+    "lane-bothawui-lantillies": {
+      "sys": ["bothawui", "nar-kaaga", "circumtore", "nal-hutta", "da-vlunn", "kwenn", "valboraan", "ubrikkia", "randon", "kashyyyk", "uyter", "bracca", "lantillies"],
+      "v": 2
+    },
+    "lane-cerea-actlyon": {
+      "sys": ["cerea", "yabrenito", "kartoosh", "riflor", "beltire", "gerrigon", "regis-kor", "lorta", "lutrillia", "gerrenthum", "tawl", "dolla", "eriadu", "actlyon"],
+      "v": 2
+    },
+    "lane-tangrene-aleen": {
+      "sys": ["tangrene", "thabeska", "axxila", "vinsoth", "gallios", "shaum-hii", "huwaw", "agamar", "aldhani", "ithor", "wynkahthu", "aleen"],
+      "v": 2
+    },
+    "entralla-route": {
+      "n": "Entralla Route",
+      "sys": ["aleen", "numidian-prime", "ord-mantell"],
+      "v": 2
+    },
+    "lane-ord-mantell-dorin": {
+      "sys": ["ord-mantell", "markez", "dorin"],
+      "v": 2
+    },
+    "lane-gyndine-randon": {
+      "sys": ["gyndine", "chrome-citadel", "ordo-tera", "coachelle", "randon"],
+      "v": 2
+    },
+    "pabol-sleheyron": {
+      "n": "Pabol Sleheyron",
+      "sys": ["randon", "durkteel", "chalacta", "nimban", "sleheyron", "formos"],
+      "v": 2
+    },
+    "lane-molavar-randon": {
+      "sys": ["molavar", "rishi", "manda", "novka", "bothawui", "moonus-mandel", "crul", "lannik", "daalang", "nanthri", "varnak", "grange", "typhonic-nebula", "maltheen-divide", "randon"],
+      "v": 2
+    },
+    "lane-vinsoth-bescane": {
+      "sys": ["vinsoth", "ciutric", "zhadalene", "alpinn", "chanceuxi", "danzik", "sernpidal", "dubrillion", "bescane"],
+      "v": 2
+    },
+    "lane-nixus-socorro": {
+      "sys": ["nixus", "octero", "socorro"],
+      "v": 2
+    },
+    "llanic-spice-run": {
+      "n": "Llanic Spice Run",
+      "sys": ["socorro", "llanic", "mon-gazza"],
+      "v": 2
+    },
+    "lane-mon-gazza-manda": {
+      "sys": ["mon-gazza", "ando", "leritor", "manda"],
+      "v": 2
+    },
+    "lane-daalang-pax": {
+      "sys": ["daalang", "fetilia", "munt-ontdal", "trillia", "aridus", "milagro", "kira", "pax"],
+      "v": 2
+    },
+    "lane-borosk-bandomeer": {
+      "sys": ["borosk", "garqi", "kaller", "agamar", "begamor", "starport-borgo", "takobo", "bandomeer"],
+      "v": 2
+    },
+    "lane-rilias-lipsec": {
+      "sys": ["rilias", "actlyon", "ruathi", "enthenium", "isde-naha", "merokia", "sump", "virgillia", "lipsec"],
+      "v": 2
+    },
+    "lane-bakura-cerea": {
+      "sys": ["bakura", "cermau", "endor", "ponemah", "cerea"],
+      "v": 2
+    },
+    "great-gran-run": {
+      "n": "Great Gran Run",
+      "sys": ["cerea", "takodana", "travyx", "chyron"],
+      "v": 2
+    },
+    "lane-chyron-blutopia": {
+      "sys": ["chyron", "blutopia"],
+      "v": 2
+    },
+    "braxant-run": {
+      "n": "Braxant Run",
+      "sys": ["bastion", "bescane", "jaemus"],
+      "v": 2
+    },
+    "lane-jaemus-ord-mantell": {
+      "sys": ["jaemus", "muunilinst", "entralla", "yaga-minor", "borosk", "carlac", "ardennia", "orinda", "ord-mantell"],
+      "v": 2
+    },
+    "lane-crucival-bonadan": {
+      "sys": ["crucival", "jaminere", "lianna", "five-points", "vanqor", "florrum", "nightside", "zygerria", "etti", "bonadan"],
+      "v": 2
+    },
+    "lane-gatalenta-uyter": {
+      "sys": ["gatalenta", "commenor", "bastatha", "gorse", "birren", "zeltros", "merson", "onderon", "rajtiri", "uyter"],
+      "v": 2
+    },
+    "lane-nag-ubdur-quell": {
+      "sys": ["nag-ubdur", "yalbec-prime", "stygeon", "quell"],
+      "v": 2
+    },
+    "salin-corridor": {
+      "n": "Salin Corridor",
+      "sys": ["quell", "vorzyd", "veelo", "niamos", "sy-myrth"],
+      "v": 2
+    },
+    "lane-sy-myrth-tessen": {
+      "sys": ["sy-myrth", "tessen"],
+      "v": 2
+    },
+    "nanthri-route": {
+      "n": "Nanth'ri Route",
+      "sys": ["exodeen", "quellor", "tholoth", "antar", "lonera", "gyndine", "circarpous", "daiyu", "nanthri"],
+      "v": 2
+    },
+    "lane-kintan-sleheyron": {
+      "sys": ["kintan", "sleheyron"],
+      "v": 2
+    },
+    "pabol-hutta": {
+      "n": "Pabol Hutta",
+      "sys": ["sleheyron", "saki", "nal-hutta"],
+      "v": 2
+    },
+    "quellor-run": {
+      "n": "Quellor Run",
+      "sys": ["quellor", "cato-neimoidia", "commenor"],
+      "v": 2
+    },
+    "commenor-run": {
+      "n": "Commenor Run",
+      "sys": ["commenor", "halais", "alderaan"],
+      "v": 2
+    },
+    "lane-alderaan-tepasi": {
+      "sys": ["alderaan", "tepasi"],
+      "v": 2
+    },
+    "five-veils-route": {
+      "n": "Five Veils Route",
+      "sys": ["farstine", "sterdic", "vallt", "suria", "bajic", "yar-togna", "idaflor", "quence", "svivren"],
+      "v": 2
+    },
+    "lesser-lantillian-route": {
+      "n": "Lesser Lantillian Route",
+      "sys": ["charros", "bimmisaari"],
+      "v": 2
+    },
+    "lane-bimmisaari-oseon": {
+      "sys": ["bimmisaari", "solarine", "vespaara", "boonta", "marleyvane", "metagos", "oseon"],
+      "v": 2
+    },
+    "reena-trade-route": {
+      "n": "Reena Trade Route",
+      "sys": ["druckenwell", "monastery", "tahnuhna", "nexus-ortai"],
+      "v": 2
+    },
+    "askar-trace": {
+      "n": "Askar Trace",
+      "sys": ["leritor", "nexus-ortai", "dressel", "lannik"],
+      "v": 2
+    },
+    "vaathkree-trade-corridor": {
+      "n": "Vaathkree Trade Corridor",
+      "sys": ["gizer", "montross", "contruum", "obroa-skai", "ubduria", "corsin"],
+      "v": 2
+    },
+    "lane-orish-kabal": {
+      "sys": ["orish", "kessar", "daxam", "kabal"],
+      "v": 2
+    },
+    "lane-new-cov-naboo": {
+      "sys": ["new-cov", "kalarba", "triffis", "naboo"],
+      "v": 2
+    },
+    "triellus-trade-route-2": {
+      "n": "Triellus Trade Route",
+      "sys": ["centares", "madurs", "sy-myrth", "naraka", "jabiim"],
+      "v": 2
+    },
+    "lane-jabiim-marleyvane": {
+      "sys": ["jabiim", "sienar-tf73", "yarma", "marleyvane"],
+      "v": 2
+    },
+    "lane-kabal-sevarcos": {
+      "sys": ["kabal", "rior", "sevarcos"],
+      "v": 2
+    },
+    "sanrafsix-corridor": {
+      "n": "Sanrafsix Corridor",
+      "sys": ["sevarcos", "kirdo"],
+      "v": 2
+    },
+    "lane-kirdo-cotellier": {
+      "sys": ["kirdo", "valo", "cotellier"],
+      "v": 2
+    },
+    "lane-teth-rorak": {
+      "sys": ["teth", "ylesia", "rorak"],
+      "v": 2
+    },
+    "gamor-run": {
+      "n": "Gamor Run",
+      "sys": ["rorak", "circumtore"],
+      "v": 2
+    },
+    "lane-quermia-mon-cala": {
+      "sys": ["quermia", "toola", "karkaris", "florn", "killun-station", "mon-cala"],
+      "v": 2
+    },
+    "lane-nzoth-skako": {
+      "sys": ["nzoth", "cal-seti", "salliche", "coruscant", "vardos", "skako"],
+      "v": 2
+    },
+    "listehol-run": {
+      "n": "Listehol Run",
+      "sys": ["listehol", "mirial", "pippip", "gigor", "zygerria"],
+      "v": 2
+    },
+    "lane-utegetu-nebula-keitum": {
+      "sys": ["utegetu-nebula", "ansion", "keitum"],
+      "v": 2
+    },
+    "lane-najan-rovi-dolla": {
+      "sys": ["najan-rovi", "eiattu", "karfeddion", "dolla"],
+      "v": 2
+    },
+    "lane-circumtore-syvris": {
+      "sys": ["circumtore", "dotharian", "cyrkon", "syvris"],
+      "v": 2
+    },
+    "lane-coto-xana-vakkar": {
+      "sys": ["coto-xana", "mefti", "caraad", "palanhi", "vakkar"],
+      "v": 2
+    },
+    "lane-bomis-koori-karfeddion": {
+      "sys": ["bomis-koori", "tiferep-major", "karfeddion"],
+      "v": 2
+    },
+    "lane-kira-naboo": {
+      "sys": ["kira", "bromlarch", "inusagi", "naboo"],
+      "v": 2
+    },
+    "giju-run": {
+      "n": "Giju Run",
+      "sys": ["kitel-phard", "zardossa-stix", "bardotta", "giju"],
+      "v": 2
+    },
+    "lane-sharlissia-triton": {
+      "sys": ["sharlissia", "kabal", "pamarthe", "triton"],
+      "v": 2
+    },
+    "great-kashyyyk-branch": {
+      "n": "Great Kashyyyk Branch",
+      "sys": ["kashyyyk", "couronne", "zavian-abyss", "umbara"],
+      "v": 2
+    },
+    "lane-umbara-zeltros": {
+      "sys": ["umbara", "zeltros"],
+      "v": 2
+    },
+    "lane-mokivj-xala": {
+      "sys": ["mokivj", "batuu", "xala"],
+      "v": 2
+    },
+    "lane-batuu-ponemah": {
+      "sys": ["batuu", "rattatak", "karthon", "ponemah"],
+      "v": 2
+    },
+    "lane-chaaktil-chardaan": {
+      "sys": ["chaaktil", "chardaan"],
+      "v": 2
+    },
+    "shipwrights-trace": {
+      "n": "Shipwrights' Trace",
+      "sys": ["chardaan", "tynna", "allanteen"],
+      "v": 2
+    },
+    "lane-ord-trasi-dantooine": {
+      "sys": ["ord-trasi", "dantooine"],
+      "v": 2
+    },
+    "veragi-trade-route": {
+      "n": "Veragi Trade Route",
+      "sys": ["dantooine", "belladoon", "dubrillion"],
+      "v": 2
+    },
+    "lane-garqi-ord-trasi": {
+      "sys": ["garqi", "sason", "mygeeto", "ord-trasi"],
+      "v": 2
+    },
+    "lane-karfeddion-parwa": {
+      "sys": ["karfeddion", "gad", "parwa"],
+      "v": 2
+    },
+    "lane-skynara-quence": {
+      "sys": ["skynara", "guata", "nixus", "quence"],
+      "v": 2
+    },
+    "lane-mikkia-phothrell": {
+      "sys": ["mikkia", "nouane", "soika", "phothrell"],
+      "v": 2
+    },
+    "lane-ord-trasi-muunilinst": {
+      "sys": ["ord-trasi", "korrus", "muunilinst"],
+      "v": 2
+    },
+    "lane-vodran-kazlin": {
+      "sys": ["vodran", "boonta", "kazlin"],
+      "v": 2
+    },
+    "koda-spur": {
+      "n": "Koda Spur",
+      "sys": ["koda-space-station", "lotho-minor"],
+      "v": 2
+    },
+    "lane-lotho-minor-vuundalla": {
+      "sys": ["lotho-minor", "vuundalla"],
+      "v": 2
+    },
+    "lane-hodi-fedalle": {
+      "sys": ["hodi", "barleth", "fedalle"],
+      "v": 2
+    },
+    "trellen-trade-route": {
+      "n": "Trellen Trade Route",
+      "sys": ["fedalle", "lespectus", "kuat"],
+      "v": 2
+    },
+    "lane-botajef-phindar": {
+      "sys": ["botajef", "raydonia", "phindar"],
+      "v": 2
+    },
+    "lane-korbori-tinnel": {
+      "sys": ["korbori", "byblos", "tinnel"],
+      "v": 2
+    },
+    "lane-espirion-erebus": {
+      "sys": ["espirion", "mardona", "erebus"],
+      "v": 2
+    },
+    "lane-axxila-celanon": {
+      "sys": ["axxila", "ord-cestus", "mina-rau", "celanon"],
+      "v": 2
+    },
+    "lane-caraad-milvayne": {
+      "sys": ["caraad", "dinwa-prime", "milvayne"],
+      "v": 2
+    },
+    "lane-dalna-sump": {
+      "sys": ["dalna", "eiram", "lafete", "sump"],
+      "v": 2
+    },
+    "lane-kinyen-azum": {
+      "sys": ["kinyen", "rekelos", "azum"],
+      "v": 2
+    },
+    "lane-nevarro-manpha": {
+      "sys": ["nevarro", "manpha"],
+      "v": 2
+    },
+    "lane-huwaw-khofar": {
+      "sys": ["huwaw", "khofar"],
+      "v": 2
+    },
+    "lane-hosnian-prime-loronar": {
+      "sys": ["hosnian-prime", "loronar"],
+      "v": 2
+    },
+    "lane-halais-neimoidia": {
+      "sys": ["halais", "neimoidia"],
+      "v": 2
+    },
+    "shag-pabol": {
+      "n": "Shag Pabol",
+      "sys": ["nal-hutta", "rorak"],
+      "v": 2
+    },
+    "lane-corulag-vardos": {
+      "sys": ["corulag", "vardos"],
+      "v": 2
+    },
+    "lane-stobar-wroona": {
+      "sys": ["stobar", "wroona"],
+      "v": 2
+    },
+    "lane-pamarthe-xagobah": {
+      "sys": ["pamarthe", "xagobah"],
+      "v": 2
+    },
+    "lane-gorobei-vurdon-ka": {
+      "sys": ["gorobei", "vurdon-ka"],
+      "v": 2
+    },
+    "lane-hapes-maires": {
+      "sys": ["hapes", "maires"],
+      "v": 2
     }
   }
 }

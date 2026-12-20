@@ -44,6 +44,7 @@ class RouteEditor extends foundry.applications.api.ApplicationV2 {
     const r = id ? routes()[id] : null;
     this.major = !!r?.major;
     this.draft = { n: r ? routeName(id, r) : '', sys: [...(r?.sys ?? [])], c: Number.isFinite(r?.c) ? r.c : null };
+    this.shownName = this.draft.n; // a shipped route keeps its (translated) name unless the GM renames it
   }
 
   _onFirstRender(context, options) {
@@ -130,7 +131,8 @@ class RouteEditor extends foundry.applications.api.ApplicationV2 {
     const name = this.draft.n.trim() || t('Routes.DefaultName');
     if (this.draft.sys.length < 2) return;
     const old = this.routeId ? routes()[this.routeId] : null;
-    await saveRoute(this.routeId, { n: this.major ? old.n : name, sys: this.draft.sys, c: this.draft.c, major: this.major });
+    const keep = this.major || (!!old?.shipped && name === this.shownName);
+    await saveRoute(this.routeId, { n: keep ? (old.n ?? '') : name, sys: this.draft.sys, c: this.draft.c, major: this.major, shipped: keep && !!old.shipped });
     ui.notifications.info(game.i18n.format('SWFFG_GALAXY.Routes.Saved', { name }));
     this.close();
   }

@@ -12,8 +12,8 @@ import { openRouteEditor } from './apps/route-editor.js';
 import { openSystemWindow } from './apps/system-window.js';
 import { exportGalaxy, importGalaxy } from './galaxy/backup.js';
 import { loadDatapad, registerDatapadHooks } from './galaxy/datapads.js';
-import { registerKnowledgeHooks } from './galaxy/knowledge.js';
-import { addShippedRoutes, routesShipped } from './galaxy/routes.js';
+import { giveNewCommonRoutes, registerKnowledgeHooks } from './galaxy/knowledge.js';
+import { addShippedRoutes, loadShippedRoutes, routesShipped, shippedRoutesVersion } from './galaxy/routes.js';
 import { isGalaxyScene, migrateGalaxyScene, registerReferenceHooks, registerReferenceSettings, showReference } from './galaxy/scene.js';
 import { registerShipHooks } from './galaxy/ships.js';
 import { galaxyEntry, registerStoreHooks } from './galaxy/store.js';
@@ -65,7 +65,21 @@ Hooks.once('init', () => {
 Hooks.once('ready', () => {
   // Galaxy scenes made with a square grid become gridless (the active GM only).
   migrateGalaxyScene().catch((err) => console.warn(`${MODULE} | galaxy scene not migrated`, err));
-  // A galaxy imported before routes existed gets the major routes, once (the active GM only).
-  if (game.user !== game.users.activeGM || !galaxyEntry() || routesShipped()) return;
-  addShippedRoutes().catch((err) => console.warn(`${MODULE} | major routes not added`, err));
+  if (game.user !== game.users.activeGM || !galaxyEntry()) return;
+  addNewShippedRoutes().catch((err) => console.warn(`${MODULE} | shipped routes not added`, err));
 });
+
+/**
+ * A galaxy made before this version of the shipped routes gets the new ones,
+ * once (the active GM only); the players who had the common knowledge learn
+ * those it lists.
+ */
+async function addNewShippedRoutes() {
+  await loadShippedRoutes();
+  const had = routesShipped();
+  if (had >= shippedRoutesVersion()) return;
+  const added = await addShippedRoutes({ since: had });
+  if (!added.length) return;
+  const flags = galaxyEntry().flags[MODULE];
+  await giveNewCommonRoutes(added, flags.systems ?? {}, flags.routes ?? {});
+}
