@@ -293,9 +293,9 @@ export const TEXT = [
 
 export const STAR = [
   C('sun.color', 'Color'),
-  S('sun.radius', 'Radius', 20, 800, { step: 1, log: true, rand: [250, 320] }),
+  S('sun.radius', 'Radius', 2, 1000, { step: 0.5, log: true, rand: [250, 320], help: 'A black hole: its shadow, the disk reaching four times as far' }),
   // Rolled around −radius/2: three quarters of the star off the left edge.
-  S('sun.x', 'Center', -800, 600, { step: 1, rand: (c) => [-0.54 * c.sun.radius, -0.46 * c.sun.radius], help: 'Horizontal center (units; negative is off the left edge). At −radius/2, three quarters of the star are off the map' }),
+  S('sun.x', 'Center', -900, 600, { step: 1, rand: (c) => [-0.54 * c.sun.radius, -0.46 * c.sun.radius], help: 'Horizontal center (units; negative is off the left edge). At −radius/2, three quarters of the star are off the map' }),
   S('sun.luminosity', 'Luminosity', 0.001, 1000, { step: 0.001, log: true, unit: 'L☉', rand: [0.1, 10], help: 'Sets orbit temperatures: which worlds belong where' }),
   H('Surface'),
   S('sun.limb_darkening', 'Limb darkening', 0, 1, { step: 0.01, rand: [0.3, 0.9] }),

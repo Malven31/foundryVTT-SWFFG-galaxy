@@ -360,7 +360,14 @@
       "None": "None",
       "Hours": "{n} hours",
       "Days": "{n} local days",
+      "Star": {
+        "giant": "Red giant",
+        "white_dwarf": "White dwarf",
+        "neutron": "Neutron star (pulsar)",
+        "black_hole": "Black hole"
+      },
       "Fields": {
+        "Star": "Star",
         "Faction": "Controlled by",
         "Imperial": "Imperial presence",
         "Climate": "Climate",

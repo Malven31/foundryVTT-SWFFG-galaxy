@@ -33,8 +33,8 @@ use crate::names;
 use crate::nebula::NebulaParams;
 use crate::planet::{CloudParams, CloudPattern, LightPattern, LightsParams, PlanetParams, RingParams, SurfaceStyle};
 use crate::presets::{self, PlanetKind};
-use crate::rng::Rng;
-use crate::sun::SunParams;
+use crate::rng::{derive_seed, Rng};
+use crate::sun::{StarKind, SunParams};
 use crate::system::{Background, BeltEntry, Body, MoonEntry, PlanetEntry, Side, Spacing, SystemConfig};
 
 /// Star colors with their luminosity (Sun = 1), weighted by how common they
@@ -269,6 +269,9 @@ pub fn random_system(seed: u64) -> SystemConfig {
     };
     cfg.orbit.spacing = Spacing::Log;
     cfg.sun = star(&mut rng);
+    if let Some(kind) = exotic_star(seed, false) {
+        shape_star(&mut Rng::new(derive_seed(seed, EXOTIC_SHAPE)), &mut cfg.sun, kind);
+    }
     let luminosity = cfg.sun.luminosity;
     backdrop(&mut rng, &mut cfg.background);
 
@@ -349,6 +352,84 @@ pub(crate) fn star(rng: &mut Rng) -> SunParams {
     sun.radius = rng.range(250.0, 320.0);
     sun.x = -sun.radius * rng.range(0.46, 0.54);
     sun.spots = rng.range(0.0, 0.3);
+    sun
+}
+
+/// Salts of a system's seed: whether its star is out of the ordinary, and
+/// its shape when it is. Rolled apart from the rest of the system, so the
+/// ordinary systems keep their stars.
+const EXOTIC_ROLL: u64 = 0x57a2_c1d5;
+pub(crate) const EXOTIC_SHAPE: u64 = 0x57a2_c1d6;
+
+/// Whether a system's star is out of the ordinary, from its seed: a red
+/// giant (5 %), a white dwarf (3 %), a neutron star (1 %) or a black hole
+/// (0.4 %; 3 % in the Deep Core, crowded with them).
+pub(crate) fn exotic_star(seed: u64, deep_core: bool) -> Option<StarKind> {
+    let roll = Rng::new(derive_seed(seed, EXOTIC_ROLL)).f32();
+    let hole = if deep_core { 0.03 } else { 0.004 };
+    let odds = [(StarKind::BlackHole, hole), (StarKind::Neutron, 0.01), (StarKind::WhiteDwarf, 0.03), (StarKind::Giant, 0.05)];
+    let mut edge = 0.0;
+    odds.into_iter().find_map(|(kind, p)| {
+        edge += p;
+        (roll < edge).then_some(kind)
+    })
+}
+
+/// Shapes `sun` into a star of `kind`: a red giant huge and cool, mostly off
+/// the left edge; a white dwarf or a neutron star small, near the edge, dim
+/// (its worlds frozen); a black hole far enough in for its disk to show
+/// whole, warmed by it. Ordinary stars stay as they are.
+pub(crate) fn shape_star(rng: &mut Rng, sun: &mut SunParams, kind: StarKind) {
+    sun.kind = kind;
+    match kind {
+        StarKind::Main => {}
+        StarKind::Giant => {
+            sun.color = hex(rng.pick(&["#ff8f52", "#ffa462", "#f57a48"]));
+            sun.luminosity = rng.range(60.0, 400.0);
+            sun.radius = rng.range(700.0, 900.0);
+            sun.x = -sun.radius * rng.range(0.82, 0.86);
+            sun.limb_darkening = 0.3;
+            sun.granulation = 0.12;
+            sun.granulation_scale = rng.range(18.0, 30.0);
+            sun.spots = rng.range(0.1, 0.35);
+            (sun.glow, sun.glow_size, sun.corona, sun.corona_size) = (0.25, 9.0, 0.05, 80.0);
+            sun.glow_color = None;
+        }
+        StarKind::WhiteDwarf => {
+            sun.color = hex("#eef3ff");
+            sun.luminosity = rng.range(0.003, 0.03);
+            sun.radius = rng.range(10.0, 15.0);
+            sun.x = rng.range(80.0, 120.0);
+            (sun.limb_darkening, sun.granulation, sun.spots) = (0.02, 0.0, 0.0);
+            (sun.glow, sun.glow_size, sun.corona, sun.corona_size) = (0.9, 5.0, 0.16, 55.0);
+            sun.glow_color = Some(hex("#b9cdff"));
+        }
+        StarKind::Neutron => {
+            sun.color = hex("#e4edff");
+            sun.luminosity = rng.range(0.0005, 0.004);
+            sun.radius = rng.range(4.0, 6.0);
+            sun.x = rng.range(90.0, 130.0);
+            (sun.limb_darkening, sun.granulation, sun.spots) = (0.0, 0.0, 0.0);
+            (sun.glow, sun.glow_size, sun.corona, sun.corona_size) = (1.6, 3.5, 0.22, 45.0);
+            sun.glow_color = Some(hex("#9dbbff"));
+        }
+        StarKind::BlackHole => {
+            sun.color = hex(rng.pick(&["#ff9a4c", "#ffb35e", "#ff8640"]));
+            sun.luminosity = rng.range(0.03, 0.3);
+            sun.radius = rng.range(22.0, 30.0);
+            sun.x = sun.radius * kind.reach() + rng.range(25.0, 60.0);
+            (sun.limb_darkening, sun.granulation, sun.spots) = (0.0, 0.0, 0.0);
+            (sun.glow, sun.glow_size, sun.corona, sun.corona_size) = (0.0, 1.0, 0.05, 60.0);
+            sun.glow_color = Some(hex("#ffb070"));
+        }
+    }
+}
+
+/// A star of `kind` (the editor's choice), shaped for it from `seed`.
+pub fn star_of_kind(seed: u64, kind: StarKind) -> SunParams {
+    let mut rng = Rng::new(seed);
+    let mut sun = star(&mut rng);
+    shape_star(&mut rng, &mut sun, kind);
     sun
 }
 
@@ -1345,6 +1426,42 @@ mod tests {
         }
         let bg = random_background(3, &Background::default());
         assert_eq!(bg.stars, Background::default().stars);
+    }
+
+    #[test]
+    fn a_few_systems_have_a_star_out_of_the_ordinary() {
+        let mut count = [0usize; 5];
+        for seed in 0..5000u64 {
+            let k = exotic_star(seed, false).unwrap_or(StarKind::Main);
+            count[StarKind::ALL.iter().position(|&s| s == k).unwrap()] += 1;
+        }
+        let share = |i: usize| count[i] as f32 / 5000.0;
+        assert!((0.85..0.93).contains(&share(0)), "{count:?}");
+        assert!((0.04..0.065).contains(&share(1)) && (0.02..0.04).contains(&share(2)), "{count:?}");
+        assert!(count[3] > 20 && count[4] > 5, "{count:?}");
+        let deep = (0..2000u64).filter(|&s| exotic_star(s, true) == Some(StarKind::BlackHole)).count();
+        assert!(deep > 35, "{deep} black holes of 2000 Deep Core systems");
+        // Each kind keeps its planets clear of it and renders.
+        for kind in StarKind::ALL {
+            let sun = star_of_kind(7, kind);
+            assert_eq!(sun.kind, kind);
+            assert!(sun.edge() > 0.0 && sun.edge() < 400.0, "{kind:?}: edge {}", sun.edge());
+            let mut cfg = random_system(11);
+            cfg.sun = sun;
+            fit_system(&mut cfg);
+            assert!(cfg.placement_span().0 > cfg.sun.edge());
+        }
+    }
+
+    /// Seeds of random systems with each kind of star, to look at them:
+    /// `cargo test --release --lib exotic_star_seeds -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn exotic_star_seeds() {
+        for kind in StarKind::ALL {
+            let seeds: Vec<u64> = (0..20000u64).filter(|&s| exotic_star(s, false).unwrap_or(StarKind::Main) == kind).take(4).collect();
+            println!("{}: {seeds:?}", kind.key());
+        }
     }
 
     #[test]

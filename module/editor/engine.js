@@ -105,6 +105,11 @@ export class Engine {
     return JSON.parse(core.random_star(seed));
   }
 
+  /** A star of `kind` (main, giant, white_dwarf, neutron, black_hole). */
+  starOfKind(seed, kind) {
+    return JSON.parse(core.star_of_kind(seed, kind));
+  }
+
   randomBackground(seed, background) {
     return JSON.parse(core.random_background(seed, str(background)));
   }

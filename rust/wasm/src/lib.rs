@@ -21,6 +21,7 @@ use space_system_generator::planet::{self, Lighting, PlanetParams};
 use space_system_generator::presets::{self, PlanetKind};
 use space_system_generator::random;
 use space_system_generator::scene;
+use space_system_generator::sun::StarKind;
 use space_system_generator::system::{self, Adjust, Background, FontSource, SystemConfig};
 
 type Res<T> = Result<T, JsError>;
@@ -281,6 +282,14 @@ pub fn random_belt(seed_value: f64, outer: bool) -> Res<String> {
 #[wasm_bindgen]
 pub fn random_star(seed_value: f64) -> Res<String> {
     to_json(&random::random_star(seed(seed_value)))
+}
+
+/// A star of `kind` (main, giant, white_dwarf, neutron, black_hole), shaped
+/// for it from the seed.
+#[wasm_bindgen]
+pub fn star_of_kind(seed_value: f64, kind: &str) -> Res<String> {
+    let kind: StarKind = serde_json::from_value(serde_json::Value::String(kind.into())).map_err(|e| JsError::new(&format!("unknown star kind '{kind}': {e}")))?;
+    to_json(&random::star_of_kind(seed(seed_value), kind))
 }
 
 /// The background with new random stars and nebulas.

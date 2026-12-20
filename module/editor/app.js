@@ -462,6 +462,13 @@ export class App {
     }, 'random star');
   }
 
+  /** Turns the star into one of `kind`, shaped for it (size, place, light). */
+  changeStarKind(kind) {
+    this.update((c) => {
+      c.sun = this.engine.starOfKind(c.sun.seed || newSeed(), kind);
+    }, 'star kind');
+  }
+
   randomizeBackground() {
     this.update((c) => {
       c.background = this.engine.randomBackground(newSeed(), c.background);

@@ -7,6 +7,11 @@ import { kelvinToAu, pathOf, sameSelection, zoneOf } from './edit.js';
 import { newSeed } from './engine.js';
 
 const fmt = (v, d = 2) => (Math.abs(v) >= 100 ? Math.round(v) : Number(v.toFixed(d)));
+/** A luminosity, dim ones with their first significant digits (0.0012). */
+const luminosity = (v) => (v > 0 && v < 0.1 ? Number(v.toPrecision(2)) : fmt(v));
+
+/** The kinds of star (rust/src/sun.rs, StarKind). */
+const STAR_KINDS = { main: 'Star', giant: 'Red giant', white_dwarf: 'White dwarf', neutron: 'Neutron star (pulsar)', black_hole: 'Black hole' };
 
 /** Draws a body sprite into a small canvas, the disk filling `fill` of it. */
 export function drawThumb(canvas, img, fill = 0.42) {
@@ -188,7 +193,7 @@ export class BodiesPanel {
       'div.row.star-row',
       { dataset: { sel: JSON.stringify({ type: 'sun' }) }, onclick: () => app.select({ type: 'sun' }) },
       h('span.thumb.star-dot', { style: { '--c': c.sun.color } }),
-      h('div.names', h('div.name', c.name ? `${c.name}` : 'Star'), h('div.sub', `Star · ${fmt(c.sun.luminosity ?? 1)} L☉`)),
+      h('div.names', h('div.name', c.name ? `${c.name}` : 'Star'), h('div.sub', `${STAR_KINDS[c.sun.kind ?? 'main'] ?? 'Star'} · ${luminosity(c.sun.luminosity ?? 1)} L☉`)),
     );
     this.list.append(sun);
     const rows = [];
@@ -396,6 +401,13 @@ export class Inspector {
         return [
           section('Star', [
             h('div.actions', button('dice', 'Random star', () => app.randomizeStar())),
+            ...f.build([{
+              t: 'select', p: 'sun.kind', l: 'Kind', rand: false,
+              options: Object.entries(STAR_KINDS),
+              value: (c) => c.sun.kind ?? 'main',
+              onChange: (k) => app.changeStarKind(k),
+              help: 'Choosing a kind reshapes the star: size, place, color, light and luminosity',
+            }]),
             ...f.build(STAR),
           ], { actions: dice('star', STAR) }),
         ];

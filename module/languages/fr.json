@@ -360,7 +360,14 @@
       "None": "Aucun",
       "Hours": "{n} heures",
       "Days": "{n} jours locaux",
+      "Star": {
+        "giant": "Géante rouge",
+        "white_dwarf": "Naine blanche",
+        "neutron": "Étoile à neutrons (pulsar)",
+        "black_hole": "Trou noir"
+      },
       "Fields": {
+        "Star": "Étoile",
         "Faction": "Contrôle",
         "Imperial": "Présence impériale",
         "Climate": "Climat",

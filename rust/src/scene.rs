@@ -165,7 +165,9 @@ pub fn scene(raw: &SystemConfig) -> Scene {
         sun: SceneSun {
             x: layout.sun_x,
             y: layout.sun_y,
-            radius: cfg.sun.radius,
+            // What is drawn of it (a black hole's disk), and never too
+            // small to pick (a white dwarf, a pulsar).
+            radius: cfg.sun.reach().max(30.0),
         },
         bodies,
         cartography: system::cartography(cfg, &layout),

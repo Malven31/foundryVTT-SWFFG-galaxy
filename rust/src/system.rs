@@ -615,7 +615,7 @@ impl SystemConfig {
     /// inside it.
     pub fn placement_span(&self) -> (f32, f32) {
         let o = &self.orbit;
-        let start = o.start.unwrap_or(self.sun.x + self.sun.radius + o.padding.max(0.0));
+        let start = o.start.unwrap_or(self.sun.edge() + o.padding.max(0.0));
         let end = o.end.unwrap_or(self.width_units() - o.padding.max(0.0));
         (start, end.max(start))
     }
@@ -770,7 +770,7 @@ impl Layout {
             line_y,
             sun_x: cfg.sun.x,
             sun_y: cfg.sun.y.unwrap_or(line_y),
-            sun_edge: cfg.sun.x + cfg.sun.radius,
+            sun_edge: cfg.sun.edge(),
             aspect: cfg.orbit.aspect,
             xs: cfg.body_positions(),
             moons: cfg
@@ -1241,7 +1241,7 @@ impl Keepout {
 /// The star, every planet and moon (plus `margin`), and the moon lines.
 fn keepouts(cfg: &SystemConfig, layout: &Layout) -> Vec<Keepout> {
     let m = cfg.orbit.margin.max(0.0);
-    let sun_r = cfg.sun.radius + m;
+    let sun_r = cfg.sun.reach() + m;
     let mut out = vec![Keepout::Ellipse {
         x: layout.sun_x,
         y: layout.sun_y,

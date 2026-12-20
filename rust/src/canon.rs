@@ -28,7 +28,7 @@ use crate::presets::PlanetKind;
 use crate::random::{self, FROST_LINE};
 use crate::rng::{derive_seed, Rng};
 use crate::ruin::Ruin;
-use crate::sun::SunParams;
+use crate::sun::{StarKind, SunParams};
 use crate::system::{BeltEntry, Body, MoonEntry, Spacing, SystemConfig, UNITS_PER_HEIGHT};
 
 /// The most planets a system gets for a known orbit slot.
@@ -253,10 +253,19 @@ pub fn system_config(seed: u64, canon: &Canon) -> SystemConfig {
     };
     cfg.orbit.spacing = Spacing::Log;
     cfg.sun = random::star(&mut rng);
+    let home_kind = canon.kind.or_else(|| lore_kind(&name));
+    // Now and then a star out of the ordinary; never around a famous world,
+    // two suns, or a main world known to be habitable (a giant still warms
+    // one, far out).
+    let exotic = random::exotic_star(seed, canon.region == "deep").filter(|&k| {
+        canon.lore.is_none() && canon.suns.unwrap_or(1) < 2 && (k == StarKind::Giant || !home_kind.is_some_and(PlanetKind::is_habitable))
+    });
+    if let Some(kind) = exotic {
+        random::shape_star(&mut Rng::new(derive_seed(seed, random::EXOTIC_SHAPE)), &mut cfg.sun, kind);
+    }
     let luminosity = cfg.sun.luminosity;
     random::backdrop(&mut rng, &mut cfg.background);
 
-    let home_kind = canon.kind.or_else(|| lore_kind(&name));
     let slot = canon.slot.filter(|s| (1..=MAX_SLOT).contains(s)).map(|s| s as usize);
     let planets = rng.range_usize(4, 8).max(slot.unwrap_or(0));
     let main_belt = rng.chance(0.65);

@@ -684,11 +684,14 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     const parts = [this.#shipList(), this.#markerList(), this.#routeList(), gm ? this.#knownBy() : ''];
     const data = this.def.data;
     const detailed = this.level >= LEVELS.DETAILED;
+    // A star out of the ordinary shows in the picture: named from "charted" on.
+    const star = this.def.config?.sun?.kind;
+    const rows = star && star !== 'main' && this.level >= LEVELS.CHARTED ? [row('Star', val('Star', star))] : [];
     if (detailed && data) {
-      parts.push(
-        `<dl class="system">${row('Faction', val('Faction', data.faction))}${row('Imperial', data.imperial === null || data.imperial === undefined ? t('Data.Unknown') : t(`Data.Imperial.${data.imperial}`))}</dl>`,
-      );
+      rows.push(row('Faction', val('Faction', data.faction)));
+      rows.push(row('Imperial', data.imperial === null || data.imperial === undefined ? t('Data.Unknown') : t(`Data.Imperial.${data.imperial}`)));
     }
+    if (rows.length) parts.push(`<dl class="system">${rows.join('')}</dl>`);
     parts.push(this.#bodyInfo(detailed));
     if (this.lore) parts.push(`<section class="lore"><h4>${esc(t('Window.Lore'))}</h4><div class="text">${this.lore}</div></section>`);
     const notes = gm ? this.def.page?.flags?.[MODULE]?.notes : null;
