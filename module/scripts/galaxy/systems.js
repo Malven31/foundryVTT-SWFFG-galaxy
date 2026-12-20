@@ -9,9 +9,11 @@
 // can generate a system and render its picture on the fly (not saved).
 
 import { LEVELS, MODULE } from '../constants.js';
+import { withoutText } from '../../editor/text.js';
 import { engine, uploadImage } from '../editor-window.js';
 import { systemSeed } from './build.js';
 import { knowledgeOf, players } from './knowledge.js';
+import { routesThrough } from './routes.js';
 import { galaxyEntry, meta, systems } from './store.js';
 
 /** A body's name for display: a few famous names are translated (Forest Moon of Endor). */
@@ -33,7 +35,7 @@ export function canonOf(id) {
     sector: s.s ?? '',
     region: s.r ?? '',
     independent: !!s.ind,
-    route: false, // routes come with step 4
+    route: routesThrough(id).some(([, r]) => r.major),
     suns: sw.su ?? null,
     moons: sw.mo ?? null,
     slot: sw.po ?? null,
@@ -71,6 +73,10 @@ export async function systemDefinition(id) {
 
 const isFreezer = () => game.user.isGM && game.users.activeGM?.id === game.user.id;
 const freezing = new Set();
+const FREEZE_BATCH = 100; // pages per request
+
+/** About how long the active GM's client takes to draw one saved picture, in seconds. */
+export const PICTURE_SECONDS = 4;
 
 /** Freezes the systems `ids` not frozen yet. Returns how many were. */
 export async function freezeSystems(ids) {
@@ -82,21 +88,109 @@ export async function freezeSystems(ids) {
   todo.forEach((id) => freezing.add(id));
   try {
     const eng = await engine();
-    const pages = todo.map((id) => {
-      const { config, data } = eng.galaxySystem(seedOf(id), canonOf(id));
-      return {
-        name: all[id].n,
-        type: 'text',
-        text: { content: '' },
-        flags: { [MODULE]: { system: id, config, data, generator: eng.version, frozenAt: Date.now() } },
-      };
-    });
-    await entry.createEmbeddedDocuments('JournalEntryPage', pages);
+    // In batches: a bulk reveal can chart a whole region at once.
+    for (let i = 0; i < todo.length; i += FREEZE_BATCH) {
+      const pages = todo.slice(i, i + FREEZE_BATCH).map((id) => {
+        const { config, data } = eng.galaxySystem(seedOf(id), canonOf(id));
+        return {
+          name: all[id].n,
+          type: 'text',
+          text: { content: '' },
+          flags: { [MODULE]: { system: id, config, data, generator: eng.version, frozenAt: Date.now() } },
+        };
+      });
+      await entry.createEmbeddedDocuments('JournalEntryPage', pages);
+    }
   } finally {
     todo.forEach((id) => freezing.delete(id));
   }
   queuePictures(todo);
   return todo.length;
+}
+
+/** The page of system `id`, frozen now if it was not (GM). */
+export async function ensureFrozen(id) {
+  await freezeSystems([id]);
+  return frozenPage(id);
+}
+
+/**
+ * Game data for an edited config: generated afresh for it, but a body that
+ * keeps its name keeps its data (the GM's edits survive moving it or adding
+ * others), and the system keeps its faction and Imperial presence.
+ */
+function carryData(old, oldConfig, fresh, config) {
+  if (!old) return fresh;
+  const out = { ...fresh, faction: old.faction ?? fresh.faction, imperial: old.imperial ?? fresh.imperial };
+  const oldIndex = new Map((oldConfig?.bodies ?? []).map((b, i) => [`${b.type}|${b.name}`, i]));
+  out.bodies = (fresh.bodies ?? []).map((bd, i) => {
+    const body = config.bodies[i];
+    const j = oldIndex.get(`${body?.type}|${body?.name}`);
+    const prev = j === undefined ? null : old.bodies?.[j];
+    if (!prev) return bd;
+    const moonIndex = new Map((oldConfig.bodies[j].moons ?? []).map((m, k) => [m.name, k]));
+    const moons = (bd?.moons ?? []).map((md, k) => {
+      const at = moonIndex.get(body.moons?.[k]?.name);
+      return at === undefined ? md : (prev.moons?.[at] ?? md);
+    });
+    return bd?.moons ? { ...prev, moons } : prev;
+  });
+  return out;
+}
+
+/**
+ * Saves a system's settings edited in the generator editor (GM): its game
+ * data follows (carryData), and its picture is drawn again.
+ */
+export async function saveEditedConfig(id, config) {
+  const page = await ensureFrozen(id);
+  if (!page) return null;
+  const f = page.flags[MODULE];
+  const eng = await engine();
+  config = eng.normalize(config);
+  const data = carryData(f.data, f.config, eng.gameData(config, canonOf(id), seedOf(id)), config);
+  // Replaced whole ("-=" first, quietly): an update would merge into the old settings.
+  await page.update({ [`flags.${MODULE}.-=config`]: null, [`flags.${MODULE}.-=data`]: null, [`flags.${MODULE}.-=img`]: null }, { [QUIET]: true });
+  await page.update({ [`flags.${MODULE}.config`]: config, [`flags.${MODULE}.data`]: data, [`flags.${MODULE}.edited`]: Date.now(), [`flags.${MODULE}.generator`]: eng.version });
+  queuePictures([id]);
+  return page;
+}
+
+/** An update option: a first step of a replacement, which windows ignore. */
+export const QUIET = 'swffgGalaxyQuiet';
+
+/** Saves a system's game data edited by the GM ({home, faction, imperial, bodies}), and the GM's notes. */
+export async function saveSystemData(id, data, notes = undefined) {
+  const page = await ensureFrozen(id);
+  if (!page) return null;
+  await page.update({ [`flags.${MODULE}.-=data`]: null }, { [QUIET]: true });
+  const set = { [`flags.${MODULE}.data`]: data };
+  if (notes !== undefined) set[`flags.${MODULE}.notes`] = notes || null;
+  return page.update(set);
+}
+
+/**
+ * Makes system `id` a Foundry scene for an encounter (GM): its full map,
+ * without names (players read the names they know in the system window).
+ */
+export async function createSystemScene(id) {
+  const def = await systemDefinition(id);
+  if (!def) return null;
+  const eng = await engine();
+  const cfg = withoutText(def.config);
+  const { blob, width, height } = await eng.renderer.exportImage(cfg, { format: 'image/webp', quality: 0.9 });
+  const src = await uploadImage(blob, `${id}-scene.webp`, `worlds/${game.world.id}/galaxy/scenes`);
+  return Scene.create({
+    name: systems()[id]?.n ?? def.config.name,
+    width,
+    height,
+    padding: 0,
+    backgroundColor: cfg.background?.color ?? '#000000',
+    background: { src },
+    grid: { type: CONST.GRID_TYPES.GRIDLESS },
+    tokenVision: false,
+    flags: { [MODULE]: { systemConfig: def.config, system: id } },
+  });
 }
 
 /** Freezes every system some player has charted. */
@@ -123,19 +217,79 @@ export function registerSystemHooks() {
     if (!isFreezer() || !galaxyEntry()) return;
     await freezeCharted();
     // Pictures a previous session did not finish.
-    queuePictures(galaxyEntry().pages.filter((p) => p.flags?.[MODULE]?.system && !p.flags[MODULE].img).map((p) => p.flags[MODULE].system));
+    queueMissingPictures();
   });
+}
+
+/** Draws, in the background, the pictures of frozen systems that have none (active GM). */
+export function queueMissingPictures() {
+  if (!isFreezer() || !galaxyEntry()) return;
+  queuePictures(galaxyEntry().pages.filter((p) => p.flags?.[MODULE]?.system && !p.flags[MODULE].img).map((p) => p.flags[MODULE].system));
 }
 
 /* -------------------------------------------- */
 /*  Pictures                                    */
 /* -------------------------------------------- */
 
-/** Renders a system's picture (WebP blob) with the generator's workers. */
-export async function renderPicture(config) {
+/**
+ * Renders a system's picture (WebP blob) with the generator's workers, at
+ * `scale` of the saved size (same layout). `priority`: lower runs first.
+ */
+export async function renderPicture(config, { scale = 1, priority = -1 } = {}) {
   const eng = await engine();
-  const { blob } = await eng.renderer.exportImage({ ...config, ...PICTURE }, { format: 'image/webp', quality: 0.88 });
+  const size = { width: Math.round(PICTURE.width * scale), height: Math.round(PICTURE.height * scale) };
+  const { blob } = await eng.renderer.exportImage({ ...config, ...size }, { format: 'image/webp', quality: 0.88, priority });
   return blob;
+}
+
+/**
+ * While a picture is drawn, smaller versions come first, each sharper than
+ * the last: 1/8, 1/4, then 1/2 of the size. They are cheap (a third of the
+ * full picture together) and jump the queue.
+ */
+const STAGES = [8, 4, 2];
+const previews = new Map(); // key -> [Promise<object URL>] by stage
+const ready = new Set(); // keys whose full picture is done
+
+const pictureKey = (def) => `${def.id}|${def.config.seed}|${def.page?.flags?.[MODULE]?.edited ?? 0}`;
+
+/**
+ * Starts (or joins) the previews of `def`'s picture, before the full one is
+ * submitted so they run first. `finished` resolves once the full picture is
+ * there: true, or false if it failed. Each preview sharper than the last one
+ * shown goes to `onStage(url, stage)`, until the full picture is there.
+ */
+function previewStages(def, finished, onStage) {
+  const key = pictureKey(def);
+  if (ready.has(key)) return;
+  let jobs = previews.get(key);
+  if (!jobs) {
+    jobs = STAGES.map((div, i) =>
+      renderPicture(def.config, { scale: 1 / div, priority: -1 - STAGES.length + i }).then((blob) => URL.createObjectURL(blob)),
+    );
+    previews.set(key, jobs);
+    finished.then((ok) => {
+      if (ok) ready.add(key);
+      // Kept a little while for windows still swapping to the full picture.
+      setTimeout(() => {
+        previews.delete(key);
+        for (const job of jobs) job.then((url) => URL.revokeObjectURL(url), () => {});
+      }, 10000);
+    });
+  }
+  let done = false;
+  let shown = -1;
+  finished.then(() => (done = true));
+  jobs.forEach((job, i) =>
+    job.then(
+      (url) => {
+        if (done || i <= shown) return;
+        shown = i;
+        onStage(url, i);
+      },
+      () => {},
+    ),
+  );
 }
 
 const saving = new Map(); // id -> Promise<path>
@@ -185,20 +339,29 @@ function queuePictures(ids) {
   })();
 }
 
-const live = new Map(); // `${id}|${config seed}` -> Promise<object URL>
+const live = new Map(); // pictureKey -> Promise<object URL>
 
 /**
  * The picture of a system to show: its saved file, else (GM) rendered and
- * saved now, else rendered on the fly for this client.
+ * saved now, else rendered on the fly for this client. While it is drawn,
+ * `onStage(url, stage)` gets smaller, blurrier versions first (previewStages).
  */
-export function pictureOf(def) {
+export function pictureOf(def, onStage = null) {
   if (def.img) return Promise.resolve(def.img);
-  if (def.page && game.user.isGM) return savePicture(def.id);
-  const key = `${def.id}|${def.config.seed}`;
-  if (!live.has(key)) {
-    const job = renderPicture(def.config).then((blob) => URL.createObjectURL(blob));
-    job.catch(() => live.delete(key));
-    live.set(key, job);
+  let settle;
+  const finished = new Promise((resolve) => (settle = resolve));
+  if (onStage) previewStages(def, finished, onStage);
+  let full;
+  if (def.page && game.user.isGM) full = savePicture(def.id);
+  else {
+    const key = pictureKey(def);
+    if (!live.has(key)) {
+      const job = renderPicture(def.config).then((blob) => URL.createObjectURL(blob));
+      job.catch(() => live.delete(key));
+      live.set(key, job);
+    }
+    full = live.get(key);
   }
-  return live.get(key);
+  full.then(() => settle(true), () => settle(false));
+  return full;
 }

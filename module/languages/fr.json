@@ -51,12 +51,14 @@
         "LeftClick": "Clic gauche sur un système",
         "CtrlRightClick": "Ctrl + clic droit sur un système (Cmd sur Mac)",
         "MoveDrag": "Outil « Déplacer les systèmes », glisser un système",
-        "ShipDrop": "Déposer un jeton de vaisseau près d'un système",
+        "ShipDrop": "Déposer un vaisseau (acteur, ou son jeton avec les outils des jetons) près d'un système",
         "ShipOrbit": "Glisser un vaisseau dans la fenêtre d'un système",
         "MarkerClick": "Clic gauche sur un repère",
         "MarkerTool": "Outil « Repères », clic gauche sur un système ou ailleurs",
         "MarkerDrag": "Outil « Repères », glisser un repère",
-        "RouteTool": "Bouton « Tracer une route », puis clic gauche sur des systèmes"
+        "RouteTool": "Bouton « Tracer une route », puis clic gauche sur des systèmes",
+        "BulkTool": "Bouton « Révéler en masse »",
+        "ViewAsTool": "Bouton « Voir comme un joueur »"
       },
       "Actions": {
         "Search": "Rechercher un système par son nom et y aller. Entrée choisit le premier résultat, les flèches parcourent la liste, Échap ferme.",
@@ -71,7 +73,9 @@
         "OpenMarker": "Ouvrir le journal qui lui est lié (MJ : avec l'outil « Repères », le modifier ; Ctrl + clic droit aussi).",
         "PlaceMarker": "Poser un repère (objectif, étape, danger, rumeur ou icône libre) sur ce système, ou à cet endroit.",
         "MoveMarker": "Le déplacer : lâché sur un système, il le suit ; ailleurs, il reste à cet endroit.",
-        "DrawRoute": "Chaque système cliqué s'ajoute à la route, dans l'ordre ; la fenêtre de la route permet de retirer, annuler, inverser et enregistrer."
+        "DrawRoute": "Chaque système cliqué s'ajoute à la route, dans l'ordre ; la fenêtre de la route permet de retirer, annuler, inverser et enregistrer.",
+        "BulkReveal": "Révéler d'un coup une région, un secteur, une route ou les systèmes autour d'un système.",
+        "ViewAs": "Voir la carte et les systèmes exactement comme un joueur les voit."
       }
     },
     "Editor": {
@@ -108,7 +112,9 @@
       "ShowRoutes": "Afficher les routes hyperspatiales",
       "ShowSectors": "Afficher les frontières des secteurs",
       "Reference": "Afficher la carte de référence (MJ seulement)",
-      "Manager": "Gestion de la galaxie"
+      "Manager": "Gestion de la galaxie",
+      "BulkReveal": "Révéler en masse (région, secteur, route, distance)",
+      "ViewAs": "Voir comme un joueur"
     },
     "Layer": {
       "NoSector": "Aucun secteur",
@@ -194,10 +200,14 @@
       "NeedReference": "Choisissez d'abord l'image de la carte.",
       "ReferenceDone": "Carte de référence posée.",
       "CommonTitle": "Connaissances communes",
-      "CommonHint": "Environ 150 systèmes célèbres que tout personnage connaît (dont 20 cartographiés), et les cinq grandes routes hyperspatiales. N'augmente que ce que les joueurs savent.",
+      "CommonHint": "Ce que tout personnage sait : au départ, environ 150 systèmes célèbres (dont 20 cartographiés) et les cinq grandes routes hyperspatiales. Les nouveaux joueurs le reçoivent automatiquement. Donner n'augmente que ce que les joueurs savent.",
       "CommonApply": "Donner à tous les joueurs",
       "CommonDone": "Connaissances communes données ({count} joueurs mis à jour).",
-      "Outdated": "Cette galaxie a été importée par une version précédente du module. Importez-la de nouveau (avec planets.json) pour aligner les systèmes sur les grandes routes : les systèmes déplacés et les connaissances des joueurs sont gardés."
+      "Outdated": "Cette galaxie a été importée par une version précédente du module. Importez-la de nouveau (avec planets.json) pour aligner les systèmes sur les grandes routes : les systèmes déplacés et les connaissances des joueurs sont gardés.",
+      "CommonShipped": "Liste du module : {n} systèmes.",
+      "CommonOwn": "Votre liste : {n} systèmes.",
+      "CommonEdit": "Modifier la liste",
+      "BulkHint": "Révélez d'un coup une région, un secteur, une route ou les systèmes autour d'un système, aux joueurs choisis."
     },
     "RouteNames": {
       "perlemian": "Route Commerciale Perlemiane",
@@ -306,7 +316,8 @@
         "Sector": "{n} secteur",
         "Sectors": "{n} secteurs",
         "WithSectors": "avec leurs secteurs"
-      }
+      },
+      "ClearConfirm": "Retirer tous les systèmes de la liste ?"
     },
     "Window": {
       "Title": "Système stellaire",
@@ -325,7 +336,21 @@
       "UnknownMoon": "Lune inconnue",
       "MoonOf": "Lune {n} de {planet}",
       "ClickBody": "Cliquez sur une planète, une lune ou une ceinture.",
-      "NoDetails": "Pas encore de détails à son sujet."
+      "NoDetails": "Pas encore de détails à son sujet.",
+      "Refining": "Affinage…",
+      "Edit": "Modifier",
+      "Data": "Données",
+      "Lore": "Histoire",
+      "CreateScene": "Créer une scène",
+      "KnownBy": "Connu de",
+      "GmNotes": "Notes du MJ",
+      "GmNotesHint": "Jamais montrées aux joueurs.",
+      "SaveToGalaxy": "Enregistrer dans la galaxie",
+      "Saved": "{name} enregistré : son image est dessinée de nouveau.",
+      "SceneMaking": "Création de la scène de {name}…",
+      "SceneMade": "Scène « {name} » créée, dans l'onglet Scènes.",
+      "SceneFailed": "La scène n'a pas pu être créée.",
+      "DataNoBody": "Choisissez une planète ou une lune dans l'image pour modifier aussi ses données."
     },
     "Data": {
       "Unknown": "Inconnu",
@@ -483,7 +508,9 @@
         "natural_wonder": "merveille naturelle",
         "research_station": "station de recherche",
         "abandoned_outpost": "avant-poste abandonné"
-      }
+      },
+      "HoursUnit": "heures",
+      "DaysUnit": "jours locaux"
     },
     "Kinds": {
       "terran": "Monde tempéré",
@@ -536,6 +563,69 @@
       "magma_world": "Monde de magma",
       "glass_desert": "Désert de verre",
       "island_sea": "Monde d'îles"
+    },
+    "Common": {
+      "Title": "Connaissances communes",
+      "Hint": "Ce que tout personnage sait : des systèmes avec le niveau qu'ils révèlent, des routes, des repères, et les frontières des secteurs de ces systèmes. Les nouveaux joueurs le reçoivent automatiquement ; « Donner à tous les joueurs » le donne aux autres. Chaque changement est enregistré aussitôt.",
+      "Reset": "Revenir à la liste du module",
+      "ResetConfirm": "Remplacer votre liste par celle livrée avec le module ? Ce que les joueurs savent déjà ne change pas."
+    },
+    "Bulk": {
+      "Title": "Révéler en masse",
+      "Open": "Révéler en masse…",
+      "Hint": "Choisissez des systèmes, puis le niveau et les joueurs. Par défaut, n'augmente que ce que les joueurs savent.",
+      "Which": "Quels systèmes",
+      "By": "Choisir par",
+      "Criteria": {
+        "region": "Région",
+        "sector": "Secteur",
+        "route": "Route hyperspatiale",
+        "distance": "Autour d'un système"
+      },
+      "Center": "Système au centre",
+      "Radius": "Rayon (années-lumière)",
+      "TeachRoute": "Faire aussi connaître la route",
+      "ForgetRoute": "Faire aussi oublier la route",
+      "TeachSector": "Faire aussi connaître les frontières du secteur",
+      "ForgetSector": "Faire aussi oublier les frontières du secteur",
+      "How": "Révéler",
+      "Level": "Niveau",
+      "Forget": "Inconnu (faire oublier)",
+      "RaiseOnly": "Seulement augmenter (personne n'oublie rien)",
+      "Count": "{n} systèmes",
+      "CountOne": "1 système",
+      "CountNone": "Aucun système",
+      "Around": "à moins de {ly} années-lumière de {name}",
+      "NoCenter": "aucun système de ce nom",
+      "NoUsers": "Choisissez au moins un joueur.",
+      "NoSystems": "Aucun système ne correspond.",
+      "ManyConfirm": "{n} systèmes vont être cartographiés : ils seront enregistrés, et leurs images dessinées en arrière-plan par votre navigateur pendant environ {minutes} minutes. Continuer ?",
+      "Done": "Révélation faite. Systèmes : {n} ; joueurs mis à jour : {players}."
+    },
+    "Backup": {
+      "Title": "Sauvegarde",
+      "Hint": "Enregistrez toute la galaxie dans un fichier JSON (systèmes, routes, repères, connaissances communes, systèmes enregistrés avec leur histoire et vos notes), pour la garder ou la charger dans un autre monde. Les images restent des fichiers : dans un autre monde, elles sont dessinées de nouveau.",
+      "WithKnowledge": "Avec ce que savent les joueurs (retrouvés par leur nom)",
+      "Export": "Enregistrer dans un fichier",
+      "File": "Fichier de sauvegarde",
+      "Import": "Charger une sauvegarde",
+      "Exported": "Galaxie enregistrée dans un fichier.",
+      "NeedFile": "Choisissez d'abord un fichier de sauvegarde.",
+      "NotBackup": "Ce fichier n'est pas une sauvegarde de galaxie.",
+      "ImportConfirm": "Remplacer la galaxie de ce monde par celle du fichier ? Ses systèmes, routes, repères et systèmes enregistrés actuels seront perdus. Ce que savent les joueurs ne change pas.",
+      "ImportConfirmKnowledge": "Remplacer la galaxie de ce monde par celle du fichier ? Ses systèmes, routes, repères et systèmes enregistrés actuels seront perdus, et ce que savent les joueurs du même nom sera remplacé.",
+      "Imported": "Galaxie chargée. Systèmes : {systems} ; systèmes enregistrés : {pages} ; joueurs : {users}.",
+      "ImportFailed": "Le chargement a échoué :"
+    },
+    "ViewAs": {
+      "Title": "Voir comme un joueur",
+      "Hint": "La carte, les vaisseaux et les fenêtres des systèmes montrent exactement ce que voit ce joueur. Rien n'est enregistré : vous seul voyez ce changement.",
+      "Player": "Joueur",
+      "Gm": "(vue du MJ)",
+      "Apply": "Voir",
+      "Banner": "Vue de {name}",
+      "Back": "Revenir à la vue du MJ",
+      "NoPlayers": "Aucun joueur dans ce monde."
     }
   }
 }

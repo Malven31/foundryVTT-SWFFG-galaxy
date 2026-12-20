@@ -841,3 +841,295 @@
   max-height: calc(100vh - 60px);
   overflow-y: auto;
 }
+
+/* Knowledge editor (datapads, common knowledge): several footer buttons. */
+
+.swffg-galaxy-datapad-editor .form-footer {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.swffg-galaxy-datapad-editor .form-footer button {
+  margin-left: 0;
+}
+
+/* System window: the picture while it is refined, the GM's tools, the side panel's sections. */
+
+.swffg-galaxy-system .swffg-sys-picture img.backdrop.preview {
+  filter: blur(0.6px);
+}
+
+.swffg-galaxy-system .swffg-sys-refining {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 6;
+  padding: 2px 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #d8e4f5;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.swffg-galaxy-system .swffg-sys-refining[hidden] {
+  display: none;
+}
+
+.swffg-galaxy-system .swffg-sys-tools {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.swffg-galaxy-system .swffg-sys-tools button {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+  padding: 0 8px;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.swffg-galaxy-system .swffg-sys-status.view-as {
+  border-color: rgba(200, 160, 255, 0.6);
+  color: #dcc6ff;
+}
+
+.swffg-galaxy-system .swffg-sys-info section.known-by,
+.swffg-galaxy-system .swffg-sys-info section.lore,
+.swffg-galaxy-system .swffg-sys-info section.notes {
+  margin: 0 0 0.75em;
+  padding-bottom: 0.5em;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.swffg-galaxy-system .swffg-sys-info section.lore,
+.swffg-galaxy-system .swffg-sys-info section.notes {
+  margin-top: 0.75em;
+  padding-top: 0.5em;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: none;
+}
+
+.swffg-galaxy-system .swffg-sys-info section h4 {
+  margin: 0 0 0.3em;
+  border: none;
+}
+
+.swffg-galaxy-system .swffg-sys-info .known-by ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.swffg-galaxy-system .swffg-sys-info .known-by li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 2px 0;
+}
+
+.swffg-galaxy-system .swffg-sys-info .known-by li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.swffg-galaxy-system .swffg-sys-info .known-by li select {
+  flex: 0 0 120px;
+  height: 24px;
+}
+
+.swffg-galaxy-system .swffg-sys-info .lore .text {
+  line-height: 1.4;
+}
+
+.swffg-galaxy-system .swffg-sys-info .lore .text p {
+  margin: 0 0 0.5em;
+}
+
+.swffg-galaxy-system .swffg-sys-info .notes p {
+  margin: 0;
+  color: #ffd98a;
+}
+
+/* Game data form. */
+
+.swffg-galaxy-data-dialog .window-content {
+  max-height: calc(100vh - 60px);
+  overflow-y: auto;
+}
+
+.swffg-galaxy-data-dialog fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 6px;
+}
+
+.swffg-galaxy-data-dialog .form-group {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+}
+
+.swffg-galaxy-data-dialog .form-group > label {
+  flex: 0 0 150px;
+}
+
+.swffg-galaxy-data-dialog .form-group > select,
+.swffg-galaxy-data-dialog .form-fields {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+}
+
+.swffg-galaxy-data-dialog .form-group.stacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.swffg-galaxy-data-dialog .form-group.stacked > label {
+  flex: 0 0 auto;
+}
+
+.swffg-galaxy-data-dialog textarea {
+  font-family: inherit;
+  resize: vertical;
+}
+
+.swffg-galaxy-data-dialog .hint {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.swffg-galaxy-data-dialog fieldset.checks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px 8px;
+}
+
+.swffg-galaxy-data-dialog fieldset.checks label.checkbox {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin: 0;
+  font-size: 12px;
+}
+
+.swffg-galaxy-data-dialog .form-fields input[type='number'] {
+  flex: 1;
+  min-width: 0;
+}
+
+.swffg-galaxy-data-dialog .form-fields .units {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  opacity: 0.8;
+}
+
+/* Bulk reveal. */
+
+.swffg-galaxy-bulk .window-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: calc(100vh - 60px);
+  padding: 8px;
+  overflow-y: auto;
+}
+
+.swffg-galaxy-bulk fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+.swffg-galaxy-bulk .form-group {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+}
+
+.swffg-galaxy-bulk .form-group > label {
+  flex: 0 0 150px;
+}
+
+.swffg-galaxy-bulk .form-group > select,
+.swffg-galaxy-bulk .form-group > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.swffg-galaxy-bulk [hidden] {
+  display: none !important;
+}
+
+.swffg-galaxy-bulk label.checkbox {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin: 0;
+}
+
+.swffg-galaxy-bulk .players {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 8px;
+}
+
+.swffg-galaxy-bulk .hint {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.swffg-galaxy-bulk .count {
+  margin: 2px 0 0;
+  color: #ffd98a;
+}
+
+.swffg-galaxy-bulk .form-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.swffg-galaxy-bulk .form-footer button {
+  width: auto;
+}
+
+/* "View as a player": the banner at the top of the screen. */
+
+#swffg-galaxy-viewas {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  z-index: 100;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 6px 4px 12px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(200, 160, 255, 0.7);
+  border-radius: 6px;
+  background: rgba(20, 12, 36, 0.9);
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.6);
+  color: #ecdfff;
+  font-size: 14px;
+}
+
+#swffg-galaxy-viewas button {
+  width: auto;
+  margin: 0;
+  line-height: 22px;
+  white-space: nowrap;
+}

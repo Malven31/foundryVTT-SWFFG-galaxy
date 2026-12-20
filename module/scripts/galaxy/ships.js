@@ -18,6 +18,7 @@ import { bodiesKnown, knowledgeOf, learnBodies, levelOf, players, setLevel } fro
 import { galaxyScene, isGalaxyScene, pxPerSquare, toCanvas } from './scene.js';
 import { systems } from './store.js';
 import { bodyLabel } from './systems.js';
+import { VIEW_HOOK, viewer } from './view-as.js';
 
 const SNAP_PX = 28; // a token dropped this close to a dot (screen pixels) enters the system
 const SHIP_SIZE = 0.5; // token size on the galaxy scene, grid units
@@ -36,11 +37,11 @@ export function crewOf(token) {
   return players().filter((u) => actor.testUserPermission(u, 'OBSERVER'));
 }
 
-/** The galaxy scene's tokens in system `id` that this user may see. */
-export function shipsIn(id) {
+/** The galaxy scene's tokens in system `id` that `user` may see (default: whom this client views as). */
+export function shipsIn(id, user = viewer()) {
   const scene = galaxyScene();
   if (!scene) return [];
-  return scene.tokens.filter((tok) => shipSystem(tok) === id && (game.user.isGM || !tok.hidden));
+  return scene.tokens.filter((tok) => shipSystem(tok) === id && (user.isGM || !tok.hidden));
 }
 
 /**
@@ -146,6 +147,8 @@ function onPreCreateToken(token, data) {
   const update = {};
   // Ships are small on the galaxy: half a unit, unless the GM sized them.
   if ((data.width ?? 1) === 1 && (data.height ?? 1) === 1) Object.assign(update, { width: SHIP_SIZE, height: SHIP_SIZE });
+  // The name plate tells where the ship is: at least on hover.
+  if ((token.displayName ?? CONST.TOKEN_DISPLAY_MODES.NONE) === CONST.TOKEN_DISPLAY_MODES.NONE) update.displayName = CONST.TOKEN_DISPLAY_MODES.HOVER;
   const cx = token.x + (token.width * d.size) / 2;
   const cy = token.y + (token.height * d.size) / 2;
   const w = (update.width ?? token.width) * d.size;
@@ -202,10 +205,11 @@ export function registerShipHooks() {
   // The nameplate tells where the ship is: "Faucon / Tatooine — en orbite d'Ohann".
   Hooks.on('refreshToken', (token, flags) => {
     if (!flags.refreshNameplate || !isGalaxyScene(token.document.parent)) return;
-    token.nameplate.text = `${token.document.name}\n${locationText(token.document)}`;
+    token.nameplate.text = `${token.document.name}\n${locationText(token.document, viewer())}`;
     token.nameplate.style.align = 'center';
   });
   Hooks.on('updateUser', (user, change) => {
-    if (user.id === game.user.id && change.flags?.[MODULE]) refreshNameplates();
+    if (user.id === viewer().id && change.flags?.[MODULE]) refreshNameplates();
   });
+  Hooks.on(VIEW_HOOK, refreshNameplates);
 }

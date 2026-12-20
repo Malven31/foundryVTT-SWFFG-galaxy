@@ -23,9 +23,10 @@ export async function createGalaxyScene() {
     padding: 0.05,
     background: { src: `${MODULE_PATH}/assets/galaxy.webp` },
     backgroundColor: '#020306',
-    // Foundry's grid measures distances (100 px = 1,000 light-years) and stays
-    // hidden: the module draws the galaxy grid itself.
-    grid: { type: CONST.GRID_TYPES.SQUARE, size: 100, distance: 1000, units: game.i18n.localize('SWFFG_GALAXY.Scene.Units'), alpha: 0 },
+    // Foundry's grid measures distances (100 px = 1,000 light-years) and sizes
+    // tokens; gridless, so nothing snaps ships off a system's dot. The module
+    // draws the galaxy grid itself.
+    grid: { type: CONST.GRID_TYPES.GRIDLESS, size: 100, distance: 1000, units: game.i18n.localize('SWFFG_GALAXY.Scene.Units'), alpha: 0 },
     tokenVision: false,
     fog: { exploration: false },
     environment: { globalLight: { enabled: true } },
@@ -33,6 +34,17 @@ export async function createGalaxyScene() {
     initial: { x: SCENE_PX * 0.55, y: SCENE_PX * 0.55, scale: 0.05 },
     flags: { [MODULE]: { galaxyScene: true } },
   });
+}
+
+/**
+ * Galaxy scenes made before step 5 had a square grid: Foundry snapped dropped
+ * and dragged tokens to it (1,000 light-years), often out of a system's
+ * reach. The active GM makes them gridless once.
+ */
+export async function migrateGalaxyScene() {
+  const scene = galaxyScene();
+  if (!scene || !game.user.isGM || game.users.activeGM?.id !== game.user.id) return;
+  if (scene.grid.type !== CONST.GRID_TYPES.GRIDLESS) await scene.update({ 'grid.type': CONST.GRID_TYPES.GRIDLESS });
 }
 
 /** Canvas pixels per grid square. */

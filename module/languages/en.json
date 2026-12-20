@@ -51,12 +51,14 @@
         "LeftClick": "Left-click a system",
         "CtrlRightClick": "Ctrl + right-click a system (Cmd on Mac)",
         "MoveDrag": "\"Move systems\" tool, drag a system",
-        "ShipDrop": "Drop a ship token near a system",
+        "ShipDrop": "Drop a ship (an actor, or its token with the token tools) near a system",
         "ShipOrbit": "Drag a ship in a system's window",
         "MarkerClick": "Left-click a marker",
         "MarkerTool": "\"Markers\" tool, left-click a system or anywhere",
         "MarkerDrag": "\"Markers\" tool, drag a marker",
-        "RouteTool": "\"Draw a route\" button, then left-click systems"
+        "RouteTool": "\"Draw a route\" button, then left-click systems",
+        "BulkTool": "\"Bulk reveal\" button",
+        "ViewAsTool": "\"View as a player\" button"
       },
       "Actions": {
         "Search": "Search for a system by name and go there. Enter picks the first result, the arrows move through the list, Escape closes.",
@@ -71,7 +73,9 @@
         "OpenMarker": "Open the journal it links to (GM: with the \"Markers\" tool, edit it; Ctrl + right-click too).",
         "PlaceMarker": "Place a marker (objective, waypoint, danger, rumour or any icon) on that system, or at that spot.",
         "MoveMarker": "Move it: dropped on a system, it follows the system; elsewhere, it stays at that spot.",
-        "DrawRoute": "Each system clicked joins the route, in order; the route's window removes, undoes, reverses and saves."
+        "DrawRoute": "Each system clicked joins the route, in order; the route's window removes, undoes, reverses and saves.",
+        "BulkReveal": "Reveal a region, a sector, a route or the systems around a system at once.",
+        "ViewAs": "See the map and the systems exactly as a player sees them."
       }
     },
     "Editor": {
@@ -108,7 +112,9 @@
       "ShowRoutes": "Show hyperspace routes",
       "ShowSectors": "Show sector borders",
       "Reference": "Show the reference map (GM only)",
-      "Manager": "Galaxy manager"
+      "Manager": "Galaxy manager",
+      "BulkReveal": "Bulk reveal (region, sector, route, distance)",
+      "ViewAs": "View as a player"
     },
     "Layer": {
       "NoSector": "No sector",
@@ -194,10 +200,14 @@
       "NeedReference": "Choose the map image first.",
       "ReferenceDone": "Reference map placed.",
       "CommonTitle": "Common knowledge",
-      "CommonHint": "About 150 famous systems every character knows (20 of them charted), and the five major hyperspace routes. Only raises what players know.",
+      "CommonHint": "What every character knows: at first, about 150 famous systems (20 of them charted) and the five major hyperspace routes. New players get it automatically. Giving only raises what players know.",
       "CommonApply": "Give to all players",
       "CommonDone": "Common knowledge given ({count} players updated).",
-      "Outdated": "This galaxy was imported by an earlier version of the module. Import it again (with planets.json) to line systems up on the major routes: moved systems and player knowledge are kept."
+      "Outdated": "This galaxy was imported by an earlier version of the module. Import it again (with planets.json) to line systems up on the major routes: moved systems and player knowledge are kept.",
+      "CommonShipped": "The module's list: {n} systems.",
+      "CommonOwn": "Your list: {n} systems.",
+      "CommonEdit": "Edit the list",
+      "BulkHint": "Reveal a region, a sector, a route or the systems around a system at once, to the players you choose."
     },
     "RouteNames": {
       "perlemian": "Perlemian Trade Route",
@@ -306,7 +316,8 @@
         "Sector": "{n} sector",
         "Sectors": "{n} sectors",
         "WithSectors": "with their sectors"
-      }
+      },
+      "ClearConfirm": "Remove every system from the list?"
     },
     "Window": {
       "Title": "Star system",
@@ -325,7 +336,21 @@
       "UnknownMoon": "Unknown moon",
       "MoonOf": "{planet}, moon {n}",
       "ClickBody": "Click a planet, a moon or a belt.",
-      "NoDetails": "No details on it yet."
+      "NoDetails": "No details on it yet.",
+      "Refining": "Refining…",
+      "Edit": "Edit",
+      "Data": "Data",
+      "Lore": "Lore",
+      "CreateScene": "Create scene",
+      "KnownBy": "Known by",
+      "GmNotes": "GM notes",
+      "GmNotesHint": "Never shown to players.",
+      "SaveToGalaxy": "Save to the galaxy",
+      "Saved": "{name} saved: its picture is drawn again.",
+      "SceneMaking": "Creating the scene of {name}…",
+      "SceneMade": "Scene \"{name}\" created, in the Scenes tab.",
+      "SceneFailed": "The scene could not be created.",
+      "DataNoBody": "Choose a planet or a moon in the picture to edit its data too."
     },
     "Data": {
       "Unknown": "Unknown",
@@ -483,7 +508,9 @@
         "natural_wonder": "natural wonder",
         "research_station": "research station",
         "abandoned_outpost": "abandoned outpost"
-      }
+      },
+      "HoursUnit": "hours",
+      "DaysUnit": "local days"
     },
     "Kinds": {
       "terran": "Temperate world",
@@ -536,6 +563,69 @@
       "magma_world": "Magma world",
       "glass_desert": "Glass desert",
       "island_sea": "Island world"
+    },
+    "Common": {
+      "Title": "Common knowledge",
+      "Hint": "What every character knows: systems with the level they reveal, routes, markers, and the borders of those systems' sectors. New players get it automatically; \"Give to all players\" gives it to the others. Every change is saved at once.",
+      "Reset": "Back to the module's list",
+      "ResetConfirm": "Replace your list with the one shipped with the module? What players already know doesn't change."
+    },
+    "Bulk": {
+      "Title": "Bulk reveal",
+      "Open": "Bulk reveal…",
+      "Hint": "Choose systems, then the level and the players. By default, only raises what players know.",
+      "Which": "Which systems",
+      "By": "Choose by",
+      "Criteria": {
+        "region": "Region",
+        "sector": "Sector",
+        "route": "Hyperspace route",
+        "distance": "Around a system"
+      },
+      "Center": "System at the center",
+      "Radius": "Radius (light-years)",
+      "TeachRoute": "Also teach the route",
+      "ForgetRoute": "Also make them forget the route",
+      "TeachSector": "Also teach the sector's borders",
+      "ForgetSector": "Also make them forget the sector's borders",
+      "How": "Reveal",
+      "Level": "Level",
+      "Forget": "Unknown (make them forget)",
+      "RaiseOnly": "Only raise (nobody forgets anything)",
+      "Count": "{n} systems",
+      "CountOne": "1 system",
+      "CountNone": "No systems",
+      "Around": "within {ly} light-years of {name}",
+      "NoCenter": "no system of that name",
+      "NoUsers": "Choose at least one player.",
+      "NoSystems": "No system matches.",
+      "ManyConfirm": "{n} systems will be charted: they will be saved, and your browser will draw their pictures in the background for about {minutes} minutes. Go on?",
+      "Done": "Revealed. Systems: {n}; players updated: {players}."
+    },
+    "Backup": {
+      "Title": "Backup",
+      "Hint": "Save the whole galaxy to a JSON file (systems, routes, markers, common knowledge, saved systems with their lore and your notes), to keep it or load it in another world. Pictures stay files: in another world, they are drawn again.",
+      "WithKnowledge": "With what the players know (matched by name)",
+      "Export": "Save to a file",
+      "File": "Backup file",
+      "Import": "Load a backup",
+      "Exported": "Galaxy saved to a file.",
+      "NeedFile": "Choose a backup file first.",
+      "NotBackup": "This file is not a galaxy backup.",
+      "ImportConfirm": "Replace this world's galaxy with the file's? Its current systems, routes, markers and saved systems will be lost. What players know doesn't change.",
+      "ImportConfirmKnowledge": "Replace this world's galaxy with the file's? Its current systems, routes, markers and saved systems will be lost, and what players of the same names know will be replaced.",
+      "Imported": "Galaxy loaded. Systems: {systems}; saved systems: {pages}; players: {users}.",
+      "ImportFailed": "Loading failed:"
+    },
+    "ViewAs": {
+      "Title": "View as a player",
+      "Hint": "The map, the ships and the system windows show exactly what this player sees. Nothing is saved: only you see this change.",
+      "Player": "Player",
+      "Gm": "(GM view)",
+      "Apply": "View",
+      "Banner": "Viewing as {name}",
+      "Back": "Back to the GM view",
+      "NoPlayers": "No players in this world."
     }
   }
 }

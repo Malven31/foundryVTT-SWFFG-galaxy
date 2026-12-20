@@ -8,7 +8,7 @@
 // the item sheet. Loading never lowers what they know.
 
 import { MODULE } from '../constants.js';
-import { openDatapadEditor } from '../apps/datapad-editor.js';
+import { openDatapadEditor } from '../apps/knowledge-editor.js';
 import { knows, levelOf, setLevel, teach } from './knowledge.js';
 import { markers } from './markers.js';
 import { routes } from './routes.js';

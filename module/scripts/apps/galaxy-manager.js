@@ -1,15 +1,19 @@
 // The GM's galaxy manager: import the official appendix (and optionally
 // SWGalacticMap's planets.json), create the galaxy scene, place the reference
-// map, manage the hyperspace routes, give common knowledge to the players.
+// map, manage the hyperspace routes, edit and give the common knowledge,
+// reveal in bulk, save the galaxy to a file and load it back.
 
 import { MODULE } from '../constants.js';
 import { normalizeEntries, parseAppendix } from '../import/appendix.js';
 import { enrichFromSWGalacticMap } from '../import/swgalacticmap.js';
+import { exportGalaxy, importGalaxy } from '../galaxy/backup.js';
 import { buildSystems, hashSeed } from '../galaxy/build.js';
-import { applyCommonKnowledge, knownSet, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
+import { applyCommonKnowledge, commonEdited, commonPack, knownSet, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
 import { addShippedRoutes, deleteRoute, routeName, routes as galaxyRoutes, shippedRouteLists } from '../galaxy/routes.js';
 import { createGalaxyScene, galaxyScene, referenceTile, setReferenceMap } from '../galaxy/scene.js';
 import { CHANGED_HOOK, meta as galaxyMeta, saveImport, systems as galaxySystems } from '../galaxy/store.js';
+import { openBulkReveal } from './bulk-reveal.js';
+import { openCommonEditor } from './knowledge-editor.js';
 import { openRouteEditor } from './route-editor.js';
 
 const t = (key, data) => (data ? game.i18n.format(`SWFFG_GALAXY.${key}`, data) : game.i18n.localize(`SWFFG_GALAXY.${key}`));
@@ -54,6 +58,10 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
       scene: GalaxyManager.#onScene,
       reference: GalaxyManager.#onReference,
       common: GalaxyManager.#onCommon,
+      editCommon: () => openCommonEditor(),
+      bulk: () => openBulkReveal(),
+      exportGalaxy: GalaxyManager.#onExport,
+      importGalaxy: GalaxyManager.#onImportBackup,
       newRoute: () => openRouteEditor(),
       editRoute: (_event, target) => openRouteEditor(target.dataset.id),
       deleteRoute: GalaxyManager.#onDeleteRoute,
@@ -67,7 +75,7 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
     super._onFirstRender?.(context, options);
     // The route list follows the galaxy (the route editor saves while this is open).
     this.#hook = Hooks.on(CHANGED_HOOK, (change) => {
-      if (change && ('routes' in change || 'meta' in change || change.systems === null)) this.render();
+      if (change && ('routes' in change || 'meta' in change || 'common' in change || '-=common' in change || change.systems === null)) this.render();
     });
   }
 
@@ -114,7 +122,26 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
         <fieldset>
           <legend>${esc(t('Manager.CommonTitle'))}</legend>
           <p class="hint">${esc(t('Manager.CommonHint'))}</p>
-          <button type="button" data-action="common" ${m ? '' : 'disabled'}><i class="fas fa-users"></i> ${esc(t('Manager.CommonApply'))}</button>
+          <p class="status-line">${esc(t(commonEdited() ? 'Manager.CommonOwn' : 'Manager.CommonShipped', { n: commonPack().sys.filter(([id]) => galaxySystems()[id]).length }))}</p>
+          <div class="buttons">
+            <button type="button" data-action="editCommon" ${m ? '' : 'disabled'}><i class="fas fa-pen"></i> ${esc(t('Manager.CommonEdit'))}</button>
+            <button type="button" data-action="common" ${m ? '' : 'disabled'}><i class="fas fa-users"></i> ${esc(t('Manager.CommonApply'))}</button>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>${esc(t('Bulk.Title'))}</legend>
+          <p class="hint">${esc(t('Manager.BulkHint'))}</p>
+          <button type="button" data-action="bulk" ${m ? '' : 'disabled'}><i class="fas fa-eye"></i> ${esc(t('Bulk.Open'))}</button>
+        </fieldset>
+        <fieldset class="backup">
+          <legend>${esc(t('Backup.Title'))}</legend>
+          <p class="hint">${esc(t('Backup.Hint'))}</p>
+          <label class="checkbox"><input type="checkbox" name="backupKnowledge" checked> ${esc(t('Backup.WithKnowledge'))}</label>
+          <div class="buttons">
+            <button type="button" data-action="exportGalaxy" ${m ? '' : 'disabled'}><i class="fas fa-file-export"></i> ${esc(t('Backup.Export'))}</button>
+          </div>
+          <div class="form-group"><label>${esc(t('Backup.File'))}</label><input type="file" name="backup" accept=".json,application/json"></div>
+          <button type="button" data-action="importGalaxy"><i class="fas fa-file-import"></i> ${esc(t('Backup.Import'))}</button>
         </fieldset>
       </section>`;
   }
@@ -228,6 +255,39 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
     const users = players();
     const changed = await applyCommonKnowledge(users, galaxySystems(), galaxyRoutes());
     ui.notifications.info(t('Manager.CommonDone', { count: changed }));
+  }
+
+  static #onExport() {
+    const knowledge = !!this.element.querySelector('input[name=backupKnowledge]')?.checked;
+    if (exportGalaxy({ knowledge })) ui.notifications.info(t('Backup.Exported'));
+  }
+
+  static async #onImportBackup(_event, button) {
+    const file = this.element.querySelector('input[name=backup]').files[0];
+    if (!file) return ui.notifications.warn(t('Backup.NeedFile'));
+    const knowledge = !!this.element.querySelector('input[name=backupKnowledge]')?.checked;
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      return ui.notifications.error(t('Backup.NotBackup'));
+    }
+    const confirmed = await foundry.applications.api.DialogV2.confirm({
+      window: { title: t('Backup.Import') },
+      content: `<p>${esc(t(knowledge ? 'Backup.ImportConfirmKnowledge' : 'Backup.ImportConfirm'))}</p>`,
+      rejectClose: false,
+    });
+    if (!confirmed) return;
+    button.disabled = true;
+    try {
+      const done = await importGalaxy(data, { knowledge });
+      ui.notifications.info(t('Backup.Imported', { systems: done.systems.toLocaleString(), pages: done.pages, users: done.users }));
+      this.render();
+    } catch (err) {
+      console.error(`${MODULE} | galaxy import failed`, err);
+      ui.notifications.error(`${t('Backup.ImportFailed')} ${err.message}`);
+      button.disabled = false;
+    }
   }
 
   static async #onDeleteRoute(_event, target) {

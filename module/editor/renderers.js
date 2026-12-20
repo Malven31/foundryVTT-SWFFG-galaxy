@@ -178,8 +178,9 @@ export class WorkerRenderer {
   /**
    * Full-size image: bodies spread over the pool, composed in a dedicated
    * worker. `overlay(ctx, width, height)` draws over it before encoding.
+   * `priority`: of its jobs in the pool (lower runs first).
    */
-  async exportImage(config, { format = 'image/webp', quality = 0.92, font = null, overlay = null, onProgress = () => {} } = {}) {
+  async exportImage(config, { format = 'image/webp', quality = 0.92, font = null, overlay = null, onProgress = () => {}, priority = -1 } = {}) {
     const json = str(config);
     const count = core.job_count(json);
     const composer = new WorkerSlot(this.module, () => {});
@@ -190,7 +191,7 @@ export class WorkerRenderer {
       const begin = composer.call('compose-begin', { config: json }).then(tick);
       const adds = [];
       const jobs = Array.from({ length: count }, (_, index) =>
-        this.run('job', { config: json, index }, { priority: -1 }).then((s) => {
+        this.run('job', { config: json, index }, { priority }).then((s) => {
           tick();
           adds.push(composer.call('compose-add', { index, ...s }, [s.data.buffer]));
         }),
@@ -291,15 +292,15 @@ export class NativeRenderer {
   }
 
   /** The server draws text with the system's fonts: `overlay` is not used. */
-  async exportImage(config, { format = 'image/webp', quality = 0.92, onProgress = () => {} } = {}) {
+  async exportImage(config, { format = 'image/webp', quality = 0.92, onProgress = () => {}, priority = -1 } = {}) {
     onProgress(0.1);
     if (format === 'image/webp') {
       const body = { config, quality: Math.round(quality * 100) };
-      const { meta, payload } = await this.scheduler.submit({ path: 'export', body }, { priority: -1 });
+      const { meta, payload } = await this.scheduler.submit({ path: 'export', body }, { priority });
       onProgress(1);
       return { blob: new Blob([payload], { type: 'image/webp' }), width: meta.width, height: meta.height, warnings: meta.warnings };
     }
-    const { meta, payload } = await this.scheduler.submit({ path: 'render', body: { config } }, { priority: -1 });
+    const { meta, payload } = await this.scheduler.submit({ path: 'render', body: { config } }, { priority });
     onProgress(0.8);
     const blob = await encodeImage(payload, meta.width, meta.height, format, quality);
     onProgress(1);

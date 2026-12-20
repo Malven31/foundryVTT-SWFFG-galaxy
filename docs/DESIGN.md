@@ -54,10 +54,13 @@ Foundry sends world documents to every client; hidden data is hidden in the inte
 - One "Galaxy" journal entry per world, created by the module and owned by the GM. Its flags hold the systems list, routes, markers and settings (about 1 MB); sectors are the systems' `s` field.
   - `routes`: `{id: {n: name, sys: [system ids], c?: color, major?: 1}}`; `routesShipped: 1` once the major routes were added (routes the GM deletes stay deleted).
   - `markers`: `{id: {k: kind, n: name, d?: text, sys?: system id, x?, y?: grid squares, img?: icon, j?: journal uuid, all?: 1}}`.
-- Each frozen system is a page of that journal: flags for settings and game data, page text for the GM's lore.
-- Player knowledge: in each player's User flags (players may update their own, so they load datapads themselves): `known` (system levels), `bodies` (body names learned), `routes`, `sectors` (sector keys, slugs of the names) and `markers`, each `{key: 1}`.
+  - `common`: the GM's common knowledge, a knowledge pack like a datapad's (absent: the shipped list).
+- Each frozen system is a page of that journal: flags `system`, `config` (generator settings), `data` (game data), `generator`, `img`, `edited` (last edit in the generator), `notes` (GM notes); page text for the GM's lore.
+  - A replacement is two updates: the old value removed (`-=`), then the new one. The first carries the `swffgGalaxyQuiet` option, which windows ignore.
+- Player knowledge: in each player's User flags (players may update their own, so they load datapads themselves): `known` (system levels), `bodies` (body names learned), `routes`, `sectors` (sector keys, slugs of the names) and `markers`, each `{key: 1}`; `commonGiven: 1` once they had the common knowledge.
 - System pictures: webp files in `worlds/<world>/galaxy/`, rendered once by the GM's client when the system is first revealed. GM previews of unseen systems are rendered live and not saved.
-- Export / import of the whole galaxy as JSON (backup, moving to another world).
+- Export / import of the whole galaxy as JSON (backup, moving to another world), from the galaxy manager: `{format: 'swffg-galaxy-backup', version: 1, module, world, savedAt, galaxy (the entry's flags), pages: [{name, text, flags}], knowledge?: {[user name]: {known, bodies, routes, sectors, markers, commonGiven}}}`.
+  - Loading replaces the galaxy and its system pages; with knowledge, players are matched by name. Picture paths are kept only in the world they were saved in; elsewhere the active GM's client draws them again.
 
 ## Knowledge and reveal
 
@@ -67,13 +70,18 @@ Foundry sends world documents to every client; hidden data is hidden in the inte
 - Datapads: SWFFG gear items carrying systems (with level), routes, markers and the borders of their systems' sectors (body names later). On a character or in a ship's cargo, anyone with Observer permission on the item (inherited from its actor) can load it into their own map, from the item sheet. Loading never lowers knowledge.
   - The GM makes a gear item a datapad with the "Datapad" button of its sheet's title bar, and fills it in the datapad editor: name search, picking on the galaxy map, a whole sector, or what a player knows. Stored in the item's flags: `datapad = {sys: [[id, level]], routes: [ids], markers: [ids], sectors: 1}`.
 - A system's reveal dialog (GM) also sets who knows its sector's borders and each route through it, and the system's sector.
-- Common knowledge: a shipped list of names (about 150 systems located for everyone, about 20 hubs charted with names, the five major routes), editable by the GM before applying, applied automatically to new players. The same list marks "important" systems for labels.
-- GM tools: bulk reveal by region, sector, route or distance; a "who knows this" panel per system; a "view as player X" switch on the galaxy map.
+- Common knowledge: a knowledge pack (the shape of a datapad's): at first the shipped list (about 150 systems located for everyone, about 20 hubs charted with names, the five major routes). The GM edits it in the same editor as datapads (from the galaxy manager), and can go back to the shipped list. The active GM's client gives it to every new player (on creation, and at start to players without `commonGiven`); "Give to all players" gives it again. It only raises. Its order marks "important" systems for labels.
+- GM tools:
+  - Bulk reveal (galaxy manager, or the galaxy controls): a region, a sector, a route, or every system within a distance of one (5,000 light-years per grid square); a level, or "unknown" to make them forget; chosen players; only raising by default; with a route or a sector, its route or borders too. Charting more than 50 unsaved systems asks first, with the time the pictures will take (about 4 s each).
+  - "Known by" panel in each system window: every player's level, to change.
+  - "View as a player" (galaxy controls, this client only): the map, the ships' name plates and the system windows show what one player sees, with a banner to go back. Foundry still shows the GM hidden tokens.
 
 ## Galaxy scene
 
 - Background: an original spiral galaxy rendered by the generator (shippable), official orientation. Regions and sectors are drawn by the module from the imported data, not baked in the image.
-- Scale: one galaxy grid square = 500 px; Foundry grid = 100 px = 1,000 light-years (hidden; the module draws the C–W / 1–21 grid and its labels). Background 4096 px stretched to the scene. Ship tokens default to 0.5 × 0.5 units.
+- Scale: one galaxy grid square = 500 px; Foundry grid = 100 px = 1,000 light-years, gridless (hidden; the module draws the C–W / 1–21 grid and its labels). Background 4096 px stretched to the scene. Ship tokens default to 0.5 × 0.5 units.
+  - Gridless, because Foundry snaps dropped and dragged tokens to a square grid: up to 70 px off, enough to miss a system when zoomed in. Galaxy scenes made with a square grid are made gridless by the active GM's client at start.
+  - A ship token with no name plate gets one on hover: it tells where the ship is.
 - Labels by zoom level: important systems first, all labels when zoomed in. Sectors as faint labels when zoomed in.
   - A label that would overlap another stays hidden; once shown, it keeps its side of the dot (right, else left) and only needs most of its room to stay, so it does not jump while zooming.
   - Labels fade in and grow from 80 % over 200 ms, and fade out the same way. Their size grows gently with the zoom.
@@ -86,14 +94,19 @@ Foundry sends world documents to every client; hidden data is hidden in the inte
 - Clicking a known system opens a window: the system picture, clickable bodies, game data, markers, and the ships present (players only see tokens they may see).
   - Located: the system's place only. Charted: the picture (2088 × 1440, half the editor's size) and every body, unnamed except the main world, with its planet kind. Detailed: all names, the game data of each body and the system's faction and Imperial presence. The GM sees everything and whether the system is saved yet.
   - Pictures are saved by the active GM's client when a system is frozen; before that, each client draws it live.
+  - While a picture is drawn, it comes in stages, swapped in place: 1/8, 1/4 and 1/2 of its size first (ahead in the render queue), then the full picture; "Refining…" shows until then. Seen from afar, the first stage is enough; it shows in about 0.4 s, the full picture in about 4.5 s.
+  - Players at "detailed" also read the system's lore (its page's text).
 - A ship arriving in a system appears at the top-right corner of the picture (hyperspace arrival point). Only the GM moves it, next to a planet, moon or belt; it snaps to that body ("orbiting Ohann") and stands at its lower right, ships side by side. The crew then learns that body's name, shown in the window and on the galaxy map ("Tatooine — orbiting Ohann").
   - Crew: every player with at least Observer permission on the token's actor.
   - Stored on the token (flags `system`, `orbit`, `orbitKind`, `orbitName`); learned bodies in each user's flags (`bodies.<system>`). A learned body is named and glows like a famous one, even below "detailed".
   - Players who don't know the body read "orbiting a planet / a moon".
 - When the GM drops the party ship on a system, its crew gets the system at "charted" (setting to turn this off).
 - The ship token's name plate shows where it is ("Tatooine — orbiting Ohann", "Deep space"), as the viewing player knows it.
-- The GM can turn a system into a full Foundry scene for an encounter ("Create scene").
-- Fine-tuning: "Edit" opens the generator editor on the frozen settings; saving writes back and redraws the picture. Game data in a form, lore in the journal page.
+- The GM can turn a system into a full Foundry scene for an encounter ("Create scene"): the full-size picture without names, gridless, with the system's settings in its flags.
+- Fine-tuning, from the system window's header (GM; a system not saved yet is saved first):
+  - "Edit" opens the generator editor on the frozen settings; "Save to the galaxy" (File menu, Ctrl+S) writes them back and redraws the picture. The game data follows: a body that keeps its type and name keeps its data, and the system keeps its faction and Imperial presence.
+  - "Data": a form for the system's faction, Imperial presence and GM notes, and the selected body's data.
+  - "Lore": the page's text, in Foundry's page editor.
 
 ## Markers
 
@@ -109,6 +122,6 @@ Module markers (not Foundry notes), on a system or anywhere: objective, waypoint
 2. System window: rendering, freezing on reveal, game data.
 3. Ships: tokens, positions inside systems, naming, arrival reveal.
 4. Datapads, markers, routes, sectors.
-5. GM tools: common knowledge, fine-tuning editor, "view as player", JSON export.
+5. GM tools: common knowledge, bulk reveal, fine-tuning editor, "view as player", JSON export; pictures in stages.
 
 Later: player notes on systems, ship navigation knowledge, course plotting and astrogation, filler systems, minor routes.

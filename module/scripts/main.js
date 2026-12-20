@@ -4,17 +4,21 @@ import { MODULE } from './constants.js';
 import { engine, openEditor, registerEditorEntryPoints, registerEditorSettings } from './editor-window.js';
 import { GalaxyLayer } from './canvas/galaxy-layer.js';
 import { openManager, registerManagerEntryPoints } from './apps/galaxy-manager.js';
-import { openDatapadEditor } from './apps/datapad-editor.js';
+import { openBulkReveal } from './apps/bulk-reveal.js';
+import { openCommonEditor, openDatapadEditor } from './apps/knowledge-editor.js';
 import { openMarkerDialog } from './apps/marker-dialog.js';
 import { openRevealDialog } from './apps/reveal-dialog.js';
 import { openRouteEditor } from './apps/route-editor.js';
 import { openSystemWindow } from './apps/system-window.js';
+import { exportGalaxy, importGalaxy } from './galaxy/backup.js';
 import { loadDatapad, registerDatapadHooks } from './galaxy/datapads.js';
+import { registerKnowledgeHooks } from './galaxy/knowledge.js';
 import { addShippedRoutes, routesShipped } from './galaxy/routes.js';
-import { isGalaxyScene, registerReferenceHooks, registerReferenceSettings, showReference } from './galaxy/scene.js';
+import { isGalaxyScene, migrateGalaxyScene, registerReferenceHooks, registerReferenceSettings, showReference } from './galaxy/scene.js';
 import { registerShipHooks } from './galaxy/ships.js';
 import { galaxyEntry, registerStoreHooks } from './galaxy/store.js';
-import { registerSystemHooks, systemDefinition } from './galaxy/systems.js';
+import { createSystemScene, registerSystemHooks, systemDefinition } from './galaxy/systems.js';
+import { setViewAs, viewAs } from './galaxy/view-as.js';
 import { registerGalaxySettings } from './settings.js';
 
 Hooks.once('init', () => {
@@ -28,6 +32,7 @@ Hooks.once('init', () => {
   registerSystemHooks();
   registerShipHooks();
   registerDatapadHooks();
+  registerKnowledgeHooks();
 
   // The galaxy layer: drawn only on the galaxy scene.
   CONFIG.Canvas.layers.swffgGalaxy = { layerClass: GalaxyLayer, group: 'interface' };
@@ -44,14 +49,23 @@ Hooks.once('init', () => {
     openMarkerDialog,
     openRouteEditor,
     openDatapadEditor,
+    openCommonEditor,
+    openBulkReveal,
     loadDatapad,
     showReference,
     systemDefinition,
+    createSystemScene,
+    exportGalaxy,
+    importGalaxy,
+    viewAs,
+    setViewAs,
   };
 });
 
-// A galaxy imported before routes existed gets the major routes, once (the active GM only).
 Hooks.once('ready', () => {
+  // Galaxy scenes made with a square grid become gridless (the active GM only).
+  migrateGalaxyScene().catch((err) => console.warn(`${MODULE} | galaxy scene not migrated`, err));
+  // A galaxy imported before routes existed gets the major routes, once (the active GM only).
   if (game.user !== game.users.activeGM || !galaxyEntry() || routesShipped()) return;
   addShippedRoutes().catch((err) => console.warn(`${MODULE} | major routes not added`, err));
 });

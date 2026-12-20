@@ -5,24 +5,34 @@
 //   located  - the system's place only;
 //   charted  - the picture and the bodies, names hidden but the main world's
 //              and its famous moons' (Nar Shaddaa);
-//   detailed - names and game data.
-// The GM sees everything, and whether the system is frozen yet. Known bodies
-// (the main world, famous moons, those a player's ship orbited) glow, to
-// stand out of the picture.
+//   detailed - names, game data and the system's lore (its page's text).
+// The GM sees everything, and whether the system is frozen yet; with "View
+// as" (galaxy/view-as.js), exactly what one player sees. Known bodies (the
+// main world, famous moons, those a player's ship orbited) glow, to stand out
+// of the picture.
+//
+// The picture comes in stages (galaxy/systems.js, pictureOf): small blurry
+// versions first, swapped in place, then the full one.
 //
 // Ships in the system (galaxy/ships.js) show in the picture: at the arrival
 // point (top right) or beside the body they orbit. The GM drags one next to
 // a body to put it in orbit; its crew then learns the body's name.
+//
+// The GM's tools: who knows the system (levels to change), "Edit" (the
+// generator editor on its saved settings; saving draws the picture again),
+// "Data" (game data and GM notes, never shown to players), "Lore" (the page's
+// text), "Create scene" (a Foundry scene for an encounter).
 
 import { LEVEL_KEYS, LEVELS, MODULE } from '../constants.js';
-import { engine } from '../editor-window.js';
-import { bodiesKnown, knows, levelOf } from '../galaxy/knowledge.js';
+import { engine, openEditor } from '../editor-window.js';
+import { bodiesKnown, knows, levelOf, players, setLevel } from '../galaxy/knowledge.js';
 import { MARKER_KINDS, markerIcon, markers, markersOn, openMarkerLink } from '../galaxy/markers.js';
 import { routeName, routesThrough } from '../galaxy/routes.js';
 import { galaxyScene, isGalaxyScene } from '../galaxy/scene.js';
 import { orbitText, putInOrbit, shipOrbit, shipsIn, shipSystem } from '../galaxy/ships.js';
 import { CHANGED_HOOK, systems } from '../galaxy/store.js';
-import { bodyLabel, pictureOf, systemDefinition } from '../galaxy/systems.js';
+import { bodyLabel, createSystemScene, ensureFrozen, pictureOf, QUIET, saveEditedConfig, saveSystemData, systemDefinition } from '../galaxy/systems.js';
+import { gmView, VIEW_HOOK, viewAs, viewer } from '../galaxy/view-as.js';
 import { openMarkerDialog } from './marker-dialog.js';
 import { openRevealDialog } from './reveal-dialog.js';
 
@@ -33,6 +43,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 const pct = (v, total) => `${((v / total) * 100).toFixed(3)}%`;
 
 const ORBIT_REACH = 160; // a ship dropped this close to a body's edge orbits it (picture units)
+const FINAL = Infinity; // the stage of the full picture
 
 const windows = new Map();
 
@@ -61,6 +72,10 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
       reveal: SystemWindow.#onReveal,
       marker: SystemWindow.#onMarker,
       addMarker: SystemWindow.#onAddMarker,
+      edit: SystemWindow.#onEdit,
+      data: SystemWindow.#onData,
+      lore: SystemWindow.#onLore,
+      scene: SystemWindow.#onScene,
     },
   };
 
@@ -72,8 +87,10 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     this.systemId = id;
     this.def = null; // {id, config, data, page, img}
     this.layout = null; // the generator's scene: positions in units
-    this.picture = null;
+    this.picture = null; // what the picture shows: a preview, then the full picture
+    this.pictureStage = -1; // its stage: 0, 1, 2 for the previews, FINAL
     this.pictureFailed = false;
+    this.lore = ''; // the page's text, enriched
     this.selected = null; // "i" (body) or "i.j" (moon)
     this.level = LEVELS.UNKNOWN;
   }
@@ -87,6 +104,7 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     this.def = null;
     this.layout = null;
     this.picture = null;
+    this.pictureStage = -1;
     this.pictureFailed = false;
   }
 
@@ -97,9 +115,12 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
       this.reset();
       this.render();
     };
+    // A change of this system's knowledge, for the GM's "Known by" panel.
+    const touches = (f) => !!f.known && (this.systemId in f.known || `-=${this.systemId}` in f.known);
     this.#hooks = [
       ['createJournalEntryPage', Hooks.on('createJournalEntryPage', (page) => mine(page) && reload())],
-      ['updateJournalEntryPage', Hooks.on('updateJournalEntryPage', (page) => mine(page) && reload())],
+      // The first step of a replacement (QUIET) is followed by the second.
+      ['updateJournalEntryPage', Hooks.on('updateJournalEntryPage', (page, _change, opts) => mine(page) && !opts?.[QUIET] && reload())],
       ['deleteJournalEntryPage', Hooks.on('deleteJournalEntryPage', (page) => mine(page) && reload())],
       [
         CHANGED_HOOK,
@@ -112,10 +133,13 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
         'updateUser',
         Hooks.on('updateUser', (user, change) => {
           const f = change.flags?.[MODULE];
-          if (!f || user.id !== game.user.id) return;
-          if (f.known || f.bodies || f.routes || f.markers) this.render();
+          if (!f) return;
+          if (user.id === viewer().id) {
+            if (f.known || f.bodies || f.routes || f.markers) this.render();
+          } else if (gmView() && touches(f)) this.render();
         }),
       ],
+      [VIEW_HOOK, Hooks.on(VIEW_HOOK, () => this.render())],
       // Ships coming, going and moving in this system.
       ...['createToken', 'updateToken', 'deleteToken'].map((hook) => [
         hook,
@@ -125,11 +149,17 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
         }),
       ]),
     ];
+    // The GM's "Known by" panel (redrawn when a body is selected): one listener for all renders.
+    this.element.addEventListener('change', (event) => {
+      const select = event.target.closest?.('select[data-user-level]');
+      const user = select && gmView() ? game.users.get(select.dataset.userLevel) : null;
+      if (user) setLevel([user], [this.systemId], Number(select.value));
+    });
   }
 
   _onRender(context, options) {
     super._onRender?.(context, options);
-    if (!game.user.isGM) return;
+    if (!gmView()) return;
     for (const img of this.element.querySelectorAll('.swffg-sys-picture .ship')) {
       img.addEventListener('pointerdown', (event) => this.#dragShip(event, img));
     }
@@ -146,7 +176,8 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     const id = this.systemId;
     const sys = systems()[id];
     if (!sys) return `<p class="swffg-sys-note">${esc(t('Window.Gone'))}</p>`;
-    const level = game.user.isGM ? LEVELS.DETAILED : levelOf(game.user, id);
+    const gm = gmView();
+    const level = gm ? LEVELS.DETAILED : levelOf(viewer(), id);
     this.level = level;
     if (level < LEVELS.CHARTED) {
       const note = level >= LEVELS.LOCATED ? 'Window.LocatedOnly' : 'Window.Unknown';
@@ -160,6 +191,9 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
       if (this.selected === null && home !== null && home !== undefined) this.selected = String(home);
       this.#loadPicture();
     }
+    // The lore: players read it once they know the system in detail.
+    const text = this.def.page?.text?.content ?? '';
+    this.lore = level >= LEVELS.DETAILED && text.trim() ? await TextEditor.enrichHTML(text, { secrets: gm, relativeTo: this.def.page }) : '';
     return `${this.#header(sys)}<div class="swffg-sys-main">${this.#picture()}<aside class="swffg-sys-info">${this.#info()}</aside></div>`;
   }
 
@@ -171,21 +205,38 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     const def = this.def;
     if (def.img) {
       this.picture = def.img;
+      this.pictureStage = FINAL;
       return;
     }
-    pictureOf(def).then(
-      (url) => {
-        if (this.def !== def || !url) return;
-        this.picture = url;
-        if (this.rendered) this.render();
-      },
+    pictureOf(def, (url, stage) => this.def === def && this.#showPicture(url, stage)).then(
+      (url) => this.def === def && url && this.#showPicture(url, FINAL),
       (e) => {
         console.error(`${MODULE} | picture of ${def.id}:`, e);
         if (this.def !== def) return;
+        // A preview already there stays.
+        if (this.picture) return this.#showPicture(this.picture, FINAL);
         this.pictureFailed = true;
         if (this.rendered) this.render();
       },
     );
+  }
+
+  /** Shows picture `url` of `stage` if sharper than the one shown: swapped in place, decoded first (no blank frame). */
+  async #showPicture(url, stage) {
+    if (stage <= this.pictureStage) return;
+    const probe = new Image();
+    probe.src = url;
+    await probe.decode().catch(() => {});
+    if (stage <= this.pictureStage) return; // a sharper one came meanwhile
+    this.picture = url;
+    this.pictureStage = stage;
+    if (!this.rendered) return;
+    const img = this.element.querySelector('.swffg-sys-picture img.backdrop');
+    if (!img) return this.render(); // the first one: the loading text goes
+    img.src = url;
+    img.classList.toggle('preview', stage !== FINAL);
+    const busy = this.element.querySelector('.swffg-sys-refining');
+    if (busy) busy.hidden = stage === FINAL;
   }
 
   /* -------------------------------------------- */
@@ -193,15 +244,27 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
   #header(sys) {
     const where = [sys.s ? `${sys.s}${sys.ss ? ` (${sys.ss})` : ''}` : t('Layer.NoSector'), t(`Regions.${sys.r}`), sys.g];
     if (sys.ind) where.push(t('Layer.Independent'));
+    const gm = gmView();
     let status = '';
-    if (game.user.isGM) {
+    if (gm) {
       const frozen = !!this.def?.page;
       status = this.def ? `<span class="swffg-sys-status${frozen ? '' : ' preview'}">${esc(t(frozen ? 'Window.Frozen' : 'Window.Preview'))}</span>` : '';
     } else {
-      status = `<span class="swffg-sys-status">${esc(t(`Levels.${LEVEL_KEYS[this.level]}`))}</span>`;
+      const as = viewAs();
+      if (as) status = `<span class="swffg-sys-status view-as"><i class="fas fa-user-secret"></i> ${esc(as.name)}</span>`;
+      status += `<span class="swffg-sys-status">${esc(t(`Levels.${LEVEL_KEYS[this.level]}`))}</span>`;
     }
-    const reveal = game.user.isGM ? `<button type="button" data-action="reveal"><i class="fas fa-eye"></i> ${esc(t('Window.Reveal'))}</button>` : '';
-    return `<header class="swffg-sys-head"><span class="where">${where.map(esc).join(' · ')}</span>${status}${reveal}</header>`;
+    const button = (action, icon, label) => `<button type="button" data-action="${action}"><i class="fas ${icon}"></i> ${esc(t(label))}</button>`;
+    const tools = gm
+      ? `<nav class="swffg-sys-tools">${[
+          button('reveal', 'fa-eye', 'Window.Reveal'),
+          this.def ? button('edit', 'fa-sliders', 'Window.Edit') : '',
+          this.def ? button('data', 'fa-table-list', 'Window.Data') : '',
+          this.def ? button('lore', 'fa-book-open', 'Window.Lore') : '',
+          this.def ? button('scene', 'fa-map', 'Window.CreateScene') : '',
+        ].join('')}</nav>`
+      : '';
+    return `<header class="swffg-sys-head"><span class="where">${where.map(esc).join(' · ')}</span>${status}${tools}</header>`;
   }
 
   #picture() {
@@ -209,8 +272,10 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     const W = L.width;
     const H = L.height;
     const box = (x, y, r) => `left:${pct(x - r, W)};top:${pct(y - r, H)};width:${pct(2 * r, W)};height:${pct(2 * r, H)}`;
+    const final = this.pictureStage === FINAL;
     const img = this.picture
-      ? `<img src="${esc(this.picture)}" alt="">`
+      ? `<img class="backdrop${final ? '' : ' preview'}" src="${esc(this.picture)}" alt="">
+         <span class="swffg-sys-refining"${final ? ' hidden' : ''}><i class="fas fa-spinner fa-spin"></i> ${esc(t('Window.Refining'))}</span>`
       : `<div class="swffg-sys-loading">${this.pictureFailed ? esc(t('Window.PictureFailed')) : `<i class="fas fa-spinner fa-spin"></i> ${esc(t('Window.Rendering'))}`}</div>`;
     const parts = [];
     L.bodies.forEach((b, i) => {
@@ -244,7 +309,8 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
   /** The ships in the system, at the arrival point (top right) or beside the body they orbit. */
   #shipMarkers() {
     const L = this.layout;
-    const ships = shipsIn(this.systemId);
+    const gm = gmView();
+    const ships = shipsIn(this.systemId, viewer());
     this.#shownShips = new Set(ships.map((tok) => tok.id));
     const count = new Map(); // place -> ships already there
     return ships
@@ -257,8 +323,8 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
         // The arrival point is the top-right corner: ships there line up
         // leftward; beside a body, rightward (CSS, by --k).
         const at = p ?? { x: L.width * 0.98, y: L.height * 0.03 };
-        const cls = ['ship', p ? '' : 'arrival', tok.hidden ? 'hidden' : '', game.user.isGM ? 'draggable' : ''].filter(Boolean).join(' ');
-        const tip = `${tok.name} — ${orbitText(tok) || t('Ships.Arrival')}`;
+        const cls = ['ship', p ? '' : 'arrival', tok.hidden ? 'hidden' : '', gm ? 'draggable' : ''].filter(Boolean).join(' ');
+        const tip = `${tok.name} — ${orbitText(tok, viewer()) || t('Ships.Arrival')}`;
         const style = `left:${pct(at.x, L.width)};top:${pct(at.y, L.height)};--k:${k}`;
         return `<img class="${cls}" data-token="${esc(tok.id)}" src="${esc(tok.texture.src)}" style="${style}" data-tooltip="${esc(tip)}" alt="" draggable="false">`;
       })
@@ -348,9 +414,9 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     return !!this.def.data?.bodies?.[i]?.moons?.[j]?.famous;
   }
 
-  /** A body this player learned by orbiting it ("i" or "i.j"). */
+  /** A body the viewed player learned by orbiting it ("i" or "i.j"). */
   #learned(key) {
-    return !game.user.isGM && bodiesKnown(game.user, this.systemId).includes(key);
+    return !gmView() && bodiesKnown(viewer(), this.systemId).includes(key);
   }
 
   /**
@@ -380,20 +446,20 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
 
   /** The ships present, for the side panel. */
   #shipList() {
-    const ships = shipsIn(this.systemId);
+    const ships = shipsIn(this.systemId, viewer());
     if (!ships.length) return '';
     const rows = ships.map(
       (tok) =>
-        `<li${tok.hidden ? ' class="hidden"' : ''}><img src="${esc(tok.texture.src)}" alt=""><span><strong>${esc(tok.name)}</strong>${esc(orbitText(tok) || t('Ships.Arrival'))}</span></li>`,
+        `<li${tok.hidden ? ' class="hidden"' : ''}><img src="${esc(tok.texture.src)}" alt=""><span><strong>${esc(tok.name)}</strong>${esc(orbitText(tok, viewer()) || t('Ships.Arrival'))}</span></li>`,
     );
-    const hint = game.user.isGM ? `<p class="hint">${esc(t('Ships.DragHint'))}</p>` : '';
+    const hint = gmView() ? `<p class="hint">${esc(t('Ships.DragHint'))}</p>` : '';
     return `<section class="ships"><h4>${esc(t('Ships.Title'))}</h4><ul>${rows.join('')}</ul>${hint}</section>`;
   }
 
-  /** The markers on this system this user sees; the GM adds and edits them here. */
+  /** The markers on this system the viewed user sees; the GM adds and edits them here. */
   #markerList() {
-    const list = markersOn(this.systemId);
-    const gm = game.user.isGM;
+    const list = markersOn(this.systemId, viewer());
+    const gm = gmView();
     if (!list.length && !gm) return '';
     const rows = list.map(([id, m]) => {
       const kind = MARKER_KINDS[m.k] ? t(`Markers.Kinds.${m.k}`) : '';
@@ -412,17 +478,18 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     return `<section class="markers"><h4>${esc(t('Markers.Title'))}</h4>${rows.length ? `<ul>${rows.join('')}</ul>` : ''}${add}</section>`;
   }
 
-  /** The hyperspace routes through this system that this user knows. */
+  /** The hyperspace routes through this system that the viewed user knows. */
   #routeList() {
-    const gm = game.user.isGM;
-    const list = routesThrough(this.systemId).filter(([id]) => gm || knows(game.user, 'routes', id));
+    const gm = gmView();
+    const user = viewer();
+    const list = routesThrough(this.systemId).filter(([id]) => gm || knows(user, 'routes', id));
     if (!list.length) return '';
     const all = systems();
     const rows = list.map(([id, r]) => {
       // The neighbours along the route, as far as this user knows them.
       const at = r.sys.indexOf(this.systemId);
       const near = [r.sys[at - 1], r.sys[at + 1]]
-        .filter((s) => s && all[s] && (gm || levelOf(game.user, s) >= LEVELS.LOCATED))
+        .filter((s) => s && all[s] && (gm || levelOf(user, s) >= LEVELS.LOCATED))
         .map((s) => all[s].n);
       const next = near.length ? `<small>${esc(near.join(' · '))}</small>` : '';
       return `<li><i class="fas fa-route"></i><span><strong>${esc(routeName(id, r))}</strong>${next}</span></li>`;
@@ -430,8 +497,22 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     return `<section class="routes"><h4>${esc(t('Routes.Through'))}</h4><ul>${rows.join('')}</ul></section>`;
   }
 
+  /** GM: every player's level for this system, to change. */
+  #knownBy() {
+    const users = players();
+    if (!users.length) return '';
+    const id = this.systemId;
+    const options = (lvl) =>
+      [LEVELS.UNKNOWN, LEVELS.LOCATED, LEVELS.CHARTED, LEVELS.DETAILED]
+        .map((l) => `<option value="${l}" ${l === lvl ? 'selected' : ''}>${esc(t(`Levels.${LEVEL_KEYS[l]}`))}</option>`)
+        .join('');
+    const rows = users.map((u) => `<li><span>${esc(u.name)}</span><select data-user-level="${u.id}">${options(levelOf(u, id))}</select></li>`).join('');
+    return `<section class="known-by"><h4>${esc(t('Window.KnownBy'))}</h4><ul>${rows}</ul></section>`;
+  }
+
   #info() {
-    const parts = [this.#shipList(), this.#markerList(), this.#routeList()];
+    const gm = gmView();
+    const parts = [this.#shipList(), this.#markerList(), this.#routeList(), gm ? this.#knownBy() : ''];
     const data = this.def.data;
     const detailed = this.level >= LEVELS.DETAILED;
     if (detailed && data) {
@@ -439,22 +520,26 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
         `<dl class="system">${row('Faction', val('Faction', data.faction))}${row('Imperial', data.imperial === null || data.imperial === undefined ? t('Data.Unknown') : t(`Data.Imperial.${data.imperial}`))}</dl>`,
       );
     }
-    if (this.selected === null) {
-      parts.push(`<p class="hint">${esc(t('Window.ClickBody'))}</p>`);
-      return parts.join('');
-    }
+    parts.push(this.#bodyInfo(detailed));
+    if (this.lore) parts.push(`<section class="lore"><h4>${esc(t('Window.Lore'))}</h4><div class="text">${this.lore}</div></section>`);
+    const notes = gm ? this.def.page?.flags?.[MODULE]?.notes : null;
+    if (notes) parts.push(`<section class="notes"><h4>${esc(t('Window.GmNotes'))}</h4><p>${esc(notes).replace(/\n/g, '<br>')}</p></section>`);
+    return parts.join('');
+  }
+
+  /** The selected body: its name, kind and (in detail) its game data. */
+  #bodyInfo(detailed) {
+    if (this.selected === null) return `<p class="hint">${esc(t('Window.ClickBody'))}</p>`;
     const [i, j = null] = this.selected.split('.').map(Number);
     const body = this.def.config.bodies[i];
-    if (!body) return parts.join('');
+    if (!body) return '';
     // The look is flattened into the body: its kind is `body.kind`.
     const code = body.type === 'belt' ? null : j === null ? body.kind : body.moons?.[j]?.kind;
     const kind = code ? `<p class="kind">${esc(has(`Kinds.${code}`) ? t(`Kinds.${code}`) : code)}</p>` : '';
-    parts.push(`<h3>${esc(this.#bodyName(i, j))}</h3>${kind}`);
+    const head = `<section class="body"><h3>${esc(this.#bodyName(i, j))}</h3>${kind}`;
+    const data = this.def.data;
     const bd = j === null ? data?.bodies?.[i] : data?.bodies?.[i]?.moons?.[j];
-    if (!detailed || !bd) {
-      parts.push(`<p class="hint">${esc(t('Window.NoDetails'))}</p>`);
-      return parts.join('');
-    }
+    if (!detailed || !bd) return `${head}<p class="hint">${esc(t('Window.NoDetails'))}</p></section>`;
     const rows = [
       row('Climate', val('Climate', bd.climate)),
       row('Terrain', vals('Terrain', bd.terrain)),
@@ -469,8 +554,7 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     ];
     if (bd.day) rows.push(row('Day', fmt('Data.Hours', { n: bd.day })));
     if (bd.year) rows.push(row('Year', fmt('Data.Days', { n: bd.year })));
-    parts.push(`<dl>${rows.join('')}</dl>`);
-    return parts.join('');
+    return `${head}<dl>${rows.join('')}</dl></section>`;
   }
 
   /* -------------------------------------------- */
@@ -491,13 +575,147 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
   /** A marker of the list: the GM edits it, a player opens its journal. */
   static #onMarker(_event, target) {
     const id = target.dataset.id;
-    if (game.user.isGM) return openMarkerDialog({ id });
+    if (gmView()) return openMarkerDialog({ id });
     return openMarkerLink(markers()[id]);
   }
 
   static #onAddMarker() {
     return openMarkerDialog({ sys: this.systemId });
   }
+
+  /** GM: the generator editor on the system's saved settings (saved now if it was not). */
+  static async #onEdit() {
+    const id = this.systemId;
+    const name = systems()[id]?.n;
+    const page = await ensureFrozen(id);
+    const config = page?.flags?.[MODULE]?.config;
+    if (!config) return;
+    await openEditor({
+      config,
+      name,
+      save: {
+        label: t('Window.SaveToGalaxy'),
+        run: async (app) => {
+          await saveEditedConfig(id, app.store.get());
+          ui.notifications.info(fmt('Window.Saved', { name }));
+        },
+      },
+    });
+  }
+
+  /** GM: the system's game data, the selected body's, and the GM's notes. */
+  static async #onData() {
+    const def = this.def;
+    if (!def) return;
+    const data = foundry.utils.deepClone(def.data ?? { bodies: [] });
+    const notes = def.page?.flags?.[MODULE]?.notes ?? '';
+    const sel = this.selected === null ? null : this.selected.split('.').map(Number);
+    const bd = sel ? (sel.length === 1 ? data.bodies?.[sel[0]] : data.bodies?.[sel[0]]?.moons?.[sel[1]]) : null;
+    const bodyName = sel ? this.#bodyName(sel[0], sel.length === 1 ? null : sel[1]) : '';
+    const result = await dataDialog(this.title, data, notes, bd && typeof bd === 'object' ? bd : null, bodyName);
+    if (!result) return;
+    await saveSystemData(this.systemId, data, result.notes);
+  }
+
+  /** GM: the system's lore, the text of its page (saved now if it was not). */
+  static async #onLore() {
+    const page = await ensureFrozen(this.systemId);
+    page?.sheet.render(true);
+  }
+
+  /** GM: a Foundry scene of the system, for an encounter. */
+  static async #onScene(_event, button) {
+    button.disabled = true;
+    ui.notifications.info(fmt('Window.SceneMaking', { name: this.title }));
+    try {
+      const scene = await createSystemScene(this.systemId);
+      if (scene) ui.notifications.info(fmt('Window.SceneMade', { name: scene.name }));
+    } catch (e) {
+      console.error(`${MODULE} | scene of ${this.systemId}:`, e);
+      ui.notifications.error(t('Window.SceneFailed'));
+    } finally {
+      button.disabled = false;
+    }
+  }
+}
+
+/** The words of a data group (Data.<group> in the language file), with `extra` values not in it. */
+function vocabulary(group, extra = []) {
+  const words = Object.keys(foundry.utils.getProperty(game.i18n.translations, `SWFFG_GALAXY.Data.${group}`) ?? {});
+  for (const v of extra) if (v !== null && v !== undefined && !words.includes(String(v))) words.push(String(v));
+  return words;
+}
+
+/**
+ * The game data form (GM): the system's faction, Imperial presence and notes;
+ * the selected body's data if `bd`. Changes `data` and `bd` in place; returns
+ * {notes}, or null if cancelled.
+ */
+async function dataDialog(title, data, notes, bd, bodyName) {
+  const label = (group, k) => {
+    const s = val(group, k);
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
+  const pick = (name, group, value) => {
+    const options = [`<option value="">${esc(t('Data.Unknown'))}</option>`]
+      .concat(vocabulary(group, [value]).map((k) => `<option value="${esc(k)}" ${String(value) === k ? 'selected' : ''}>${esc(label(group, k))}</option>`))
+      .join('');
+    return `<div class="form-group"><label>${esc(t(`Data.Fields.${name}`))}</label><select name="${name}">${options}</select></div>`;
+  };
+  const checks = (name, group, values) => {
+    const boxes = vocabulary(group, values ?? [])
+      .map((k) => `<label class="checkbox"><input type="checkbox" name="${name}" value="${esc(k)}" ${values?.includes(k) ? 'checked' : ''}> ${esc(label(group, k))}</label>`)
+      .join('');
+    return `<fieldset class="checks"><legend>${esc(t(`Data.Fields.${name}`))}</legend>${boxes}</fieldset>`;
+  };
+  const number = (name, value, unit) =>
+    `<div class="form-group"><label>${esc(t(`Data.Fields.${name}`))}</label><div class="form-fields"><input type="number" name="${name}" value="${value ?? ''}" min="0" step="any"><span class="units">${esc(t(unit))}</span></div></div>`;
+  const body = bd
+    ? `<fieldset class="body"><legend>${esc(bodyName)}</legend>
+        ${pick('Climate', 'Climate', bd.climate)}${pick('Atmosphere', 'Atmosphere', bd.atmosphere)}${pick('Gravity', 'Gravity', bd.gravity)}
+        ${pick('Population', 'Population', bd.population)}${pick('Species', 'Species', bd.species)}${pick('Government', 'Government', bd.government)}
+        ${pick('Spaceport', 'Spaceport', bd.spaceport)}${number('Day', bd.day, 'Data.HoursUnit')}${number('Year', bd.year, 'Data.DaysUnit')}
+        ${checks('Terrain', 'Terrain', bd.terrain)}${checks('Resources', 'Resources', bd.resources)}${checks('Features', 'Features', bd.features)}
+      </fieldset>`
+    : `<p class="hint">${esc(t('Window.DataNoBody'))}</p>`;
+  const content = `
+    <fieldset class="system"><legend>${esc(title)}</legend>
+      ${pick('Faction', 'Faction', data.faction)}${pick('Imperial', 'Imperial', data.imperial)}
+      <div class="form-group stacked"><label>${esc(t('Window.GmNotes'))}</label><textarea name="notes" rows="4">${esc(notes)}</textarea><p class="hint">${esc(t('Window.GmNotesHint'))}</p></div>
+    </fieldset>
+    ${body}`;
+  const form = await foundry.applications.api.DialogV2.prompt({
+    window: { title: `${t('Window.Data')} : ${title}`, icon: 'fas fa-table-list' },
+    classes: ['swffg-galaxy-data-dialog'],
+    position: { width: 600 },
+    content,
+    ok: { label: t('Markers.Save'), icon: 'fas fa-check', callback: (event, button) => button.form },
+    rejectClose: false,
+  });
+  if (!form) return null;
+  const value = (name) => form.elements[name]?.value ?? '';
+  const orNull = (v) => (v === '' ? null : v);
+  const num = (v) => (v === '' ? null : Number(v));
+  const many = (name) => [...form.querySelectorAll(`input[name="${name}"]:checked`)].map((el) => el.value);
+  data.faction = orNull(value('Faction'));
+  data.imperial = num(value('Imperial'));
+  if (bd) {
+    Object.assign(bd, {
+      climate: orNull(value('Climate')),
+      atmosphere: orNull(value('Atmosphere')),
+      gravity: orNull(value('Gravity')),
+      population: num(value('Population')),
+      species: orNull(value('Species')),
+      government: orNull(value('Government')),
+      spaceport: orNull(value('Spaceport')),
+      day: num(value('Day')),
+      year: num(value('Year')),
+      terrain: many('Terrain'),
+      resources: many('Resources'),
+      features: many('Features'),
+    });
+  }
+  return { notes: value('notes').trim() };
 }
 
 /** A translated value of `group` (null: unknown; a key without translation shows as is). */

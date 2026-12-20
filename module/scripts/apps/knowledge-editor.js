@@ -1,15 +1,27 @@
-// GM window that fills a datapad (galaxy/datapads.js): systems with the level
-// they reveal, routes, markers, and the borders of the systems' sectors.
+// GM window that fills a knowledge pack: systems with the level they reveal,
+// routes, markers, and the borders of the systems' sectors. Two packs use it:
+//   - a datapad (galaxy/datapads.js), in a gear item's flags;
+//   - the world's common knowledge (galaxy/knowledge.js), in the galaxy's flags.
 // Systems come from a name search, from the galaxy map (while "Pick on the
 // map" is on, clicking a system adds or removes it), a whole sector, or what
-// a player knows. Every change is saved to the item at once.
+// a player knows. Every change is saved at once.
 
 import { LEVEL_KEYS, LEVELS } from '../constants.js';
 import { clearDatapad, datapadContents, saveDatapad } from '../galaxy/datapads.js';
-import { isImportant, knowledgeOf, knownSet, players } from '../galaxy/knowledge.js';
+import {
+  applyCommonKnowledge,
+  commonEdited,
+  commonPack,
+  isImportant,
+  knowledgeOf,
+  knownSet,
+  loadCommonKnowledge,
+  players,
+  saveCommonPack,
+} from '../galaxy/knowledge.js';
 import { markers } from '../galaxy/markers.js';
 import { routeName, routes } from '../galaxy/routes.js';
-import { systems } from '../galaxy/store.js';
+import { CHANGED_HOOK, systems } from '../galaxy/store.js';
 import { normalize, searchSystems } from './system-search.js';
 
 const t = (key) => game.i18n.localize(`SWFFG_GALAXY.${key}`);
@@ -17,33 +29,107 @@ const fmt = (key, data) => game.i18n.format(`SWFFG_GALAXY.${key}`, data);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const LEVELS_SHOWN = [LEVELS.LOCATED, LEVELS.CHARTED, LEVELS.DETAILED];
 
-const editors = new Map(); // item uuid -> editor
+const confirm = (title, text) =>
+  foundry.applications.api.DialogV2.confirm({ window: { title }, content: `<p>${esc(text)}</p>`, rejectClose: false });
 
-/** Opens the datapad editor of `item`. GM. */
-export function openDatapadEditor(item) {
-  if (!game.user.isGM || !item) return null;
-  let win = editors.get(item.uuid);
+const editors = new Map(); // target key -> editor
+
+/**
+ * Opens the editor of a knowledge pack (GM). `target`:
+ *   key           - one window per key;
+ *   title, icon, hint;
+ *   read()        - the pack {sys: [[id, level]], routes, markers, sectors};
+ *   write(pack)   - saves it;
+ *   watch         - [[hook, (...args) => bool]]: re-render when true;
+ *   closeOn       - [[hook, (...args) => bool]]: close when true;
+ *   footer        - [{icon, label, run(editor), disabled()}].
+ */
+export function openKnowledgeEditor(target) {
+  if (!game.user.isGM || !target) return null;
+  let win = editors.get(target.key);
   if (!win) {
-    win = new DatapadEditor(item);
-    editors.set(item.uuid, win);
+    win = new KnowledgeEditor(target);
+    editors.set(target.key, win);
   }
   if (win.rendered) win.bringToFront();
   else win.render({ force: true });
   return win;
 }
 
-class DatapadEditor extends foundry.applications.api.ApplicationV2 {
+/** The datapad editor of a gear item. */
+export function openDatapadEditor(item) {
+  if (!item) return null;
+  return openKnowledgeEditor({
+    key: item.uuid,
+    title: `${t('Datapads.Title')} : ${item.name}`,
+    icon: 'fas fa-tablet-screen-button',
+    hint: t('Datapads.Hint'),
+    read: () => datapadContents(item),
+    write: (pack) => saveDatapad(item, pack),
+    watch: [['updateItem', (doc) => doc.uuid === item.uuid]],
+    closeOn: [['deleteItem', (doc) => doc.uuid === item.uuid]],
+    footer: [
+      {
+        icon: 'fas fa-ban',
+        label: t('Datapads.Unmake'),
+        run: async (win) => {
+          if (!(await confirm(t('Datapads.Unmake'), fmt('Datapads.UnmakeConfirm', { name: item.name })))) return;
+          await clearDatapad(item);
+          win.close();
+        },
+      },
+    ],
+  });
+}
+
+/** The editor of the world's common knowledge. */
+export async function openCommonEditor() {
+  await loadCommonKnowledge();
+  return openKnowledgeEditor({
+    key: 'common',
+    title: t('Common.Title'),
+    icon: 'fas fa-users',
+    hint: t('Common.Hint'),
+    read: () => {
+      const all = systems();
+      const pack = commonPack();
+      return { ...pack, sys: pack.sys.filter(([id]) => all[id]) };
+    },
+    write: (pack) => saveCommonPack(pack),
+    watch: [[CHANGED_HOOK, (change) => !!change && ('common' in change || '-=common' in change || 'routes' in change || 'markers' in change)]],
+    footer: [
+      {
+        icon: 'fas fa-rotate-left',
+        label: t('Common.Reset'),
+        disabled: () => !commonEdited(),
+        run: async () => {
+          if (await confirm(t('Common.Reset'), t('Common.ResetConfirm'))) await saveCommonPack(null);
+        },
+      },
+      {
+        icon: 'fas fa-users',
+        label: t('Manager.CommonApply'),
+        run: async () => {
+          const changed = await applyCommonKnowledge(players(), systems(), routes());
+          ui.notifications.info(fmt('Manager.CommonDone', { count: changed }));
+        },
+      },
+    ],
+  });
+}
+
+class KnowledgeEditor extends foundry.applications.api.ApplicationV2 {
   static DEFAULT_OPTIONS = {
     classes: ['swffg-galaxy-datapad-editor'],
-    window: { icon: 'fas fa-tablet-screen-button', resizable: true },
+    window: { resizable: true },
     position: { width: 500, height: 'auto' },
     actions: {
-      remove: DatapadEditor.#onRemove,
-      pick: DatapadEditor.#onPick,
-      addSector: DatapadEditor.#onAddSector,
-      copyPlayer: DatapadEditor.#onCopyPlayer,
-      clearSystems: DatapadEditor.#onClearSystems,
-      unmake: DatapadEditor.#onUnmake,
+      remove: KnowledgeEditor.#onRemove,
+      pick: KnowledgeEditor.#onPick,
+      addSector: KnowledgeEditor.#onAddSector,
+      copyPlayer: KnowledgeEditor.#onCopyPlayer,
+      clearSystems: KnowledgeEditor.#onClearSystems,
+      footer: KnowledgeEditor.#onFooter,
     },
   };
 
@@ -52,20 +138,21 @@ class DatapadEditor extends foundry.applications.api.ApplicationV2 {
   picking = false;
   addLevel = LEVELS.CHARTED;
 
-  constructor(item) {
-    super({ id: `swffg-galaxy-datapad-${item.uuid.replace(/\./g, '-')}` });
-    this.item = item;
+  constructor(target) {
+    super({ id: `swffg-galaxy-knowledge-${target.key.replace(/[^\w-]/g, '-')}`, window: { icon: target.icon } });
+    this.target = target;
   }
 
   get title() {
-    return `${t('Datapads.Title')} : ${this.item.name}`;
+    return this.target.title;
   }
 
   _onFirstRender(context, options) {
     super._onFirstRender?.(context, options);
+    const on = (list, act) => (list ?? []).map(([hook, test]) => [hook, Hooks.on(hook, (...args) => test(...args) && act())]);
     this.#hooks = [
-      ['updateItem', Hooks.on('updateItem', (item) => item.uuid === this.item.uuid && this.render())],
-      ['deleteItem', Hooks.on('deleteItem', (item) => item.uuid === this.item.uuid && this.close())],
+      ...on(this.target.watch, () => this.render()),
+      ...on(this.target.closeOn, () => this.close()),
       // While picking, clicks on the galaxy map add or remove systems (and open no window).
       [
         'swffgGalaxy.systemClicked',
@@ -81,16 +168,17 @@ class DatapadEditor extends foundry.applications.api.ApplicationV2 {
   _onClose(options) {
     for (const [name, id] of this.#hooks) Hooks.off(name, id);
     this.#hooks = [];
-    editors.delete(this.item.uuid);
+    editors.delete(this.target.key);
     super._onClose?.(options);
   }
 
   async _renderHTML() {
-    const c = datapadContents(this.item);
+    const c = this.target.read();
     const all = systems();
     const levelOptions = (selected) =>
       LEVELS_SHOWN.map((l) => `<option value="${l}" ${l === selected ? 'selected' : ''}>${esc(t(`Levels.${LEVEL_KEYS[l]}`))}</option>`).join('');
-    const rows = [...c.sys]
+    const shown = c.sys.filter(([id]) => all[id]);
+    const rows = [...shown]
       .sort(([a], [b]) => (all[a].n ?? '').localeCompare(all[b].n ?? ''))
       .map(
         ([id, level]) => `<li>
@@ -113,8 +201,11 @@ class DatapadEditor extends foundry.applications.api.ApplicationV2 {
     const playerPicker = users.length
       ? `<div class="form-group"><label>${esc(t('Datapads.CopyPlayer'))}</label><div class="form-fields"><select name="player">${users.map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select><button type="button" data-action="copyPlayer">${esc(t('Datapads.Copy'))}</button></div></div>`
       : '';
+    const footer = (this.target.footer ?? [])
+      .map((b, i) => `<button type="button" data-action="footer" data-index="${i}" ${b.disabled?.() ? 'disabled' : ''}><i class="${b.icon}"></i> ${esc(b.label)}</button>`)
+      .join('');
     return `
-      <p class="hint">${esc(t('Datapads.Hint'))}</p>
+      <p class="hint">${esc(this.target.hint)}</p>
       <fieldset class="add">
         <legend>${esc(t('Datapads.AddSystems'))}</legend>
         <div class="form-group"><label>${esc(t('Datapads.AddLevel'))}</label><select name="addLevel">${levelOptions(this.addLevel)}</select></div>
@@ -126,14 +217,14 @@ class DatapadEditor extends foundry.applications.api.ApplicationV2 {
         ${playerPicker}
       </fieldset>
       <fieldset class="systems">
-        <legend>${esc(fmt('Datapads.Systems', { n: c.sys.length }))}</legend>
+        <legend>${esc(fmt('Datapads.Systems', { n: shown.length }))}</legend>
         <ul>${rows || `<li class="empty">${esc(t('Datapads.NoSystems'))}</li>`}</ul>
-        ${c.sys.length ? `<button type="button" data-action="clearSystems"><i class="fas fa-trash"></i> ${esc(t('Datapads.ClearSystems'))}</button>` : ''}
+        ${shown.length ? `<button type="button" data-action="clearSystems"><i class="fas fa-trash"></i> ${esc(t('Datapads.ClearSystems'))}</button>` : ''}
         <label class="checkbox"><input type="checkbox" name="sectors" ${c.sectors ? 'checked' : ''}> ${esc(t('Datapads.IncludeSectors'))}</label>
       </fieldset>
       <fieldset class="routes"><legend>${esc(t('Datapads.Routes'))}</legend>${routeRows || `<p class="hint">${esc(t('Datapads.NoRoutes'))}</p>`}</fieldset>
       <fieldset class="markers"><legend>${esc(t('Datapads.Markers'))}</legend>${markerRows || `<p class="hint">${esc(t('Datapads.NoMarkers'))}</p>`}</fieldset>
-      <footer class="form-footer"><button type="button" data-action="unmake"><i class="fas fa-ban"></i> ${esc(t('Datapads.Unmake'))}</button></footer>`;
+      ${footer ? `<footer class="form-footer">${footer}</footer>` : ''}`;
   }
 
   _replaceHTML(result, content) {
@@ -171,10 +262,10 @@ class DatapadEditor extends foundry.applications.api.ApplicationV2 {
 
   /** Changes the contents with `change(contents)` and saves them. */
   #update(change) {
-    const c = datapadContents(this.item);
-    c.sys = c.sys.map(([id, level]) => [id, level]);
-    change(c);
-    return saveDatapad(this.item, c);
+    const c = this.target.read();
+    const copy = { sys: c.sys.map(([id, level]) => [id, level]), routes: [...c.routes], markers: [...c.markers], sectors: c.sectors };
+    change(copy);
+    return this.target.write(copy);
   }
 
   #toggleIn(field, key, on) {
@@ -196,7 +287,7 @@ class DatapadEditor extends foundry.applications.api.ApplicationV2 {
   }
 
   #toggle(id) {
-    const has = datapadContents(this.item).sys.some(([s]) => s === id);
+    const has = this.target.read().sys.some(([s]) => s === id);
     if (has) return this.#update((c) => (c.sys = c.sys.filter(([s]) => s !== id)));
     return this.#add([id]);
   }
@@ -247,18 +338,12 @@ class DatapadEditor extends foundry.applications.api.ApplicationV2 {
     });
   }
 
-  static #onClearSystems() {
+  static async #onClearSystems() {
+    if (!(await confirm(t('Datapads.ClearSystems'), t('Datapads.ClearConfirm')))) return;
     return this.#update((c) => (c.sys = []));
   }
 
-  static async #onUnmake() {
-    const confirmed = await foundry.applications.api.DialogV2.confirm({
-      window: { title: t('Datapads.Unmake') },
-      content: `<p>${esc(fmt('Datapads.UnmakeConfirm', { name: this.item.name }))}</p>`,
-      rejectClose: false,
-    });
-    if (!confirmed) return;
-    await clearDatapad(this.item);
-    this.close();
+  static #onFooter(_event, target) {
+    return this.target.footer?.[Number(target.dataset.index)]?.run(this);
   }
 }

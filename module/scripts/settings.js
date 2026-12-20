@@ -116,6 +116,8 @@ const SHORTCUTS = [
   ['RouteTool', 'DrawRoute', true],
   ['ShipDrop', 'Arrive', true],
   ['ShipOrbit', 'Orbit', true],
+  ['BulkTool', 'BulkReveal', true],
+  ['ViewAsTool', 'ViewAs', true],
 ];
 
 class ShortcutsHelp extends foundry.applications.api.ApplicationV2 {

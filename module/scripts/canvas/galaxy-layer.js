@@ -8,9 +8,11 @@
 //
 // Players see the systems they know (level >= located), and the routes,
 // sectors and markers they know. The GM sees everything, dimmed where no
-// player knows it.
+// player knows it, or with "View as" exactly what one player sees.
 
 import { GRID, LEVEL_KEYS, LEVELS, MODULE } from '../constants.js';
+import { chooseViewAs, gmView, VIEW_HOOK, viewer } from '../galaxy/view-as.js';
+import { openBulkReveal } from '../apps/bulk-reveal.js';
 import { fameRank, knowledgeOf, knownByAnyPlayer, knownSet, isImportant, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
 import { MARKER_KINDS, canSee, markerIcon, markerPlace, markerTint, markers as galaxyMarkers, moveMarker, openMarkerLink } from '../galaxy/markers.js';
 import { labelSpots, routeName, routes as galaxyRoutes, smoothPath } from '../galaxy/routes.js';
@@ -134,6 +136,22 @@ export class GalaxyLayer extends InteractionLayer {
           onClick: (active) => game.settings.set(MODULE, 'showSectors', active),
         },
         {
+          name: 'bulkReveal',
+          title: 'SWFFG_GALAXY.Controls.BulkReveal',
+          icon: 'fas fa-eye',
+          button: true,
+          visible: gm,
+          onClick: () => openBulkReveal(),
+        },
+        {
+          name: 'viewAs',
+          title: 'SWFFG_GALAXY.Controls.ViewAs',
+          icon: 'fas fa-user-secret',
+          button: true,
+          visible: gm,
+          onClick: () => chooseViewAs(),
+        },
+        {
           name: 'reference',
           title: 'SWFFG_GALAXY.Controls.Reference',
           icon: 'fas fa-map',
@@ -169,9 +187,10 @@ export class GalaxyLayer extends InteractionLayer {
         'updateUser',
         Hooks.on('updateUser', (user, change) => {
           if (!change.flags?.[MODULE]) return;
-          if (game.user.isGM || user.id === game.user.id) this.view?.build();
+          if (gmView() || user.id === viewer().id) this.view?.build();
         }),
       ],
+      [VIEW_HOOK, Hooks.on(VIEW_HOOK, () => this.view?.build())],
     ];
   }
 
@@ -372,15 +391,15 @@ class GalaxyView extends PIXI.Container {
     this.markerTexture.destroy(true);
   }
 
-  /** What this client may see: GM everything; a player what they know. */
+  /** What this client may see: GM everything; a player (or the GM viewing as one) what they know. */
   #viewer() {
-    if (game.user.isGM) {
+    if (gmView()) {
       // The best level any player has, to dim what nobody knows.
       const best = {};
       for (const u of players()) for (const [id, lvl] of Object.entries(knowledgeOf(u))) best[id] = Math.max(best[id] ?? 0, lvl);
       return { gm: true, levels: best };
     }
-    return { gm: false, levels: knowledgeOf(game.user) };
+    return { gm: false, levels: knowledgeOf(viewer()) };
   }
 
   /** (Re)builds everything from the galaxy data. */
@@ -486,8 +505,8 @@ class GalaxyView extends PIXI.Container {
     this.sectorNames = [];
     if (!game.settings.get(MODULE, 'showSectors')) return;
     const data = cachedSectors(galaxySystems());
-    const gm = game.user.isGM;
-    const known = gm ? knownByAnyPlayer('sectors') : knownSet(game.user, 'sectors');
+    const gm = gmView();
+    const known = gm ? knownByAnyPlayer('sectors') : knownSet(viewer(), 'sectors');
     const shown = (key) => !!key && (gm || !!known[key]);
     for (const g of [this.sectorLines, this.sectorLinesDim]) g.lineStyle({ width: 1, color: SECTOR_COLOR, alpha: 1, native: true });
     for (const b of data.borders) {
@@ -523,8 +542,8 @@ class GalaxyView extends PIXI.Container {
     this.routeLines = [];
     if (!game.settings.get(MODULE, 'showRoutes')) return;
     const all = galaxySystems();
-    const gm = game.user.isGM;
-    const known = gm ? knownByAnyPlayer('routes') : knownSet(game.user, 'routes');
+    const gm = gmView();
+    const known = gm ? knownByAnyPlayer('routes') : knownSet(viewer(), 'routes');
     const every = ROUTE_LABEL_EVERY * pxPerSquare();
     for (const [id, r] of Object.entries(galaxyRoutes())) {
       if (!gm && !known[id]) continue;
@@ -601,7 +620,7 @@ class GalaxyView extends PIXI.Container {
     const all = galaxySystems();
     const slots = new Map(); // system -> markers on it so far
     for (const [id, m] of Object.entries(galaxyMarkers())) {
-      if (!canSee(game.user, id, m)) continue;
+      if (!canSee(viewer(), id, m)) continue;
       const place = markerPlace(m, all);
       if (!place) continue;
       const c = this.markerLayer.addChild(new PIXI.Container());
@@ -960,7 +979,7 @@ class GalaxyView extends PIXI.Container {
       const lines = [`<strong>${esc(m.n)}</strong>`, `<span>${esc(kind)}${m.sys ? ` · ${esc(galaxySystems()[m.sys]?.n ?? '')}` : ''}</span>`];
       if (m.d) lines.push(`<span class="text">${esc(m.d.length > 300 ? `${m.d.slice(0, 300)}…` : m.d).replace(/\n/g, '<br>')}</span>`);
       if (m.j) lines.push(`<em>${esc(t('Markers.ClickToOpen'))}</em>`);
-      if (game.user.isGM) {
+      if (gmView()) {
         const who = m.all ? t('Markers.AllPlayers') : players().filter((u) => knownSet(u, 'markers')[me.id]).map((u) => u.name).join(', ');
         lines.push(`<em>${esc(who || t('Markers.SeenByNobody'))}</em>`);
       }
@@ -987,7 +1006,7 @@ class GalaxyView extends PIXI.Container {
         `<span>${sector}</span>`,
         `<span>${esc(t(`Regions.${s.r}`))} · ${esc(s.g)}${s.ind ? ` · ${esc(t('Layer.Independent'))}` : ''}</span>`,
       ];
-      if (game.user.isGM) {
+      if (gmView()) {
         const known = players()
           .map((u) => [u, knowledgeOf(u)[entry.id] ?? 0])
           .filter(([, lvl]) => lvl > 0)
