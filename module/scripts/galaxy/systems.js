@@ -13,7 +13,7 @@ import { withoutText } from '../../editor/text.js';
 import { engine, uploadImage } from '../editor-window.js';
 import { systemSeed } from './build.js';
 import { knowledgeOf, players } from './knowledge.js';
-import { routesThrough } from './routes.js';
+import { onMajorRoute } from './routes.js';
 import { galaxyEntry, meta, systems } from './store.js';
 
 /** Stations, shipyards and wrecks bear their world's name ("Kuat Shipyards", rust/src/extras.rs). */
@@ -67,7 +67,7 @@ export function canonOf(id) {
     sector: s.s ?? '',
     region: s.r ?? '',
     independent: !!s.ind,
-    route: routesThrough(id).some(([, r]) => r.major),
+    route: onMajorRoute(id),
     suns: sw.su ?? null,
     moons: sw.mo ?? null,
     slot: sw.po ?? null,
@@ -99,9 +99,25 @@ export function upgradeData(data) {
 
 export const seedOf = (id) => systemSeed(meta()?.masterSeed ?? 0, id);
 
+/**
+ * The galaxy's pages by system id (the first of each), built when needed:
+ * pages created or deleted drop it (registerSystemHooks).
+ */
+let pageIndex = null; // {entry, pages: Map}
+
 /** The page a system is frozen in, or null. */
 export function frozenPage(id) {
-  return galaxyEntry()?.pages.find((p) => p.flags?.[MODULE]?.system === id) ?? null;
+  const entry = galaxyEntry();
+  if (!entry) return null;
+  if (pageIndex?.entry !== entry) {
+    const pages = new Map();
+    for (const p of entry.pages) {
+      const sys = p.flags?.[MODULE]?.system;
+      if (sys && !pages.has(sys)) pages.set(sys, p);
+    }
+    pageIndex = { entry, pages };
+  }
+  return pageIndex.pages.get(id) ?? null;
 }
 
 /**
@@ -127,8 +143,11 @@ const isFreezer = () => game.user.isGM && game.users.activeGM?.id === game.user.
 const freezing = new Set();
 const FREEZE_BATCH = 100; // pages per request
 
-/** About how long the active GM's client takes to draw one saved picture, in seconds. */
-export const PICTURE_SECONDS = 4;
+/**
+ * About how long the active GM's client takes to draw and save one picture,
+ * in seconds: the queue draws one every ~0.9 s on 8 cores, then uploads it.
+ */
+export const PICTURE_SECONDS = 2;
 
 /** Freezes the systems `ids` not frozen yet. Returns how many were. */
 export async function freezeSystems(ids) {
@@ -263,6 +282,7 @@ export function freezeCharted() {
 }
 
 export function registerSystemHooks() {
+  for (const hook of ['createJournalEntryPage', 'deleteJournalEntryPage']) Hooks.on(hook, () => (pageIndex = null));
   // Whoever raised a player's knowledge (GM, datapad, common knowledge), the
   // active GM's client freezes what is now charted.
   Hooks.on('updateUser', (user, change) => {
@@ -354,15 +374,19 @@ function previewStages(def, finished, onStage) {
 
 const saving = new Map(); // id -> Promise<path>
 
-/** Renders and saves a frozen system's picture (GM). Returns its path. */
-function savePicture(id) {
+/**
+ * Renders and saves a frozen system's picture (GM). Returns its path.
+ * `priority`: of its jobs (pictures saved in the background come after
+ * those someone waits for).
+ */
+function savePicture(id, priority = -1) {
   if (!saving.has(id)) {
     const job = (async () => {
       const page = frozenPage(id);
       const f = page?.flags?.[MODULE];
       if (!f?.config) return null;
       if (f.img) return f.img;
-      const blob = await renderPicture(f.config);
+      const blob = await renderPicture(f.config, { priority });
       const path = await uploadImage(blob, `${id}.webp`, `worlds/${game.world.id}/galaxy/systems`);
       await page.update({ [`flags.${MODULE}.img`]: path });
       return path;
@@ -375,28 +399,33 @@ function savePicture(id) {
 }
 
 const queue = [];
-let draining = false;
+let drainers = 0;
+/**
+ * Pictures saved together: one alone leaves most workers waiting on its
+ * largest body.
+ */
+const PICTURES_AT_ONCE = 2;
 
-/** Saves the pictures of frozen systems `ids` in the background, one at a time. */
+/** Saves the pictures of frozen systems `ids` in the background, a few at a time. */
 function queuePictures(ids) {
   if (!game.user.isGM) return;
   queue.push(...ids);
-  if (draining) return;
-  draining = true;
-  (async () => {
-    try {
-      while (queue.length) {
-        const id = queue.shift();
-        try {
-          await savePicture(id);
-        } catch (e) {
-          console.error(`${MODULE} | picture of ${id} failed:`, e);
+  for (; drainers < PICTURES_AT_ONCE && queue.length; drainers++) {
+    (async () => {
+      try {
+        while (queue.length) {
+          const id = queue.shift();
+          try {
+            await savePicture(id, 0);
+          } catch (e) {
+            console.error(`${MODULE} | picture of ${id} failed:`, e);
+          }
         }
+      } finally {
+        drainers--;
       }
-    } finally {
-      draining = false;
-    }
-  })();
+    })();
+  }
 }
 
 const live = new Map(); // pictureKey -> Promise<object URL>

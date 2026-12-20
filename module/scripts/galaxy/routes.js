@@ -80,6 +80,12 @@ export function routeName(id, route = routes()[id], canSee = null) {
   return game.i18n.localize('SWFFG_GALAXY.Routes.Unnamed');
 }
 
+/** Is system `sysId` on a major route? */
+export function onMajorRoute(sysId) {
+  for (const r of Object.values(routes())) if (r.major && r.sys?.includes(sysId)) return true;
+  return false;
+}
+
 /** The routes through system `sysId`: [[id, route]], sorted by name. */
 export function routesThrough(sysId) {
   return Object.entries(routes())

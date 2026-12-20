@@ -11,9 +11,14 @@ import { MODULE } from '../constants.js';
 /** Fired (Hooks.callAll) with the changed part of the module's flags. */
 export const CHANGED_HOOK = 'swffgGalaxy.changed';
 
+let lastEntry = null;
+
 /** The galaxy journal entry, or null before the first import. */
 export function galaxyEntry() {
-  return game.journal?.find((j) => j.flags?.[MODULE]?.galaxy === true) ?? null;
+  // Asked for all the time: the one found last, while it still is.
+  const last = lastEntry;
+  if (last && game.journal?.get(last.id) === last && last.flags?.[MODULE]?.galaxy === true) return last;
+  return (lastEntry = game.journal?.find((j) => j.flags?.[MODULE]?.galaxy === true) ?? null);
 }
 
 /** All systems, keyed by id (the live flag object: do not mutate). */

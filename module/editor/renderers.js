@@ -147,6 +147,24 @@ export class WorkerRenderer {
     for (let i = 0; i < this.threads; i++) {
       this.scheduler.slots.push(new WorkerSlot(module, () => this.scheduler.pump()));
     }
+    this.spare = null;
+    this.readyComposer();
+  }
+
+  /** Starts a composer worker for the next export, if none waits. */
+  readyComposer() {
+    this.spare ??= new WorkerSlot(this.module, () => {});
+  }
+
+  /**
+   * A composer worker for an export, ready (started earlier) when one was:
+   * each export has its own and ends it, so its memory goes with it.
+   */
+  takeComposer() {
+    const slot = this.spare ?? new WorkerSlot(this.module, () => {});
+    this.spare = null;
+    setTimeout(() => this.readyComposer(), 0);
+    return slot;
   }
 
   run(op, args, opts) {
@@ -176,31 +194,51 @@ export class WorkerRenderer {
   }
 
   /**
-   * Full-size image: bodies spread over the pool, composed in a dedicated
-   * worker. `overlay(ctx, width, height)` draws over it before encoding.
-   * `priority`: of its jobs in the pool (lower runs first).
+   * The populations of galaxy systems `[[seed, canon], ...]` (see
+   * Engine#galaxyPopulations), in batches over the pool: short jobs, so
+   * pictures asked for meanwhile wait little.
+   */
+  async populations(jobs, { priority = 6 } = {}) {
+    const BATCH = 128;
+    const parts = [];
+    for (let i = 0; i < jobs.length; i += BATCH) parts.push(this.run('populations', { jobs: str(jobs.slice(i, i + BATCH)) }, { priority }));
+    return (await Promise.all(parts)).flatMap((p) => Array.from(p));
+  }
+
+  /**
+   * Full-size image: bodies and the belts' rocks spread over the pool,
+   * composed in a dedicated worker. `overlay(ctx, width, height)` draws over
+   * it before encoding. `priority`: of its jobs in the pool (lower runs first).
    */
   async exportImage(config, { format = 'image/webp', quality = 0.92, font = null, overlay = null, onProgress = () => {}, priority = -1 } = {}) {
     const json = str(config);
-    const count = core.job_count(json);
-    const composer = new WorkerSlot(this.module, () => {});
+    const sizes = core.job_sizes(json);
+    const rocks = Array.from(core.rock_counts(json)).flatMap((n, belt) => Array.from({ length: n }, (_, variant) => ({ belt, variant })));
+    const composer = this.takeComposer();
     let done = 0;
-    const total = count + 2;
+    const total = sizes.length + rocks.length + 2;
     const tick = () => onProgress(++done / total);
     try {
       const begin = composer.call('compose-begin', { config: json }).then(tick);
       const adds = [];
-      const jobs = Array.from({ length: count }, (_, index) =>
-        this.run('job', { config: json, index }, { priority }).then((s) => {
-          tick();
-          adds.push(composer.call('compose-add', { index, ...s }, [s.data.buffer]));
-        }),
-      );
+      const add = (op, args) => (s) => {
+        tick();
+        adds.push(composer.call(op, { ...args, ...s }, [s.data.buffer]));
+      };
+      // The largest bodies first: the image waits on the last one done. The
+      // rocks, many and small, fill in after them.
+      const order = Array.from(sizes.keys()).sort((a, b) => sizes[b] - sizes[a]);
+      const jobs = [
+        ...order.map((index) => this.run('job', { config: json, index }, { priority }).then(add('compose-add', { index }))),
+        ...rocks.map((r) => this.run('rock', { config: json, ...r }, { priority }).then(add('compose-rock', r))),
+      ];
       await Promise.all([begin, ...jobs]);
       await Promise.all(adds);
-      const { data, width, height, warnings } = await composer.call('compose-finish', { font });
+      // Encoded in the composer, off the page's thread, unless drawn over here.
+      const encode = overlay ? null : { type: format, quality };
+      const { blob: encoded, data, width, height, warnings } = await composer.call('compose-finish', { font, encode });
       composer.terminate();
-      const blob = await encodeImage(data, width, height, format, quality, overlay);
+      const blob = encoded ?? (await encodeImage(data, width, height, format, quality, overlay));
       tick();
       return { blob, width, height, warnings };
     } finally {

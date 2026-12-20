@@ -394,6 +394,7 @@ class GalaxyView extends PIXI.Container {
   order = []; // entries by label priority: tier, fame, then best known
   buckets = new Map(); // half-square cell -> [entry]
   labelCount = 0;
+  freeLabels = []; // system labels no system holds, kept for reuse (see #freeLabel)
   selected = null;
   routeLines = []; // {id, path (canvas pixels), kind, major, color, dim, labels}
   sectorNames = []; // {label, key, dim, x, y, w}
@@ -404,6 +405,7 @@ class GalaxyView extends PIXI.Container {
   #routeFading = new Set(); // route names fading in or out
   #sectorsQueued = null;
   #offPopulations = null;
+  #dotScale = null; // the zoom the dots were last sized for (null: size them again)
   #tick;
   #onMove;
   #onLeave;
@@ -416,15 +418,16 @@ class GalaxyView extends PIXI.Container {
     this.eventMode = 'none';
     this.grid = this.addChild(new PIXI.Graphics());
     this.gridLabels = this.addChild(new PIXI.Container());
-    this.regionDots = this.addChild(new PIXI.Container()); // the regions' dotted outlines
+    this.regionDots = this.addChild(particles()); // the regions' dotted outlines
     this.regionLabels = this.addChild(new PIXI.Container());
     this.sectorLines = this.addChild(new PIXI.Graphics()); // sectors some player knows (all, for a player)
     this.sectorLinesDim = this.addChild(new PIXI.Graphics()); // GM: sectors nobody knows
     this.sectorLabels = this.addChild(new PIXI.Container());
     this.routes = this.addChild(new PIXI.Graphics());
+    this.draftLine = this.addChild(new PIXI.Graphics()); // the route being drawn, over the others
     this.routeLabels = this.addChild(new PIXI.Container());
     this.glows = this.addChild(new PIXI.Container()); // halos of the systems that stand out most
-    this.dots = this.addChild(new PIXI.Container());
+    this.dots = this.addChild(particles()); // the systems' dots (see #dotsChanged)
     this.labels = this.addChild(new PIXI.Container());
     this.markerLayer = this.addChild(new PIXI.Container());
     this.ring = this.addChild(new PIXI.Graphics());
@@ -471,6 +474,23 @@ class GalaxyView extends PIXI.Container {
     this.glowTexture.destroy(true);
   }
 
+  /**
+   * Its bounds: the whole canvas. PIXI asks for them on every frame (the
+   * primary group has a filter and a mask), and would otherwise go through
+   * every dot, label and letter to work them out.
+   */
+  calculateBounds() {
+    this._bounds.clear();
+    const r = canvas.dimensions?.rect;
+    if (r) this._bounds.addFrame(this.transform, r.x, r.y, r.x + r.width, r.y + r.height);
+    this._bounds.updateID = this._boundsID;
+  }
+
+  /** The dots changed (place, size, tint, alpha): sent to the GPU again on the next frame. */
+  #dotsChanged() {
+    this.dots.onChildrenChange(0);
+  }
+
   /** What this client may see: GM everything; a player (or the GM viewing as one) what they know. */
   #viewer() {
     if (gmView()) {
@@ -482,30 +502,50 @@ class GalaxyView extends PIXI.Container {
     return { gm: false, levels: knowledgeOf(viewer()) };
   }
 
-  /** (Re)builds everything from the galaxy data. */
+  /**
+   * (Re)builds everything from the galaxy data. The systems still shown
+   * keep their dot and label (making and freeing thousands takes long).
+   */
   build() {
     if (this.destroyed) return;
     const all = galaxySystems();
     const viewer = this.#viewer();
     ensureFont(all, this.#extraNames());
-    this.dots.removeChildren().forEach((c) => c.destroy());
-    this.labels.removeChildren().forEach((c) => c.destroy({ children: true }));
-    this.#fading.clear();
+    const old = new Map(this.entries);
+    const first = !old.size;
     this.entries.clear();
     this.buckets.clear();
-    this.labelCount = 0;
     this.#card.dataset.id = ''; // its text is made again on the next hover
+    let added = false;
     for (const [id, sys] of Object.entries(all)) {
       const level = viewer.levels[id] ?? LEVELS.UNKNOWN;
       if (!viewer.gm && level < LEVELS.LOCATED) continue;
-      const dot = new PIXI.Sprite(this.dotTexture);
-      dot.anchor.set(0.5);
-      this.dots.addChild(dot);
       const important = isImportant(id, sys);
       const dim = viewer.gm && level < LEVELS.LOCATED ? 0.4 : 1; // GM: nobody knows it
-      const entry = { id, sys, dot, glow: null, weight: 0, dim, label: null, w: 0, level, important, tier: 2, r: 0, px: 0, py: 0, gx: 0, gy: 0, side: null, shown: false, fade: 0, base: 0 };
+      let entry = old.get(id);
+      if (entry) {
+        old.delete(id);
+        Object.assign(entry, { sys, dim, level, important });
+        // Renamed, or the fonts were rebuilt: its label is made again when shown.
+        if (entry.label && !labelReusable(entry.label, sys.n)) this.#dropLabel(entry);
+      } else {
+        const dot = this.dots.addChild(new PIXI.Sprite(this.dotTexture));
+        dot.anchor.set(0.5);
+        entry = { id, sys, dot, glow: null, weight: 0, dim, label: null, w: 0, level, important, tier: 2, r: 0, px: 0, py: 0, gx: 0, gy: 0, side: null, shown: false, fade: 0, base: 0 };
+        added = true;
+      }
       this.entries.set(id, entry);
       this.#place(entry, sys.x, sys.y);
+    }
+    // No longer shown.
+    for (const entry of old.values()) {
+      this.#dropLabel(entry);
+      entry.dot.destroy();
+    }
+    // New dots in the order of the systems, as a first build draws them.
+    if (added && !first) {
+      const at = new Map([...this.entries.values()].map((e, i) => [e.dot, i]));
+      this.dots.children.sort((a, b) => at.get(a) - at.get(b));
     }
     this.#weigh();
     this.#loadPopulations();
@@ -526,6 +566,9 @@ class GalaxyView extends PIXI.Container {
   #weigh() {
     const kinds = this.#routeKinds();
     this.glows.removeChildren().forEach((c) => c.destroy());
+    // Weights size the dots: sized again on the next refresh.
+    this.#dotScale = null;
+    this.#dotsChanged();
     const white = foundry.utils.Color.from(0xffffff);
     for (const e of this.entries.values()) {
       const w = systemWeight(e.id, e.sys, kinds.get(e.id));
@@ -722,7 +765,7 @@ class GalaxyView extends PIXI.Container {
       }
       s.position.set(x, y);
       s.scale.set(size);
-      s.visible = true;
+      s.alpha = 1;
       n++;
     };
     for (const line of this.regionLines) {
@@ -737,8 +780,10 @@ class GalaxyView extends PIXI.Container {
         walked = (walked + len) % step;
       }
     }
-    for (let i = n; i < pool.length; i++) pool[i].visible = false;
+    // Particles show hidden sprites too: the unused ones are made clear.
+    for (let i = n; i < pool.length; i++) pool[i].alpha = 0;
     this.regionDots.alpha = REGION_DOT_ALPHA;
+    this.regionDots.onChildrenChange(0);
   }
 
   /* -------------------------------------------- */
@@ -760,9 +805,9 @@ class GalaxyView extends PIXI.Container {
   #buildSectors() {
     this.sectorLines.clear();
     this.sectorLinesDim.clear();
-    this.sectorLabels.removeChildren().forEach((c) => c.destroy({ children: true }));
+    const pool = labelPool(this.sectorLabels, 0.5, 0.5);
     this.sectorNames = [];
-    if (!game.settings.get(MODULE, 'showSectors')) return;
+    if (!game.settings.get(MODULE, 'showSectors')) return pool.done();
     const data = cachedSectors(galaxySystems());
     const gm = gmView();
     const known = gm ? knownByAnyPlayer('sectors') : knownSet(viewer(), 'sectors');
@@ -781,12 +826,13 @@ class GalaxyView extends PIXI.Container {
     }
     for (const [key, sec] of Object.entries(data.sectors)) {
       if (!shown(key)) continue;
-      const label = this.sectorLabels.addChild(makeLabel(sec.name, 0.5, 0.5));
+      const label = pool.take(sec.name);
       const p = toCanvas(sec.x, sec.y);
       label.position.set(p.x, p.y);
       label.visible = false;
       this.sectorNames.push({ label, key, dim: gm && !known[key], x: p.x, y: p.y, w: label.textWidth / FONT_SIZE, n: sec.n });
     }
+    pool.done();
     // Big sectors first when names compete for room.
     this.sectorNames.sort((a, b) => b.n - a.n);
   }
@@ -797,10 +843,13 @@ class GalaxyView extends PIXI.Container {
 
   /** The routes this user knows (the GM: all, dimmed where nobody knows them), and the one being drawn. */
   #buildRoutes() {
-    this.routeLabels.removeChildren().forEach((c) => c.destroy({ children: true }));
+    const pool = labelPool(this.routeLabels, 0.5, 1.1);
     this.#routeFading.clear();
     this.routeLines = [];
-    if (!game.settings.get(MODULE, 'showRoutes')) return;
+    if (!game.settings.get(MODULE, 'showRoutes')) {
+      pool.done();
+      return this.#strokeRoutes();
+    }
     const all = galaxySystems();
     const gm = gmView();
     const known = gm ? knownByAnyPlayer('routes') : knownSet(viewer(), 'routes');
@@ -819,7 +868,7 @@ class GalaxyView extends PIXI.Container {
       }
       const name = routeName(id, r);
       for (const spot of labelSpots(path, every, path.length > 2 ? SMOOTH_STEPS : 1)) {
-        const label = this.routeLabels.addChild(makeLabel(name, 0.5, 1.1));
+        const label = pool.take(name);
         label.position.set(spot.x, spot.y);
         label.rotation = spot.angle;
         label.visible = false;
@@ -829,6 +878,23 @@ class GalaxyView extends PIXI.Container {
       }
       this.routeLines.push(line);
     }
+    pool.done();
+    this.#strokeRoutes();
+  }
+
+  /**
+   * The route lines, each on a dark edge, the major routes over the lanes:
+   * drawn once, the graphics keep their widths on screen at any zoom.
+   */
+  #strokeRoutes() {
+    const g = this.routes.clear();
+    const order = { lane: 0, other: 1, major: 2 };
+    const lines = [...this.routeLines].sort((a, b) => order[a.kind] - order[b.kind]);
+    for (const line of lines) {
+      const casing = ROUTE_CASING.alpha[line.kind] * (line.dim ? 0.5 : 1);
+      strokeOnScreen(g, line.path, ROUTE_WIDTH[line.kind] + ROUTE_CASING.extra, ROUTE_CASING.color, casing);
+    }
+    for (const line of lines) strokeOnScreen(g, line.path, ROUTE_WIDTH[line.kind], line.color, line.dim ? 0.3 : ROUTE_ALPHA[line.kind]);
   }
 
   /** Shows the route being drawn (null: none). `draft`: {id?, sys: [ids], color, name}. */
@@ -846,23 +912,13 @@ class GalaxyView extends PIXI.Container {
    * in and out like them.
    */
   #drawRoutes(scale, sq, view, claimAll) {
-    const g = this.routes.clear();
-    const stroke = (path, width, color, alpha) => {
-      g.lineStyle({ width: width / scale, color, alpha, cap: PIXI.LINE_CAP.ROUND, join: PIXI.LINE_JOIN.ROUND });
-      g.moveTo(path[0][0], path[0][1]);
-      for (let i = 1; i < path.length; i++) g.lineTo(path[i][0], path[i][1]);
-    };
-    const order = { lane: 0, other: 1, major: 2 };
-    const lines = [...this.routeLines].sort((a, b) => order[a.kind] - order[b.kind]);
-    for (const line of lines) {
-      const casing = ROUTE_CASING.alpha[line.kind] * (line.dim ? 0.5 : 1);
-      stroke(line.path, ROUTE_WIDTH[line.kind] + ROUTE_CASING.extra, ROUTE_CASING.color, casing);
-    }
-    for (const line of lines) stroke(line.path, ROUTE_WIDTH[line.kind], line.color, line.dim ? 0.3 : ROUTE_ALPHA[line.kind]);
+    // The route being drawn changes as it is drawn: drawn on every refresh.
+    const g = this.draftLine;
     if (this.draft?.sys?.length) {
+      g.clear();
       const all = galaxySystems();
       const path = routePath(this.draft.sys, all);
-      if (path.length >= 2) stroke(path, ROUTE_WIDTH.major, this.draft.color ?? ROUTE_COLOR, 0.95);
+      if (path.length >= 2) strokeOnScreen(g, path, ROUTE_WIDTH.major, this.draft.color ?? ROUTE_COLOR, 0.95);
       g.lineStyle({ width: 2 / scale, color: 0xffffff, alpha: 0.9 });
       for (const id of this.draft.sys) {
         const s = all[id];
@@ -870,7 +926,7 @@ class GalaxyView extends PIXI.Container {
         const p = toCanvas(s.x, s.y);
         g.drawCircle(p.x, p.y, 7 / scale);
       }
-    }
+    } else if (g.geometry.graphicsData.length) g.clear();
     const show = sq >= ROUTE_LABEL_ZOOM;
     const k = (game.settings.get(MODULE, 'labelSize') * 0.8) / (FONT_SIZE * scale);
     for (const line of this.routeLines) {
@@ -965,6 +1021,7 @@ class GalaxyView extends PIXI.Container {
     entry.gx = x;
     entry.gy = y;
     entry.dot.position.set(p.x, p.y);
+    this.#dotsChanged();
     const key = cellKey(x, y);
     if (!this.buckets.has(key)) this.buckets.set(key, []);
     this.buckets.get(key).push(entry);
@@ -981,6 +1038,7 @@ class GalaxyView extends PIXI.Container {
     const entry = this.entries.get(id);
     if (!entry) return;
     entry.dot.position.set(px, py);
+    this.#dotsChanged();
     entry.glow?.position.set(px, py);
     if (entry.label) this.#placeLabel(entry);
     if (this.selected === id) this.#drawRing();
@@ -1045,23 +1103,34 @@ class GalaxyView extends PIXI.Container {
     // Zoomed out, the systems that matter stand out: bigger, glowing; the others small and faint.
     const near = clamp01((sq - DOT_ZOOM[0]) / (DOT_ZOOM[1] - DOT_ZOOM[0]));
     const glowAlpha = GLOW_ALPHA[0] + (GLOW_ALPHA[1] - GLOW_ALPHA[0]) * near;
+    const view = viewRect(80 / scale);
+    // Dots change size and strength with the zoom only (or when weighed).
+    const zoomed = scale !== this.#dotScale;
     for (const e of this.entries.values()) {
       const w = e.weight;
       const far = DOT_FAR[0] + (DOT_FAR[1] - DOT_FAR[0]) * w;
       const close = DOT_NEAR[0] + (DOT_NEAR[1] - DOT_NEAR[0]) * w;
       const k = far + (close - far) * near;
       e.r = (DOT_PX * grow * k) / scale; // core radius, canvas pixels
-      e.dot.scale.set((DOT_PX * grow * k) / (TEX_CORE * scale));
-      e.dot.alpha = e.dim * (w > 0 ? 1 : FAINT_ALPHA + (1 - FAINT_ALPHA) * near);
-      if (e.glow) {
-        e.glow.position.copyFrom(e.dot.position);
-        e.glow.scale.set((e.r * GLOW_SIZE) / GLOW_TEX);
-        e.glow.alpha = e.dim * glowAlpha * w;
+      if (zoomed) {
+        e.dot.scale.set((DOT_PX * grow * k) / (TEX_CORE * scale));
+        e.dot.alpha = e.dim * (w > 0 ? 1 : FAINT_ALPHA + (1 - FAINT_ALPHA) * near);
       }
+      if (!e.glow) continue;
+      // Glows out of view are neither drawn nor moved along by PIXI.
+      const seen = e.dot.x >= view.x0 && e.dot.x <= view.x1 && e.dot.y >= view.y0 && e.dot.y <= view.y1;
+      e.glow.visible = seen;
+      if (!seen) continue;
+      e.glow.position.copyFrom(e.dot.position);
+      e.glow.scale.set((e.r * GLOW_SIZE) / GLOW_TEX);
+      e.glow.alpha = e.dim * glowAlpha * w;
+    }
+    if (zoomed) {
+      this.#dotScale = scale;
+      this.#dotsChanged();
     }
     const labelPx = game.settings.get(MODULE, 'labelSize');
     const maxTier = TIER_ZOOM.reduce((tier, z, i) => (sq >= z ? i : tier), -1);
-    const view = viewRect(80 / scale);
     const inView = (e) => e.px >= view.x0 && e.px <= view.x1 && e.py >= view.y0 && e.py <= view.y1;
 
     // Label collisions on a coarse screen grid: cell -> the system holding it.
@@ -1108,7 +1177,7 @@ class GalaxyView extends PIXI.Container {
     const layout = (e, wanted) => {
       if (!wanted) return this.#fadeOut(e);
       if (!e.label) {
-        e.label = this.labels.addChild(makeLabel(e.sys.n, 0, 0.5));
+        e.label = this.#takeLabel(e.sys.n);
         e.label.children[1].tint = labelTint(e.weight);
         e.label.visible = false;
         e.w = e.label.textWidth / FONT_SIZE; // width per pixel of height
@@ -1183,16 +1252,58 @@ class GalaxyView extends PIXI.Container {
     else this.#hideLabel(e);
   }
 
-  /** A label fully gone: hidden, or freed when too many are kept. */
+  /** Takes an entry's label away at once (one is given again when shown). */
+  #dropLabel(e) {
+    this.#fading.delete(e);
+    if (!e.label) return;
+    this.#freeLabel(e.label);
+    e.label = null;
+    e.side = null;
+    e.shown = false;
+    e.fade = 0;
+    this.labelCount--;
+  }
+
+  /** A label fully gone: hidden, or handed back when too many are kept. */
   #hideLabel(e) {
     if (!e.label) return;
     e.side = null;
     e.fade = 0;
     if (this.labelCount > MAX_LABELS) {
-      e.label.destroy({ children: true });
+      this.#freeLabel(e.label);
       e.label = null;
       this.labelCount--;
     } else e.label.visible = false;
+  }
+
+  /**
+   * Keeps a label no system holds for the next one that needs one: freeing
+   * it would cost more (PIXI goes through every label's listeners on the
+   * font for each one freed).
+   */
+  #freeLabel(label) {
+    label.visible = false;
+    if (label.fontVersion === fontVersion) this.freeLabels.push(label);
+    else label.destroy({ children: true });
+  }
+
+  /** A system label reading `text`: a free one renamed, else a new one. */
+  #takeLabel(text) {
+    let label;
+    while ((label = this.freeLabels.pop())) {
+      if (label.fontVersion === fontVersion && !label.destroyed) break;
+      if (!label.destroyed) label.destroy({ children: true });
+    }
+    if (!label) return this.labels.addChild(makeLabel(text, 0, 0.5));
+    for (const part of label.children) {
+      part.text = text;
+      part.anchor.set(0, 0.5);
+    }
+    label.textWidth = label.children[1].textWidth;
+    label.labelText = text;
+    label.alpha = 1;
+    label.scale.set(1);
+    return label;
   }
 
   /** Beside its dot, on its side. */
@@ -1257,10 +1368,10 @@ class GalaxyView extends PIXI.Container {
       const b = toCanvas(GRID.col1, r);
       g.moveTo(a.x, a.y).lineTo(b.x, b.y);
     }
-    this.gridLabels.removeChildren().forEach((c) => c.destroy({ children: true }));
+    const pool = labelPool(this.gridLabels, 0.5, 0.5);
     const add = (text, x, y) => {
       const p = toCanvas(x, y);
-      const label = this.gridLabels.addChild(makeLabel(text, 0.5, 0.5));
+      const label = pool.take(text);
       label.alpha = 0.55;
       label.position.set(p.x, p.y);
     };
@@ -1273,6 +1384,7 @@ class GalaxyView extends PIXI.Container {
       add(String(r + 1), GRID.col0 - 0.3, r + 0.5);
       add(String(r + 1), GRID.col1 + 0.3, r + 0.5);
     }
+    pool.done();
   }
 
   #drawRing() {
@@ -1401,6 +1513,7 @@ class GalaxyView extends PIXI.Container {
 /* -------------------------------------------- */
 
 let fontChars = '';
+let fontVersion = 0; // counts the label fonts' rebuilds: labels made before can't be reused
 /** Letters always in the fonts: ASCII, French and other Latin-1 letters, typographic marks. */
 const BASE_CHARS = (() => {
   const chars = [];
@@ -1443,6 +1556,7 @@ function ensureFont(all, extra = []) {
     if (PIXI.BitmapFont.available[name]) PIXI.BitmapFont.uninstall(name);
     PIXI.BitmapFont.from(name, style, { chars: [...chars], resolution: 2, padding: 8 });
   }
+  fontVersion++;
   return true;
 }
 
@@ -1454,7 +1568,60 @@ function makeLabel(text, anchorX, anchorY) {
     part.anchor.set(anchorX, anchorY);
   }
   label.textWidth = label.children[1].textWidth;
+  label.labelText = text;
+  label.fontVersion = fontVersion;
   return label;
+}
+
+/**
+ * A container for thousands of sprites of one texture (dots): drawn in one
+ * go, its sprites' position, size, tint and alpha sent to the GPU only after
+ * `onChildrenChange(0)` (call it when they change). It shows every sprite,
+ * hidden or not: hide one with alpha 0.
+ */
+function particles() {
+  return new PIXI.ParticleContainer(8192, { vertices: false, position: false, rotation: false, uvs: false, tint: false }, 16384, true);
+}
+
+/** Strokes `path` ([[x, y]]) on `g`, `width` screen pixels wide whatever the zoom. */
+function strokeOnScreen(g, path, width, color, alpha) {
+  g.lineStyle({ width, color, alpha, cap: PIXI.LINE_CAP.ROUND, join: PIXI.LINE_JOIN.ROUND, scaleMode: PIXI.smooth.LINE_SCALE_MODE.NONE });
+  g.moveTo(path[0][0], path[0][1]);
+  for (let i = 1; i < path.length; i++) g.lineTo(path[i][0], path[i][1]);
+}
+
+/** Can `label` show `text` as it is (same text, fonts not rebuilt since)? */
+const labelReusable = (label, text) => label.labelText === text && label.fontVersion === fontVersion;
+
+/**
+ * Takes the labels out of `container` to put them back where a name is the
+ * same: making and freeing labels is what takes time when a layer is built
+ * again. take(text) gives a label (kept or new) back in the container; done()
+ * frees the ones not taken.
+ */
+function labelPool(container, anchorX, anchorY) {
+  const spare = new Map(); // text -> [label]
+  for (const label of container.removeChildren()) {
+    if (label.fontVersion !== fontVersion || label.anchorX !== anchorX || label.anchorY !== anchorY) {
+      label.destroy({ children: true });
+      continue;
+    }
+    if (!spare.has(label.labelText)) spare.set(label.labelText, []);
+    spare.get(label.labelText).push(label);
+  }
+  return {
+    take(text) {
+      const label = spare.get(text)?.pop() ?? Object.assign(makeLabel(text, anchorX, anchorY), { anchorX, anchorY });
+      label.rotation = 0;
+      label.alpha = 1;
+      label.scale.set(1);
+      label.visible = true;
+      return container.addChild(label);
+    },
+    done() {
+      for (const list of spare.values()) for (const label of list) label.destroy({ children: true });
+    },
+  };
 }
 
 /**

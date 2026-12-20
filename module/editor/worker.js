@@ -2,7 +2,8 @@
 //
 // Messages: {type: 'init', module} once, then {id, op, args}; answers
 // {id, ok, result} or {id, ok: false, error}. Images come back as
-// ImageBitmaps (transferred), export sprites as Float32Arrays.
+// ImageBitmaps (transferred), export sprites as Float32Arrays, finished
+// exports as encoded Blobs or raw RGBA.
 
 import init, * as core from '../wasm/spacegen.js';
 
@@ -19,6 +20,15 @@ async function bitmap(img) {
   return [{ bitmap: bmp, width, height }, [bmp]];
 }
 
+/** A FloatImage moved out, its pixels transferred. */
+function floats(f) {
+  const width = f.width;
+  const height = f.height;
+  const data = f.take();
+  f.free();
+  return [{ width, height, data }, [data.buffer]];
+}
+
 async function handle(op, a) {
   switch (op) {
     case 'body':
@@ -27,13 +37,13 @@ async function handle(op, a) {
       return bitmap(core.render_backdrop(a.config, a.width, a.height));
     case 'belt':
       return bitmap(core.render_belt_library(a.belt, a.lighting, a.libPx));
-    case 'job': {
-      const f = core.render_job(a.config, a.index);
-      const width = f.width;
-      const height = f.height;
-      const data = f.take();
-      f.free();
-      return [{ width, height, data }, [data.buffer]];
+    case 'job':
+      return floats(core.render_job(a.config, a.index));
+    case 'rock':
+      return floats(core.render_rock(a.config, a.belt, a.variant));
+    case 'populations': {
+      const pops = core.galaxy_populations(a.jobs);
+      return [pops, [pops.buffer]];
     }
     case 'compose-begin':
       composer?.free();
@@ -42,8 +52,10 @@ async function handle(op, a) {
     case 'compose-add':
       composer.add(a.index, a.width, a.height, a.data);
       return [null, []];
+    case 'compose-rock':
+      composer.add_rock(a.belt, a.variant, a.width, a.height, a.data);
+      return [null, []];
     case 'compose-finish': {
-      // Raw pixels: the page draws text over them with its own fonts, then encodes.
       const img = composer.finish(a.font ? new Uint8Array(a.font) : undefined);
       const warnings = JSON.parse(composer.warnings());
       composer.free();
@@ -52,6 +64,14 @@ async function handle(op, a) {
       const height = img.height;
       const data = img.take();
       img.free();
+      // Encoded here when asked ({type, quality}); else raw pixels: the page
+      // draws text over them with its own fonts, then encodes.
+      if (a.encode && typeof OffscreenCanvas !== 'undefined') {
+        const canvas = new OffscreenCanvas(width, height);
+        canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.length), width, height), 0, 0);
+        const blob = await canvas.convertToBlob(a.encode);
+        return [{ blob, width, height, warnings }, []];
+      }
       return [{ data, width, height, warnings }, [data.buffer]];
     }
     default:

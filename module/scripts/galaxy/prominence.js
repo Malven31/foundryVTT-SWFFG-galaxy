@@ -5,7 +5,7 @@
 // A system's population is its most populated body's: from its page once
 // frozen (the GM's edits included), else generated from its seed like the
 // system window does. Generating takes about half a millisecond a system, so
-// it runs in the background, a little at a time, and is kept in this
+// it runs in the render workers, in the background, and is kept in this
 // browser's storage until the system's generator input changes.
 
 import { MODULE } from '../constants.js';
@@ -106,32 +106,50 @@ async function run(ids) {
     if (populations.get(id) !== pop) moved = true;
     populations.set(id, pop);
   };
+  const todo = []; // {id, h, canon}: to generate
   let slice = performance.now();
   for (const id of ids) {
     if (frozen.has(id)) {
       set(id, topPopulation(frozen.get(id)));
       continue;
     }
-    const canon = canonOf(id);
-    if (!canon) continue;
-    const h = hash(JSON.stringify(canon));
-    const kept = cache[id];
-    if (kept?.[0] === h) {
-      set(id, kept[1]);
-      continue;
-    }
     if (performance.now() - slice > SLICE_MS) {
       await new Promise((resolve) => setTimeout(resolve, 0));
       slice = performance.now();
     }
+    const canon = canonOf(id);
+    if (!canon) continue;
+    const h = hash(JSON.stringify(canon));
+    const kept = cache[id];
+    if (kept?.[0] === h) set(id, kept[1]);
+    else todo.push({ id, h, canon });
+  }
+  const keep = (t, pop) => {
+    cache[t.id] = [t.h, pop];
+    set(t.id, pop);
+    generated++;
+  };
+  let pops = null;
+  if (todo.length) {
     try {
-      const { data } = eng.galaxySystem(seedOf(id), canon);
-      const pop = topPopulation(data);
-      cache[id] = [h, pop];
-      set(id, pop);
-      generated++;
+      // In the render workers, all at once.
+      pops = await eng.galaxyPopulations(todo.map((t) => [seedOf(t.id), t.canon]));
     } catch (e) {
-      console.warn(`${MODULE} | population of ${id} not generated:`, e);
+      console.warn(`${MODULE} | populations not generated in the workers, now here:`, e);
+    }
+  }
+  if (pops) todo.forEach((t, i) => keep(t, pops[i]));
+  else {
+    for (const t of todo) {
+      if (performance.now() - slice > SLICE_MS) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        slice = performance.now();
+      }
+      try {
+        keep(t, topPopulation(eng.galaxySystem(seedOf(t.id), t.canon).data));
+      } catch (e) {
+        console.warn(`${MODULE} | population of ${t.id} not generated:`, e);
+      }
     }
   }
   if (generated) writeCache(version, cache);
