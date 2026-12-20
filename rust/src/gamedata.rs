@@ -212,15 +212,20 @@ pub fn imperial_presence(rng: &mut Rng, canon: &Canon, max_pop: u8, valuable: bo
 }
 
 /// The lore's people and nature of a world (before politics, which follow
-/// from them).
-fn lore_nature(d: &mut BodyData, lore: &Lore) {
+/// from them). A world the lore empties or settles gets its people anew,
+/// unless the lore names them.
+fn lore_nature(rng: &mut Rng, d: &mut BodyData, lore: &Lore, region: &str) {
     let set = |field: &mut Option<String>, v: &Option<String>| {
         if v.is_some() {
             field.clone_from(v);
         }
     };
     if let Some(p) = lore.population {
-        d.population = Some(p.min(MAX_POPULATION));
+        let p = p.min(MAX_POPULATION);
+        if lore.species.is_none() && (p == 0) != (d.population.unwrap_or(0) == 0) {
+            d.species = s(species(rng, p, region));
+        }
+        d.population = Some(p);
     }
     set(&mut d.species, &lore.species);
     set(&mut d.climate, &lore.climate);
@@ -247,27 +252,55 @@ fn lore_politics(d: &mut BodyData, lore: &Lore) {
 }
 
 /// A planet and its moons. `home`: the canon of the system for its main
-/// world, whose moons are never more populated than it, unless it is a
-/// giant (Yavin and its fourth moon) or they are famous (Nar Shaddaa).
+/// world. Its moons are never more populated than it, except famous moons
+/// (Nar Shaddaa). Around a giant main world the moons may be the settled
+/// ones. When the lore gives a population, of the main world or of famous
+/// moons (Yavin 4, the Forest Moon of Endor), no other moon, famous or not,
+/// outnumbers the largest of them (Kef Bir). When the system is named after
+/// a moon (Jedha around NaJedha), the main planet is no more populated than
+/// that moon.
 fn planet(rng: &mut Rng, p: &PlanetEntry, kelvin: f32, region: &str, home: Option<&Canon>, cap: u8) -> BodyData {
-    let mut d = world(rng, &p.look, kelvin, region, false, home, home.is_some(), cap);
     let lore = home.and_then(|c| c.lore.as_ref());
+    let moon_lore = |name: &str| lore.and_then(|l| l.moons.get(name));
+    let named_after = home.and_then(|c| moon_lore(c.name.trim())?.population);
+    let mut d = world(rng, &p.look, kelvin, region, false, home, home.is_some(), named_after.map_or(cap, |n| cap.min(n)));
     if let Some(l) = lore {
-        lore_nature(&mut d, l);
+        lore_nature(rng, &mut d, l, region);
     }
-    let moon_cap = if home.is_some() && !p.look.kind.is_giant() { d.population.unwrap_or(0) } else { cap };
     let famous = home.map(|c| canon::famous_moons(&c.name)).unwrap_or_default();
+    let is_famous = |name: &str| famous.iter().any(|f| f.name == name);
+    // Famous moons the lore counts first: they set the others' bound.
+    let mut moons: Vec<Option<BodyData>> = vec![None; p.moons.len()];
+    for (slot, m) in moons.iter_mut().zip(&p.moons) {
+        if let Some(ml) = moon_lore(&m.name).filter(|ml| is_famous(&m.name) && ml.population.is_some()) {
+            let mut md = world(rng, &m.look, kelvin, region, true, None, true, cap);
+            md.famous = true;
+            lore_nature(rng, &mut md, ml, region);
+            *slot = Some(md);
+        }
+    }
+    let counted = lore.is_some_and(|l| l.population.is_some()) || moons.iter().any(Option::is_some);
+    let bound = moons.iter().flatten().chain([&d]).filter_map(|b| b.population).max().unwrap_or(0);
+    let moon_cap = match home {
+        Some(_) if !p.look.kind.is_giant() => d.population.unwrap_or(0),
+        Some(_) if counted => bound,
+        _ => cap,
+    };
+    let famous_cap = if counted { bound } else { cap };
     d.moons = p
         .moons
         .iter()
-        .map(|m| {
-            let is_famous = famous.iter().any(|f| f.name == m.name);
-            let mut md = world(rng, &m.look, kelvin, region, true, None, is_famous, if is_famous { cap } else { moon_cap });
-            md.famous = is_famous;
-            if let Some(ml) = lore.and_then(|l| l.moons.get(&m.name)) {
-                lore_nature(&mut md, ml);
-            }
-            md
+        .zip(moons)
+        .map(|(m, done)| {
+            done.unwrap_or_else(|| {
+                let famous = is_famous(&m.name);
+                let mut md = world(rng, &m.look, kelvin, region, true, None, famous, if famous { famous_cap } else { moon_cap });
+                md.famous = famous;
+                if let Some(ml) = moon_lore(&m.name) {
+                    lore_nature(rng, &mut md, ml, region);
+                }
+                md
+            })
         })
         .collect();
     d
@@ -438,7 +471,7 @@ fn population(rng: &mut Rng, kind: PlanetKind, lights: f32, region: &str, home: 
     if matches!(region, "deep" | "core" | "colonies") && (3..MAX_POPULATION).contains(&pop) && rng.chance(0.3) {
         pop += 1;
     }
-    if matches!(region, "wild" | "unknown") && pop >= 3 && pop < MAX_POPULATION && rng.chance(0.4) {
+    if matches!(region, "wild" | "unknown") && (3..MAX_POPULATION).contains(&pop) && rng.chance(0.4) {
         pop -= 1;
     }
     pop
@@ -763,6 +796,30 @@ mod tests {
             let j = p.moons.iter().position(|m| m.name == "Forest Moon of Endor").unwrap();
             assert_eq!(d.bodies[h].moons[j].population, Some(7));
             assert_eq!(d.bodies[h].moons[j].species.as_deref(), Some("natives"));
+        }
+    }
+
+    #[test]
+    fn the_famous_world_is_the_most_populated() {
+        let moon = |name: &str, population| (name.to_string(), Lore { population: Some(population), ..Lore::default() });
+        // (system, region, lore of the main world, the bound)
+        let cases = [
+            ("Endor", "outer", Lore { moons: [moon("Forest Moon of Endor", 7)].into(), ..Lore::default() }, 7),
+            ("Yavin", "outer", Lore { population: Some(0), moons: [moon("Yavin 4", 3)].into(), ..Lore::default() }, 3),
+            ("Jedha", "mid", Lore { moons: [moon("Jedha", 7)].into(), ..Lore::default() }, 7),
+        ];
+        for seed in 0..60 {
+            for (name, region, lore, bound) in &cases {
+                let c = Canon { lore: Some(lore.clone()), ..canon(name, region) };
+                let d = game_data(&system_config(seed, &c), &c, seed);
+                let all: Vec<u8> = d.bodies.iter().flat_map(|b| std::iter::once(b).chain(&b.moons)).map(|b| b.population.unwrap()).collect();
+                assert_eq!(all.iter().max(), Some(bound), "{name} (seed {seed}): {all:?}");
+            }
+            // A world the lore empties has no people left.
+            let c = Canon { lore: Some(Lore { population: Some(0), ..Lore::default() }), ..canon("Dagobah", "outer") };
+            let d = game_data(&system_config(seed, &c), &c, seed);
+            let home = &d.bodies[d.home.unwrap()];
+            assert_eq!((home.species.as_deref(), home.government.as_deref()), (Some("none"), Some("none")));
         }
     }
 

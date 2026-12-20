@@ -1,0 +1,2458 @@
+{
+ "about": "What the films, series, books and sourcebooks say of famous worlds, in the Galactic Civil War (about 0-4 ABY): facts from Wookieepedia (canon first, then Legends) and the FFG sourcebooks it cites. By system ID; each value replaces the generated one (rust/src/canon.rs, Lore). population: order of magnitude of the number of inhabitants (0 none, 3 thousands, 6 millions, 9 billions, 12 a trillion or more). moons: famous moons by name.",
+ "systems": {
+  "aargau": {
+   "population": 9,
+   "species": "humans",
+   "government": "corporate",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "independent",
+   "resources": [
+    "rare_metals"
+   ],
+   "features": [
+    "trade_hub"
+   ],
+   "day": 24,
+   "year": 364
+  },
+  "abregado": {
+   "population": 7,
+   "species": "natives",
+   "government": "planetary",
+   "spaceport": "standard",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "lakes",
+    "rivers"
+   ],
+   "resources": [
+    "manufacturing"
+   ],
+   "features": [
+    "smugglers_den"
+   ],
+   "imperial": 1,
+   "day": 23,
+   "year": 349
+  },
+  "ahch-to": {
+   "species": "natives",
+   "spaceport": "none",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "faction": "unclaimed",
+   "terrain": [
+    "oceans",
+    "islands"
+   ],
+   "features": [
+    "ancient_ruins"
+   ],
+   "imperial": 0
+  },
+  "ajan-kloss": {
+   "spaceport": "none",
+   "climate": "tropical",
+   "atmosphere": "breathable",
+   "faction": "unclaimed",
+   "terrain": [
+    "jungles",
+    "valleys",
+    "canyons",
+    "oceans"
+   ],
+   "imperial": 0
+  },
+  "alderaan": {
+   "population": 9,
+   "species": "humans",
+   "government": "planetary",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "forests",
+    "mountains",
+    "plains",
+    "grasslands",
+    "seas"
+   ],
+   "imperial": 1,
+   "day": 18,
+   "year": 364
+  },
+  "anaxes": {
+   "population": 8,
+   "species": "humans",
+   "government": "planetary",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "plains",
+    "forests",
+    "mountains",
+    "cityscape"
+   ],
+   "features": [
+    "imperial_garrison"
+   ],
+   "imperial": 3,
+   "day": 26,
+   "year": 352
+  },
+  "ando": {
+   "population": 5,
+   "species": "natives",
+   "government": "imperial",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "oceans",
+    "swamps"
+   ],
+   "imperial": 2
+  },
+  "atollon": {
+   "population": 0,
+   "government": "none",
+   "spaceport": "none",
+   "climate": "arid",
+   "atmosphere": "breathable",
+   "faction": "unclaimed",
+   "terrain": [
+    "deserts",
+    "mesas",
+    "rocky_wastes"
+   ],
+   "features": [
+    "abandoned_outpost"
+   ],
+   "imperial": 0,
+   "kind": "desert",
+   "day": 29.5,
+   "year": 505
+  },
+  "balmorra": {
+   "government": "imperial",
+   "spaceport": "standard",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "mountains",
+    "canyons",
+    "plains",
+    "industrial_zones",
+    "cityscape"
+   ],
+   "resources": [
+    "manufacturing"
+   ],
+   "imperial": 2,
+   "kind": "industrial",
+   "day": 47,
+   "year": 554
+  },
+  "batuu": {
+   "species": "mixed",
+   "spaceport": "limited",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "terrain": [
+    "forests",
+    "mountains",
+    "sinkholes"
+   ],
+   "features": [
+    "smugglers_den",
+    "trade_hub"
+   ],
+   "day": 24,
+   "year": 365
+  },
+  "bespin": {
+   "population": 6,
+   "species": "humans",
+   "government": "planetary",
+   "spaceport": "standard",
+   "climate": "gas_giant",
+   "atmosphere": "gas",
+   "gravity": "standard",
+   "faction": "independent",
+   "terrain": [
+    "gas"
+   ],
+   "resources": [
+    "gases"
+   ],
+   "features": [
+    "mining_colony"
+   ],
+   "imperial": 0,
+   "day": 12,
+   "year": 5110
+  },
+  "bogano": {
+   "spaceport": "none",
+   "atmosphere": "breathable",
+   "faction": "unclaimed",
+   "terrain": [
+    "mesas",
+    "swamps",
+    "sinkholes",
+    "canyons"
+   ],
+   "features": [
+    "ancient_ruins",
+    "abandoned_outpost"
+   ],
+   "imperial": 0
+  },
+  "bonadan": {
+   "population": 10,
+   "species": "humans",
+   "government": "corporate",
+   "spaceport": "stellar",
+   "climate": "toxic",
+   "faction": "independent",
+   "terrain": [
+    "industrial_zones",
+    "rocky_wastes"
+   ],
+   "resources": [
+    "ores",
+    "manufacturing"
+   ],
+   "features": [
+    "trade_hub",
+    "shipyard"
+   ],
+   "imperial": 1,
+   "kind": "industrial",
+   "day": 44,
+   "year": 259
+  },
+  "bothawui": {
+   "population": 9,
+   "species": "natives",
+   "government": "planetary",
+   "spaceport": "stellar",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "plains",
+    "mountains",
+    "forests",
+    "cityscape",
+    "oceans"
+   ],
+   "resources": [
+    "manufacturing"
+   ],
+   "features": [
+    "rebel_cell",
+    "trade_hub"
+   ],
+   "imperial": 1,
+   "day": 27,
+   "year": 351
+  },
+  "bracca": {
+   "government": "corporate",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "industrial_zones",
+    "plains"
+   ],
+   "features": [
+    "wreck_field"
+   ],
+   "imperial": 1,
+   "kind": "industrial"
+  },
+  "brentaal": {
+   "population": 10,
+   "species": "humans",
+   "government": "planetary",
+   "spaceport": "stellar",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "cityscape",
+    "mountains",
+    "oceans",
+    "ice_fields"
+   ],
+   "features": [
+    "trade_hub"
+   ],
+   "imperial": 1,
+   "day": 23,
+   "year": 342
+  },
+  "byss": {
+   "population": 10,
+   "species": "humans",
+   "government": "imperial",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "oceans",
+    "grasslands"
+   ],
+   "features": [
+    "imperial_garrison"
+   ],
+   "imperial": 3,
+   "day": 31,
+   "year": 207
+  },
+  "cantonica": {
+   "population": 5,
+   "species": "mixed",
+   "government": "corporate",
+   "climate": "arid",
+   "atmosphere": "breathable",
+   "faction": "independent",
+   "terrain": [
+    "deserts",
+    "mountains",
+    "seas"
+   ],
+   "kind": "desert",
+   "year": 206
+  },
+  "carida": {
+   "population": 7,
+   "species": "natives",
+   "government": "military",
+   "spaceport": "standard",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "heavy",
+   "faction": "empire",
+   "terrain": [
+    "mountains",
+    "forests",
+    "deserts",
+    "glaciers",
+    "jungles",
+    "tundra"
+   ],
+   "resources": [
+    "manufacturing"
+   ],
+   "features": [
+    "imperial_garrison"
+   ],
+   "imperial": 3,
+   "day": 25,
+   "year": 357
+  },
+  "castell": {
+   "species": "natives",
+   "government": "imperial",
+   "faction": "empire",
+   "terrain": [
+    "cityscape",
+    "industrial_zones"
+   ],
+   "resources": [
+    "manufacturing"
+   ],
+   "features": [
+    "shipyard",
+    "imperial_garrison"
+   ],
+   "imperial": 3
+  },
+  "cato-neimoidia": {
+   "population": 6,
+   "species": "natives",
+   "government": "imperial",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "canyons",
+    "grasslands",
+    "forests",
+    "mountains",
+    "oceans"
+   ],
+   "features": [
+    "imperial_garrison"
+   ],
+   "imperial": 2,
+   "day": 25,
+   "year": 278
+  },
+  "cerea": {
+   "population": 8,
+   "species": "natives",
+   "government": "planetary",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "terrain": [
+    "forests",
+    "grasslands"
+   ],
+   "resources": [
+    "food"
+   ],
+   "day": 27,
+   "year": 386
+  },
+  "champala": {
+   "population": 9,
+   "species": "natives",
+   "government": "imperial",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "oceans",
+    "seas",
+    "jungles"
+   ],
+   "imperial": 2,
+   "kind": "ocean",
+   "day": 27,
+   "year": 318
+  },
+  "chandrila": {
+   "population": 9,
+   "species": "humans",
+   "government": "planetary",
+   "spaceport": "stellar",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "grasslands",
+    "plains",
+    "forests",
+    "seas",
+    "lakes",
+    "islands"
+   ],
+   "resources": [
+    "food",
+    "water"
+   ],
+   "features": [
+    "rebel_cell"
+   ],
+   "imperial": 1,
+   "day": 20,
+   "year": 368
+  },
+  "christophsis": {
+   "population": 10,
+   "species": "humans",
+   "government": "imperial",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "crystal_fields",
+    "cityscape"
+   ],
+   "resources": [
+    "crystals"
+   ],
+   "imperial": 2
+  },
+  "clakdor": {
+   "population": 9,
+   "species": "natives",
+   "climate": "temperate",
+   "atmosphere": "thin",
+   "faction": "empire",
+   "terrain": [
+    "mountains",
+    "jungles",
+    "swamps",
+    "cityscape"
+   ],
+   "day": 26,
+   "year": 647
+  },
+  "commenor": {
+   "species": "humans",
+   "government": "imperial",
+   "spaceport": "stellar",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "cityscape",
+    "mountains",
+    "oceans",
+    "deserts",
+    "canyons"
+   ],
+   "features": [
+    "trade_hub",
+    "rebel_cell"
+   ],
+   "imperial": 2
+  },
+  "concord-dawn": {
+   "species": "humans",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "deserts",
+    "forests",
+    "jungles",
+    "plains"
+   ],
+   "resources": [
+    "food"
+   ],
+   "imperial": 1
+  },
+  "corellia": {
+   "population": 9,
+   "species": "humans",
+   "government": "imperial",
+   "spaceport": "imperial",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "oceans",
+    "forests",
+    "jungles",
+    "plains",
+    "islands",
+    "cityscape"
+   ],
+   "resources": [
+    "manufacturing",
+    "food"
+   ],
+   "features": [
+    "shipyard",
+    "trade_hub"
+   ],
+   "imperial": 2,
+   "day": 25,
+   "year": 329
+  },
+  "corulag": {
+   "population": 10,
+   "species": "humans",
+   "government": "imperial",
+   "spaceport": "stellar",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "cityscape",
+    "oceans",
+    "plains",
+    "forests"
+   ],
+   "resources": [
+    "manufacturing",
+    "food"
+   ],
+   "features": [
+    "imperial_garrison",
+    "research_station"
+   ],
+   "imperial": 3,
+   "day": 25,
+   "year": 371
+  },
+  "coruscant": {
+   "population": 12,
+   "species": "humans",
+   "government": "imperial",
+   "spaceport": "imperial",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "cityscape",
+    "industrial_zones",
+    "mountains"
+   ],
+   "resources": [
+    "manufacturing"
+   ],
+   "features": [
+    "trade_hub",
+    "imperial_garrison"
+   ],
+   "imperial": 3,
+   "day": 24,
+   "year": 365
+  },
+  "crait": {
+   "population": 0,
+   "government": "none",
+   "spaceport": "none",
+   "atmosphere": "breathable",
+   "faction": "unclaimed",
+   "terrain": [
+    "salt_flats",
+    "mountains"
+   ],
+   "resources": [
+    "ores"
+   ],
+   "features": [
+    "abandoned_outpost"
+   ],
+   "imperial": 0,
+   "day": 27,
+   "year": 525
+  },
+  "csilla": {
+   "population": 7,
+   "species": "natives",
+   "government": "planetary",
+   "climate": "frozen",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "independent",
+   "terrain": [
+    "glaciers",
+    "ice_fields"
+   ],
+   "imperial": 0,
+   "kind": "ice",
+   "day": 25,
+   "year": 462
+  },
+  "dagobah": {
+   "population": 0,
+   "government": "none",
+   "spaceport": "none",
+   "climate": "tropical",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "unclaimed",
+   "terrain": [
+    "swamps",
+    "jungles"
+   ],
+   "resources": [
+    "exotic_life"
+   ],
+   "features": [
+    "natural_wonder"
+   ],
+   "imperial": 0,
+   "day": 23,
+   "year": 341
+  },
+  "dantooine": {
+   "population": 5,
+   "species": "mixed",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "terrain": [
+    "grasslands",
+    "plains",
+    "forests",
+    "lakes",
+    "rivers",
+    "mountains"
+   ],
+   "resources": [
+    "food"
+   ],
+   "features": [
+    "abandoned_outpost",
+    "ancient_ruins"
+   ],
+   "imperial": 1,
+   "day": 25,
+   "year": 378
+  },
+  "dathomir": {
+   "population": 3,
+   "species": "humans",
+   "government": "tribal",
+   "spaceport": "landing_field",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "light",
+   "faction": "unclaimed",
+   "terrain": [
+    "forests",
+    "swamps",
+    "rocky_wastes",
+    "mountains",
+    "canyons",
+    "rivers"
+   ],
+   "resources": [
+    "ores",
+    "exotic_life"
+   ],
+   "features": [
+    "ancient_ruins"
+   ],
+   "imperial": 0,
+   "day": 24,
+   "year": 491
+  },
+  "denon": {
+   "population": 11,
+   "species": "humans",
+   "spaceport": "imperial",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "cityscape"
+   ],
+   "imperial": 2,
+   "kind": "city"
+  },
+  "devaron": {
+   "population": 7,
+   "species": "natives",
+   "government": "imperial",
+   "spaceport": "standard",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "mountains",
+    "valleys",
+    "jungles",
+    "rivers",
+    "lakes"
+   ],
+   "features": [
+    "ancient_ruins"
+   ],
+   "imperial": 1,
+   "day": 19,
+   "year": 298
+  },
+  "dorin": {
+   "population": 8,
+   "species": "natives",
+   "government": "planetary",
+   "climate": "temperate",
+   "atmosphere": "thin",
+   "faction": "empire",
+   "imperial": 1,
+   "day": 22,
+   "year": 409
+  },
+  "dromund-kaas": {
+   "population": 4,
+   "species": "humans",
+   "climate": "tropical",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "swamps",
+    "oceans"
+   ],
+   "features": [
+    "ancient_ruins"
+   ],
+   "imperial": 1,
+   "day": 24,
+   "year": 312
+  },
+  "duro": {
+   "population": 9,
+   "species": "natives",
+   "government": "imperial",
+   "spaceport": "stellar",
+   "climate": "toxic",
+   "atmosphere": "toxic",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "industrial_zones",
+    "rocky_wastes"
+   ],
+   "resources": [
+    "manufacturing"
+   ],
+   "features": [
+    "shipyard"
+   ],
+   "imperial": 3,
+   "kind": "toxic",
+   "day": 33,
+   "year": 420
+  },
+  "eadu": {
+   "population": 6,
+   "climate": "stormy",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "mountains",
+    "rocky_wastes"
+   ],
+   "features": [
+    "research_station"
+   ],
+   "imperial": 2,
+   "kind": "storm"
+  },
+  "endor": {
+   "spaceport": "none",
+   "climate": "gas_giant",
+   "atmosphere": "gas",
+   "faction": "empire",
+   "terrain": [
+    "gas"
+   ],
+   "imperial": 3,
+   "moons": {
+    "Forest Moon of Endor": {
+     "population": 7,
+     "species": "natives",
+     "government": "tribal",
+     "spaceport": "landing_field",
+     "climate": "temperate",
+     "atmosphere": "breathable",
+     "terrain": [
+      "forests",
+      "grasslands",
+      "mountains",
+      "lakes"
+     ],
+     "resources": [
+      "timber",
+      "exotic_life"
+     ],
+     "features": [
+      "imperial_garrison",
+      "research_station"
+     ]
+    }
+   }
+  },
+  "eriadu": {
+   "population": 10,
+   "species": "humans",
+   "government": "planetary",
+   "spaceport": "stellar",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "jungles",
+    "mountains",
+    "rivers",
+    "cityscape",
+    "industrial_zones"
+   ],
+   "resources": [
+    "ores",
+    "manufacturing"
+   ],
+   "features": [
+    "shipyard",
+    "imperial_garrison"
+   ],
+   "imperial": 3,
+   "day": 24,
+   "year": 360
+  },
+  "esseles": {
+   "population": 9,
+   "species": "humans",
+   "government": "planetary",
+   "spaceport": "stellar",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "cityscape",
+    "oceans"
+   ],
+   "resources": [
+    "food"
+   ],
+   "imperial": 1,
+   "day": 22,
+   "year": 405
+  },
+  "exegol": {
+   "spaceport": "none",
+   "climate": "stormy",
+   "atmosphere": "breathable",
+   "faction": "unclaimed",
+   "terrain": [
+    "rocky_wastes",
+    "deserts"
+   ],
+   "features": [
+    "ancient_ruins"
+   ],
+   "imperial": 0,
+   "day": 1272,
+   "year": 210
+  },
+  "felucia": {
+   "population": 8,
+   "species": "natives",
+   "government": "imperial",
+   "climate": "tropical",
+   "atmosphere": "breathable",
+   "gravity": "light",
+   "faction": "empire",
+   "terrain": [
+    "fungal_forests",
+    "jungles",
+    "swamps"
+   ],
+   "resources": [
+    "exotic_life",
+    "food"
+   ],
+   "features": [
+    "imperial_garrison"
+   ],
+   "imperial": 2,
+   "day": 34,
+   "year": 231
+  },
+  "florrum": {
+   "species": "mixed",
+   "government": "syndicate",
+   "climate": "hot",
+   "atmosphere": "breathable",
+   "faction": "unclaimed",
+   "terrain": [
+    "deserts",
+    "canyons",
+    "rocky_wastes"
+   ],
+   "features": [
+    "pirate_haven"
+   ],
+   "kind": "desert"
+  },
+  "fondor": {
+   "population": 9,
+   "species": "humans",
+   "government": "corporate",
+   "spaceport": "stellar",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "deserts",
+    "rocky_wastes",
+    "cityscape",
+    "industrial_zones"
+   ],
+   "resources": [
+    "manufacturing"
+   ],
+   "features": [
+    "shipyard"
+   ],
+   "imperial": 3,
+   "day": 31,
+   "year": 412
+  },
+  "gamorr": {
+   "population": 8,
+   "species": "natives",
+   "government": "tribal",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "terrain": [
+    "forests",
+    "tundra",
+    "seas",
+    "mountains",
+    "jungles"
+   ],
+   "resources": [
+    "food"
+   ],
+   "day": 28,
+   "year": 380
+  },
+  "gand": {
+   "population": 9,
+   "species": "natives",
+   "government": "imperial",
+   "climate": "toxic",
+   "atmosphere": "toxic",
+   "faction": "empire",
+   "terrain": [
+    "rocky_wastes"
+   ],
+   "imperial": 2,
+   "kind": "toxic"
+  },
+  "garel": {
+   "species": "mixed",
+   "spaceport": "standard",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "deserts",
+    "mountains",
+    "craters",
+    "cityscape"
+   ],
+   "imperial": 1
+  },
+  "geonosis": {
+   "population": 0,
+   "species": "none",
+   "government": "none",
+   "spaceport": "none",
+   "climate": "arid",
+   "atmosphere": "breathable",
+   "gravity": "light",
+   "faction": "unclaimed",
+   "terrain": [
+    "deserts",
+    "mesas",
+    "mountains",
+    "rocky_wastes"
+   ],
+   "resources": [
+    "ores"
+   ],
+   "features": [
+    "abandoned_outpost"
+   ],
+   "imperial": 0,
+   "day": 30,
+   "year": 256
+  },
+  "glee-anselm": {
+   "species": "mixed",
+   "government": "planetary",
+   "climate": "tropical",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "oceans",
+    "islands",
+    "swamps",
+    "lakes",
+    "jungles",
+    "grasslands"
+   ],
+   "resources": [
+    "food",
+    "water"
+   ],
+   "kind": "ocean",
+   "day": 33,
+   "year": 206
+  },
+  "hapes": {
+   "population": 6,
+   "species": "humans",
+   "government": "planetary",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "independent",
+   "terrain": [
+    "mountains",
+    "forests",
+    "cityscape"
+   ],
+   "imperial": 0,
+   "day": 22,
+   "year": 240
+  },
+  "honoghr": {
+   "population": 7,
+   "species": "natives",
+   "government": "tribal",
+   "climate": "arid",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "imperial": 1,
+   "day": 23,
+   "year": 208
+  },
+  "hosnian-prime": {
+   "species": "mixed",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "cityscape"
+   ],
+   "resources": [
+    "manufacturing"
+   ]
+  },
+  "hoth": {
+   "population": 0,
+   "government": "none",
+   "spaceport": "none",
+   "climate": "frozen",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "unclaimed",
+   "terrain": [
+    "ice_fields",
+    "glaciers",
+    "snowfields",
+    "mountains",
+    "tundra",
+    "canyons"
+   ],
+   "features": [
+    "abandoned_outpost"
+   ],
+   "imperial": 0,
+   "day": 23,
+   "year": 549
+  },
+  "iego": {
+   "population": 3,
+   "species": "mixed",
+   "government": "none",
+   "climate": "tropical",
+   "atmosphere": "breathable",
+   "faction": "unclaimed",
+   "terrain": [
+    "canyons",
+    "deserts",
+    "rocky_wastes"
+   ],
+   "features": [
+    "natural_wonder"
+   ]
+  },
+  "ilum": {
+   "population": 3,
+   "species": "humans",
+   "government": "imperial",
+   "climate": "frozen",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "glaciers",
+    "ice_fields",
+    "mountains",
+    "forests"
+   ],
+   "resources": [
+    "crystals"
+   ],
+   "features": [
+    "mining_colony",
+    "imperial_garrison",
+    "ancient_ruins"
+   ],
+   "imperial": 3,
+   "day": 66,
+   "year": 301
+  },
+  "iridonia": {
+   "population": 10,
+   "species": "natives",
+   "climate": "arid",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "canyons",
+    "seas",
+    "plains"
+   ],
+   "kind": "canyon",
+   "day": 29,
+   "year": 413
+  },
+  "ithor": {
+   "population": 9,
+   "species": "natives",
+   "government": "planetary",
+   "climate": "tropical",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "jungles",
+    "forests"
+   ],
+   "resources": [
+    "exotic_life"
+   ],
+   "imperial": 2,
+   "kind": "jungle",
+   "day": 41,
+   "year": 422
+  },
+  "jakku": {
+   "population": 4,
+   "species": "mixed",
+   "climate": "arid",
+   "atmosphere": "breathable",
+   "faction": "unclaimed",
+   "terrain": [
+    "deserts",
+    "dunes"
+   ],
+   "resources": [
+    "ores",
+    "rare_metals",
+    "gases"
+   ],
+   "imperial": 1,
+   "day": 26.8,
+   "year": 315
+  },
+  "jedha": {
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "oceans",
+    "crystal_fields"
+   ],
+   "imperial": 2,
+   "kind": "ocean",
+   "moons": {
+    "Jedha": {
+     "population": 7,
+     "species": "humans",
+     "government": "imperial",
+     "climate": "cold",
+     "atmosphere": "breathable",
+     "terrain": [
+      "deserts",
+      "mesas",
+      "rocky_wastes",
+      "lava_seas"
+     ],
+     "resources": [
+      "crystals"
+     ],
+     "features": [
+      "ancient_ruins"
+     ]
+    }
+   }
+  },
+  "kashyyyk": {
+   "population": 7,
+   "species": "natives",
+   "government": "imperial",
+   "spaceport": "limited",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "forests",
+    "jungles",
+    "mountains",
+    "oceans",
+    "swamps",
+    "islands"
+   ],
+   "resources": [
+    "timber",
+    "exotic_life"
+   ],
+   "features": [
+    "imperial_garrison",
+    "rebel_cell"
+   ],
+   "imperial": 3,
+   "day": 26,
+   "year": 381
+  },
+  "kessel": {
+   "population": 4,
+   "species": "mixed",
+   "government": "planetary",
+   "spaceport": "limited",
+   "climate": "hot",
+   "atmosphere": "breathable",
+   "gravity": "light",
+   "faction": "empire",
+   "terrain": [
+    "rocky_wastes",
+    "mountains",
+    "salt_flats"
+   ],
+   "resources": [
+    "ores"
+   ],
+   "features": [
+    "mining_colony"
+   ],
+   "imperial": 1,
+   "day": 12,
+   "year": 322
+  },
+  "kijimi": {
+   "population": 8,
+   "species": "mixed",
+   "climate": "frozen",
+   "atmosphere": "breathable",
+   "terrain": [
+    "mountains",
+    "snowfields"
+   ],
+   "features": [
+    "smugglers_den"
+   ]
+  },
+  "klatooine": {
+   "population": 6,
+   "species": "natives",
+   "government": "hutt",
+   "climate": "arid",
+   "atmosphere": "breathable",
+   "faction": "hutt",
+   "terrain": [
+    "deserts",
+    "grasslands"
+   ],
+   "features": [
+    "natural_wonder"
+   ],
+   "imperial": 0,
+   "kind": "desert",
+   "day": 26,
+   "year": 286
+  },
+  "kuat": {
+   "population": 9,
+   "species": "humans",
+   "government": "planetary",
+   "spaceport": "stellar",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "plains",
+    "forests",
+    "islands",
+    "industrial_zones"
+   ],
+   "resources": [
+    "manufacturing",
+    "food"
+   ],
+   "features": [
+    "shipyard"
+   ],
+   "imperial": 3,
+   "day": 20,
+   "year": 322
+  },
+  "lahmu": {
+   "population": 2,
+   "species": "humans",
+   "atmosphere": "breathable",
+   "terrain": [
+    "plains",
+    "mountains",
+    "rocky_wastes",
+    "forests"
+   ]
+  },
+  "lianna": {
+   "population": 9,
+   "species": "humans",
+   "government": "planetary",
+   "spaceport": "imperial",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "resources": [
+    "manufacturing"
+   ],
+   "features": [
+    "shipyard"
+   ],
+   "imperial": 2,
+   "day": 22,
+   "year": 370
+  },
+  "lothal": {
+   "population": 8,
+   "species": "humans",
+   "government": "planetary",
+   "spaceport": "standard",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "faction": "independent",
+   "terrain": [
+    "grasslands",
+    "plains",
+    "mountains",
+    "shallows",
+    "swamps",
+    "tundra"
+   ],
+   "resources": [
+    "food",
+    "ores",
+    "manufacturing"
+   ],
+   "features": [
+    "ancient_ruins"
+   ],
+   "imperial": 0
+  },
+  "malachor": {
+   "population": 0,
+   "government": "none",
+   "spaceport": "none",
+   "atmosphere": "breathable",
+   "faction": "unclaimed",
+   "terrain": [
+    "rocky_wastes",
+    "mountains"
+   ],
+   "features": [
+    "ancient_ruins"
+   ],
+   "imperial": 0
+  },
+  "malastare": {
+   "population": 9,
+   "species": "mixed",
+   "government": "planetary",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "heavy",
+   "faction": "empire",
+   "terrain": [
+    "deserts",
+    "jungles",
+    "lakes",
+    "forests"
+   ],
+   "resources": [
+    "gases"
+   ],
+   "day": 26,
+   "year": 201
+  },
+  "manaan": {
+   "population": 6,
+   "species": "natives",
+   "government": "imperial",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "heavy",
+   "faction": "empire",
+   "terrain": [
+    "oceans",
+    "islands"
+   ],
+   "resources": [
+    "exotic_life",
+    "food"
+   ],
+   "features": [
+    "imperial_garrison"
+   ],
+   "imperial": 3,
+   "day": 26,
+   "year": 422
+  },
+  "mandalore": {
+   "population": 6,
+   "species": "humans",
+   "government": "planetary",
+   "spaceport": "standard",
+   "climate": "arid",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "independent",
+   "terrain": [
+    "deserts",
+    "cityscape"
+   ],
+   "resources": [
+    "rare_metals",
+    "manufacturing"
+   ],
+   "features": [
+    "imperial_garrison"
+   ],
+   "imperial": 1,
+   "day": 19,
+   "year": 366
+  },
+  "mirial": {
+   "population": 8,
+   "species": "near_humans",
+   "climate": "cold",
+   "atmosphere": "breathable",
+   "terrain": [
+    "deserts"
+   ],
+   "kind": "desert"
+  },
+  "mon-cala": {
+   "population": 10,
+   "species": "natives",
+   "government": "imperial",
+   "spaceport": "stellar",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "oceans",
+    "reefs",
+    "islands"
+   ],
+   "resources": [
+    "water",
+    "food",
+    "manufacturing"
+   ],
+   "features": [
+    "shipyard",
+    "rebel_cell"
+   ],
+   "imperial": 3,
+   "day": 21,
+   "year": 398
+  },
+  "moraband": {
+   "population": 0,
+   "government": "none",
+   "spaceport": "none",
+   "climate": "hot",
+   "atmosphere": "breathable",
+   "gravity": "heavy",
+   "faction": "unclaimed",
+   "terrain": [
+    "deserts",
+    "mountains",
+    "canyons",
+    "rocky_wastes"
+   ],
+   "features": [
+    "ancient_ruins"
+   ],
+   "imperial": 0,
+   "day": 28,
+   "year": 780
+  },
+  "morak": {
+   "population": 6,
+   "species": "humans",
+   "government": "imperial",
+   "climate": "tropical",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "jungles",
+    "mountains",
+    "oceans"
+   ],
+   "resources": [
+    "ores"
+   ],
+   "features": [
+    "mining_colony"
+   ],
+   "imperial": 2,
+   "kind": "jungle"
+  },
+  "mustafar": {
+   "population": 4,
+   "species": "natives",
+   "government": "imperial",
+   "spaceport": "limited",
+   "climate": "scorching",
+   "atmosphere": "thin",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "lava_seas",
+    "lava_rivers",
+    "volcanoes",
+    "mountains",
+    "ash_plains"
+   ],
+   "resources": [
+    "ores",
+    "rare_metals"
+   ],
+   "features": [
+    "mining_colony"
+   ],
+   "imperial": 2,
+   "day": 36,
+   "year": 412
+  },
+  "muunilinst": {
+   "population": 9,
+   "species": "natives",
+   "government": "corporate",
+   "climate": "temperate",
+   "faction": "empire",
+   "terrain": [
+    "plains",
+    "forests",
+    "mountains"
+   ],
+   "resources": [
+    "ores"
+   ],
+   "features": [
+    "trade_hub"
+   ],
+   "imperial": 1,
+   "day": 28,
+   "year": 412
+  },
+  "mygeeto": {
+   "population": 7,
+   "species": "natives",
+   "government": "corporate",
+   "climate": "frozen",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "glaciers",
+    "ice_fields",
+    "mountains",
+    "canyons",
+    "crystal_fields",
+    "cityscape"
+   ],
+   "resources": [
+    "crystals"
+   ],
+   "features": [
+    "imperial_garrison"
+   ],
+   "imperial": 2,
+   "day": 12,
+   "year": 167
+  },
+  "naboo": {
+   "population": 9,
+   "species": "natives",
+   "government": "planetary",
+   "spaceport": "standard",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "plains",
+    "grasslands",
+    "swamps",
+    "lakes",
+    "rivers",
+    "forests"
+   ],
+   "resources": [
+    "food",
+    "water"
+   ],
+   "features": [
+    "imperial_garrison"
+   ],
+   "imperial": 2,
+   "day": 26,
+   "year": 312,
+   "moons": {
+    "Rori": {
+     "species": "mixed",
+     "government": "planetary",
+     "spaceport": "limited",
+     "atmosphere": "breathable",
+     "terrain": [
+      "grasslands",
+      "mountains",
+      "swamps"
+     ],
+     "features": [
+      "rebel_cell",
+      "research_station",
+      "ancient_ruins"
+     ]
+    },
+    "Ohma-D'un": {
+     "species": "natives",
+     "terrain": [
+      "swamps"
+     ]
+    }
+   }
+  },
+  "nal-hutta": {
+   "population": 9,
+   "species": "mixed",
+   "government": "hutt",
+   "spaceport": "standard",
+   "climate": "tropical",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "hutt",
+   "terrain": [
+    "swamps",
+    "oceans"
+   ],
+   "imperial": 0,
+   "day": 87,
+   "year": 413,
+   "moons": {
+    "Nar Shaddaa": {
+     "population": 10,
+     "species": "mixed",
+     "government": "hutt",
+     "spaceport": "stellar",
+     "climate": "temperate",
+     "atmosphere": "breathable",
+     "terrain": [
+      "cityscape",
+      "industrial_zones"
+     ],
+     "features": [
+      "smugglers_den",
+      "trade_hub"
+     ]
+    }
+   }
+  },
+  "neimoidia": {
+   "population": 8,
+   "species": "natives",
+   "climate": "tropical",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "jungles",
+    "deserts",
+    "plains",
+    "forests"
+   ],
+   "resources": [
+    "food"
+   ],
+   "day": 29,
+   "year": 221
+  },
+  "nevarro": {
+   "population": 6,
+   "species": "mixed",
+   "government": "imperial",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "volcanoes",
+    "lava_rivers",
+    "ash_plains",
+    "rocky_wastes"
+   ],
+   "features": [
+    "imperial_garrison"
+   ],
+   "imperial": 2,
+   "year": 345
+  },
+  "onderon": {
+   "population": 6,
+   "species": "humans",
+   "government": "imperial",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "jungles",
+    "plains",
+    "mountains",
+    "cityscape"
+   ],
+   "features": [
+    "imperial_garrison"
+   ],
+   "imperial": 2,
+   "day": 28,
+   "year": 405
+  },
+  "ord-mantell": {
+   "population": 9,
+   "species": "mixed",
+   "government": "planetary",
+   "spaceport": "stellar",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "independent",
+   "terrain": [
+    "mountains",
+    "mesas",
+    "plains",
+    "islands",
+    "jungles",
+    "seas"
+   ],
+   "resources": [
+    "manufacturing"
+   ],
+   "features": [
+    "smugglers_den"
+   ],
+   "imperial": 1,
+   "day": 26,
+   "year": 334
+  },
+  "ossus": {
+   "species": "humans",
+   "government": "tribal",
+   "spaceport": "landing_field",
+   "atmosphere": "breathable",
+   "faction": "unclaimed",
+   "terrain": [
+    "forests",
+    "mountains"
+   ],
+   "features": [
+    "ancient_ruins"
+   ],
+   "imperial": 0,
+   "day": 31,
+   "year": 299
+  },
+  "pantora": {
+   "species": "near_humans",
+   "government": "planetary",
+   "climate": "cold",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "swamps",
+    "tundra"
+   ],
+   "kind": "tundra"
+  },
+  "pasaana": {
+   "population": 5,
+   "species": "natives",
+   "climate": "arid",
+   "atmosphere": "breathable",
+   "terrain": [
+    "deserts",
+    "dunes",
+    "mountains",
+    "canyons"
+   ],
+   "year": 378
+  },
+  "polis-massa": {
+   "population": 5,
+   "species": "natives",
+   "climate": "airless",
+   "atmosphere": "none",
+   "gravity": "light",
+   "terrain": [
+    "asteroids",
+    "rocky_wastes"
+   ],
+   "features": [
+    "research_station",
+    "ancient_ruins"
+   ]
+  },
+  "ralltiir": {
+   "population": 10,
+   "species": "humans",
+   "government": "imperial",
+   "spaceport": "stellar",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "cityscape",
+    "mountains",
+    "swamps",
+    "lakes",
+    "seas"
+   ],
+   "features": [
+    "trade_hub",
+    "rebel_cell"
+   ],
+   "imperial": 3,
+   "day": 19,
+   "year": 255
+  },
+  "rendili": {
+   "population": 11,
+   "species": "humans",
+   "government": "planetary",
+   "spaceport": "stellar",
+   "faction": "empire",
+   "resources": [
+    "manufacturing"
+   ],
+   "features": [
+    "shipyard"
+   ],
+   "imperial": 1
+  },
+  "rhen-var": {
+   "climate": "cold",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "glaciers"
+   ],
+   "features": [
+    "ancient_ruins",
+    "imperial_garrison"
+   ],
+   "imperial": 2,
+   "day": 18,
+   "year": 563
+  },
+  "rodia": {
+   "population": 9,
+   "species": "natives",
+   "government": "planetary",
+   "spaceport": "standard",
+   "climate": "tropical",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "jungles",
+    "swamps",
+    "oceans",
+    "cityscape"
+   ],
+   "resources": [
+    "exotic_life",
+    "manufacturing"
+   ],
+   "imperial": 1,
+   "day": 29,
+   "year": 305
+  },
+  "ryloth": {
+   "population": 9,
+   "species": "natives",
+   "government": "imperial",
+   "spaceport": "standard",
+   "climate": "hot",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "deserts",
+    "jungles",
+    "mesas",
+    "valleys",
+    "volcanoes"
+   ],
+   "resources": [
+    "ores"
+   ],
+   "features": [
+    "imperial_garrison",
+    "rebel_cell"
+   ],
+   "imperial": 3,
+   "day": 30,
+   "year": 305
+  },
+  "saleucami": {
+   "population": 9,
+   "species": "mixed",
+   "government": "imperial",
+   "climate": "arid",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "deserts",
+    "swamps",
+    "volcanoes",
+    "mountains"
+   ],
+   "imperial": 2,
+   "day": 26,
+   "year": 392
+  },
+  "scarif": {
+   "population": 5,
+   "government": "imperial",
+   "climate": "tropical",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "oceans",
+    "islands",
+    "jungles",
+    "volcanoes"
+   ],
+   "features": [
+    "research_station"
+   ],
+   "imperial": 2,
+   "year": 287
+  },
+  "shili": {
+   "population": 10,
+   "species": "natives",
+   "government": "planetary",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "grasslands",
+    "forests",
+    "plains",
+    "seas",
+    "mountains",
+    "valleys"
+   ],
+   "kind": "savanna"
+  },
+  "sluis-van": {
+   "species": "natives",
+   "government": "planetary",
+   "faction": "empire",
+   "resources": [
+    "manufacturing"
+   ],
+   "features": [
+    "shipyard"
+   ]
+  },
+  "socorro": {
+   "population": 8,
+   "species": "humans",
+   "government": "syndicate",
+   "spaceport": "standard",
+   "climate": "arid",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "deserts",
+    "rocky_wastes",
+    "mountains",
+    "volcanoes"
+   ],
+   "resources": [
+    "food",
+    "ores"
+   ],
+   "features": [
+    "smugglers_den"
+   ],
+   "imperial": 1,
+   "kind": "desert",
+   "day": 20,
+   "year": 316
+  },
+  "sriluur": {
+   "population": 5,
+   "species": "natives",
+   "government": "hutt",
+   "climate": "arid",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "hutt",
+   "terrain": [
+    "deserts",
+    "canyons",
+    "volcanoes",
+    "plains",
+    "seas"
+   ],
+   "resources": [
+    "ores",
+    "crystals"
+   ],
+   "imperial": 1,
+   "kind": "desert",
+   "day": 22,
+   "year": 295
+  },
+  "sullust": {
+   "population": 10,
+   "species": "natives",
+   "government": "imperial",
+   "spaceport": "stellar",
+   "climate": "hot",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "volcanoes",
+    "lava_rivers",
+    "mountains",
+    "rocky_wastes"
+   ],
+   "resources": [
+    "ores",
+    "manufacturing"
+   ],
+   "features": [
+    "shipyard",
+    "rebel_cell"
+   ],
+   "imperial": 2,
+   "day": 20,
+   "year": 263
+  },
+  "takodana": {
+   "population": 5,
+   "species": "mixed",
+   "government": "none",
+   "spaceport": "landing_field",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "faction": "independent",
+   "terrain": [
+    "forests",
+    "lakes",
+    "plains",
+    "seas"
+   ],
+   "features": [
+    "smugglers_den"
+   ],
+   "imperial": 0,
+   "year": 215
+  },
+  "tatooine": {
+   "population": 5,
+   "species": "humans",
+   "government": "hutt",
+   "spaceport": "standard",
+   "climate": "arid",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "hutt",
+   "terrain": [
+    "deserts",
+    "dunes",
+    "canyons",
+    "mesas",
+    "mountains",
+    "rocky_wastes"
+   ],
+   "resources": [
+    "ores"
+   ],
+   "features": [
+    "smugglers_den",
+    "rebel_cell"
+   ],
+   "imperial": 1,
+   "day": 23,
+   "year": 304
+  },
+  "thyferra": {
+   "population": 8,
+   "species": "natives",
+   "government": "corporate",
+   "spaceport": "standard",
+   "climate": "tropical",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "jungles",
+    "forests",
+    "mountains",
+    "canyons"
+   ],
+   "resources": [
+    "exotic_life"
+   ],
+   "imperial": 2,
+   "kind": "jungle",
+   "day": 21.3,
+   "year": 479
+  },
+  "toydaria": {
+   "population": 7,
+   "species": "natives",
+   "government": "planetary",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "faction": "hutt",
+   "terrain": [
+    "forests",
+    "mountains",
+    "swamps",
+    "lakes"
+   ],
+   "imperial": 1,
+   "day": 21,
+   "year": 184
+  },
+  "tython": {
+   "population": 0,
+   "government": "none",
+   "spaceport": "none",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "unclaimed",
+   "terrain": [
+    "forests",
+    "grasslands",
+    "mountains",
+    "plains"
+   ],
+   "features": [
+    "ancient_ruins"
+   ],
+   "imperial": 0,
+   "day": 31.5,
+   "year": 524
+  },
+  "umbara": {
+   "species": "near_humans",
+   "government": "imperial",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "jungles",
+    "plains",
+    "cityscape"
+   ],
+   "resources": [
+    "ores"
+   ],
+   "imperial": 2
+  },
+  "utapau": {
+   "population": 7,
+   "species": "natives",
+   "government": "imperial",
+   "spaceport": "standard",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "deserts",
+    "plains",
+    "sinkholes",
+    "rocky_wastes"
+   ],
+   "resources": [
+    "ores",
+    "water",
+    "manufacturing"
+   ],
+   "features": [
+    "natural_wonder"
+   ],
+   "imperial": 2,
+   "day": 17,
+   "year": 351
+  },
+  "vandor": {
+   "population": 4,
+   "species": "mixed",
+   "climate": "cold",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "mountains",
+    "plains",
+    "rivers"
+   ],
+   "imperial": 1
+  },
+  "vortex": {
+   "population": 9,
+   "species": "natives",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "terrain": [
+    "forests",
+    "mountains",
+    "plains"
+   ],
+   "features": [
+    "natural_wonder"
+   ],
+   "day": 18,
+   "year": 421
+  },
+  "wayland": {
+   "population": 7,
+   "species": "mixed",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "empire",
+   "terrain": [
+    "jungles",
+    "deserts",
+    "rocky_wastes",
+    "mountains"
+   ],
+   "imperial": 1,
+   "day": 23,
+   "year": 353
+  },
+  "wobani": {
+   "government": "imperial",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "plains",
+    "rocky_wastes"
+   ],
+   "features": [
+    "imperial_garrison"
+   ],
+   "imperial": 2
+  },
+  "yavin": {
+   "population": 0,
+   "government": "none",
+   "spaceport": "none",
+   "climate": "gas_giant",
+   "atmosphere": "gas",
+   "faction": "empire",
+   "terrain": [
+    "gas"
+   ],
+   "imperial": 2,
+   "day": 24,
+   "year": 4818,
+   "moons": {
+    "Yavin 4": {
+     "population": 3,
+     "species": "humans",
+     "government": "imperial",
+     "spaceport": "landing_field",
+     "climate": "tropical",
+     "atmosphere": "breathable",
+     "terrain": [
+      "jungles",
+      "rivers"
+     ],
+     "features": [
+      "ancient_ruins",
+      "abandoned_outpost"
+     ]
+    }
+   }
+  },
+  "ylesia": {
+   "population": 8,
+   "species": "mixed",
+   "government": "hutt",
+   "climate": "tropical",
+   "atmosphere": "breathable",
+   "gravity": "standard",
+   "faction": "hutt",
+   "terrain": [
+    "jungles",
+    "swamps",
+    "plains",
+    "mountains",
+    "islands"
+   ],
+   "resources": [
+    "manufacturing"
+   ],
+   "imperial": 0,
+   "kind": "jungle",
+   "day": 10
+  },
+  "zeffo": {
+   "government": "imperial",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "mountains",
+    "grasslands",
+    "oceans",
+    "ice_fields"
+   ],
+   "features": [
+    "ancient_ruins",
+    "wreck_field",
+    "imperial_garrison"
+   ],
+   "imperial": 2
+  },
+  "ziost": {
+   "population": 0,
+   "government": "none",
+   "spaceport": "none",
+   "climate": "cold",
+   "faction": "unclaimed",
+   "features": [
+    "ancient_ruins"
+   ],
+   "imperial": 0
+  },
+  "zygerria": {
+   "population": 8,
+   "species": "natives",
+   "government": "imperial",
+   "climate": "temperate",
+   "atmosphere": "breathable",
+   "faction": "empire",
+   "terrain": [
+    "plains",
+    "mesas",
+    "mountains",
+    "rocky_wastes"
+   ],
+   "imperial": 2
+  }
+ }
+}
