@@ -1,5 +1,5 @@
 {
- "about": "What the films, series, books and sourcebooks say of famous worlds, in the Galactic Civil War (about 0-4 ABY): facts from Wookieepedia (canon first, then Legends) and the FFG sourcebooks it cites. By system ID; each value replaces the generated one (rust/src/canon.rs, Lore). population: order of magnitude of the number of inhabitants (0 none, 3 thousands, 6 millions, 9 billions, 12 a trillion or more), before any destruction. ruin: how far the world was destroyed (rust/src/ruin.rs). moons: famous moons by name.",
+ "about": "What the films, series, books and sourcebooks say of famous worlds, in the Galactic Civil War (about 0-4 ABY): facts from Wookieepedia (canon first, then Legends) and the FFG sourcebooks it cites. Wookieepedia refuses automated reads, so the looks added in 2026-12 were read on its canon mirror Archivum (starwars.archivum.wiki), on Jedipedia (jedipedia.net) for Legends, and on the StarWars.com databank; worlds no source describes have no look. By system ID; each value replaces the generated one (rust/src/canon.rs, Lore). kind: how the main world looks (a generator kind), from the article's description; without it the look follows the climate and terrain (Lore::look). population: order of magnitude of the number of inhabitants (0 none, 3 thousands, 6 millions, 9 billions, 12 a trillion or more), before any destruction. ruin: how far the world was destroyed (rust/src/ruin.rs). moons: famous moons by name.",
  "systems": {
   "aargau": {
    "population": 9,
@@ -16,7 +16,23 @@
     "trade_hub"
    ],
    "day": 24,
-   "year": 364
+   "year": 364,
+   "kind": "industrial",
+   "terrain": [
+    "industrial_zones",
+    "rocky_wastes",
+    "cityscape"
+   ]
+  },
+  "abafar": {
+   "kind": "dune",
+   "climate": "hot",
+   "terrain": [
+    "deserts",
+    "dunes",
+    "canyons"
+   ],
+   "atmosphere": "breathable"
   },
   "abregado": {
    "population": 7,
@@ -29,7 +45,8 @@
    "faction": "empire",
    "terrain": [
     "lakes",
-    "rivers"
+    "rivers",
+    "valleys"
    ],
    "resources": [
     "manufacturing"
@@ -39,7 +56,17 @@
    ],
    "imperial": 1,
    "day": 23,
-   "year": 349
+   "year": 349,
+   "kind": "terran"
+  },
+  "agamar": {
+   "kind": "tundra",
+   "climate": "cold",
+   "terrain": [
+    "rocky_wastes",
+    "plains"
+   ],
+   "atmosphere": "breathable"
   },
   "ahch-to": {
    "species": "natives",
@@ -89,6 +116,28 @@
    "day": 18,
    "year": 364
   },
+  "aleen": {
+   "kind": "canyon",
+   "climate": "temperate",
+   "terrain": [
+    "mesas",
+    "deserts",
+    "forests",
+    "seas"
+   ],
+   "atmosphere": "breathable"
+  },
+  "ambria": {
+   "kind": "oasis",
+   "climate": "arid",
+   "terrain": [
+    "deserts",
+    "plains",
+    "lakes",
+    "mountains"
+   ],
+   "atmosphere": "breathable"
+  },
   "anaxes": {
    "population": 8,
    "species": "humans",
@@ -99,14 +148,16 @@
    "faction": "empire",
    "ruin": "spread",
    "terrain": [
-    "plains",
+    "canyons",
+    "jungles",
     "forests",
-    "mountains",
-    "cityscape"
+    "valleys",
+    "plains"
    ],
    "imperial": 1,
    "day": 26,
-   "year": 352
+   "year": 352,
+   "kind": "fungal"
   },
   "ando": {
    "population": 5,
@@ -119,6 +170,36 @@
     "swamps"
    ],
    "imperial": 2
+  },
+  "ansion": {
+   "kind": "savanna",
+   "climate": "temperate",
+   "terrain": [
+    "grasslands",
+    "plains",
+    "lakes",
+    "rivers"
+   ],
+   "atmosphere": "breathable"
+  },
+  "arkania": {
+   "kind": "tundra",
+   "climate": "cold",
+   "terrain": [
+    "tundra",
+    "ice_fields"
+   ],
+   "atmosphere": "breathable"
+  },
+  "arvala": {
+   "kind": "desert",
+   "climate": "arid",
+   "terrain": [
+    "deserts",
+    "mountains",
+    "canyons"
+   ],
+   "atmosphere": "breathable"
   },
   "atollon": {
    "population": 0,
@@ -139,6 +220,17 @@
    "kind": "desert",
    "day": 29.5,
    "year": 505
+  },
+  "bakura": {
+   "kind": "forest",
+   "climate": "temperate",
+   "terrain": [
+    "forests",
+    "mountains",
+    "plains",
+    "seas"
+   ],
+   "atmosphere": "breathable"
   },
   "balmorra": {
    "government": "imperial",
@@ -162,6 +254,16 @@
    "day": 47,
    "year": 554
   },
+  "bastion": {
+   "kind": "industrial",
+   "climate": "temperate",
+   "terrain": [
+    "industrial_zones",
+    "cityscape",
+    "rocky_wastes"
+   ],
+   "atmosphere": "breathable"
+  },
   "batuu": {
    "species": "mixed",
    "spaceport": "limited",
@@ -178,6 +280,17 @@
    ],
    "day": 24,
    "year": 365
+  },
+  "belsavis": {
+   "kind": "ice",
+   "climate": "frozen",
+   "terrain": [
+    "glaciers",
+    "ice_fields",
+    "canyons",
+    "jungles"
+   ],
+   "atmosphere": "breathable"
   },
   "bespin": {
    "population": 6,
@@ -206,16 +319,19 @@
    "atmosphere": "breathable",
    "faction": "unclaimed",
    "terrain": [
+    "grasslands",
     "mesas",
-    "swamps",
     "sinkholes",
+    "swamps",
     "canyons"
    ],
    "features": [
     "ancient_ruins",
     "abandoned_outpost"
    ],
-   "imperial": 0
+   "imperial": 0,
+   "kind": "savanna",
+   "climate": "temperate"
   },
   "bonadan": {
    "population": 10,
@@ -268,6 +384,16 @@
    "day": 27,
    "year": 351
   },
+  "boz-pity": {
+   "kind": "canyon",
+   "climate": "hot",
+   "terrain": [
+    "mountains",
+    "canyons",
+    "deserts"
+   ],
+   "atmosphere": "breathable"
+  },
   "bracca": {
    "government": "corporate",
    "climate": "temperate",
@@ -293,17 +419,19 @@
    "gravity": "standard",
    "faction": "empire",
    "terrain": [
-    "cityscape",
     "mountains",
+    "plains",
     "oceans",
-    "ice_fields"
+    "volcanoes",
+    "cityscape"
    ],
    "features": [
     "trade_hub"
    ],
    "imperial": 1,
    "day": 23,
-   "year": 342
+   "year": 342,
+   "kind": "mountain"
   },
   "byss": {
    "population": 10,
@@ -313,15 +441,17 @@
    "atmosphere": "breathable",
    "faction": "empire",
    "terrain": [
-    "oceans",
-    "grasslands"
+    "grasslands",
+    "seas",
+    "oceans"
    ],
    "features": [
     "imperial_garrison"
    ],
    "imperial": 3,
    "day": 31,
-   "year": 207
+   "year": 207,
+   "kind": "savanna"
   },
   "cantonica": {
    "population": 5,
@@ -380,7 +510,21 @@
     "shipyard",
     "imperial_garrison"
    ],
-   "imperial": 3
+   "imperial": 3,
+   "kind": "industrial",
+   "climate": "temperate",
+   "atmosphere": "breathable"
+  },
+  "cathar": {
+   "kind": "savanna",
+   "climate": "temperate",
+   "terrain": [
+    "grasslands",
+    "mountains",
+    "seas",
+    "lakes"
+   ],
+   "atmosphere": "breathable"
   },
   "cato-neimoidia": {
    "population": 6,
@@ -390,10 +534,10 @@
    "atmosphere": "breathable",
    "faction": "empire",
    "terrain": [
-    "canyons",
-    "grasslands",
-    "forests",
     "mountains",
+    "canyons",
+    "forests",
+    "grasslands",
     "oceans"
    ],
    "features": [
@@ -401,7 +545,8 @@
    ],
    "imperial": 2,
    "day": 25,
-   "year": 278
+   "year": 278,
+   "kind": "mountain"
   },
   "cerea": {
    "population": 8,
@@ -411,13 +556,24 @@
    "atmosphere": "breathable",
    "terrain": [
     "forests",
-    "grasslands"
+    "grasslands",
+    "plains"
    ],
    "resources": [
     "food"
    ],
    "day": 27,
-   "year": 386
+   "year": 386,
+   "kind": "forest"
+  },
+  "chalacta": {
+   "kind": "mountain",
+   "climate": "arid",
+   "terrain": [
+    "mountains",
+    "valleys"
+   ],
+   "atmosphere": "breathable"
   },
   "champala": {
    "population": 9,
@@ -488,13 +644,14 @@
    "atmosphere": "thin",
    "faction": "empire",
    "terrain": [
-    "mountains",
-    "jungles",
     "swamps",
+    "jungles",
+    "mountains",
     "cityscape"
    ],
    "day": 26,
-   "year": 647
+   "year": 647,
+   "kind": "swamp"
   },
   "commenor": {
    "species": "humans",
@@ -516,20 +673,32 @@
    ],
    "imperial": 2
   },
+  "cona": {
+   "kind": "dune",
+   "climate": "hot",
+   "terrain": [
+    "deserts"
+   ],
+   "atmosphere": "toxic"
+  },
   "concord-dawn": {
    "species": "humans",
    "atmosphere": "breathable",
    "faction": "empire",
    "terrain": [
+    "plains",
     "deserts",
+    "asteroids",
     "forests",
-    "jungles",
-    "plains"
+    "jungles"
    ],
    "resources": [
     "food"
    ],
-   "imperial": 1
+   "imperial": 1,
+   "kind": "savanna",
+   "climate": "arid",
+   "ruin": "scarred"
   },
   "corellia": {
    "population": 9,
@@ -571,9 +740,9 @@
    "faction": "empire",
    "terrain": [
     "cityscape",
+    "forests",
     "oceans",
-    "plains",
-    "forests"
+    "plains"
    ],
    "resources": [
     "manufacturing",
@@ -585,7 +754,8 @@
    ],
    "imperial": 3,
    "day": 25,
-   "year": 371
+   "year": 371,
+   "kind": "industrial"
   },
   "coruscant": {
    "population": 12,
@@ -747,10 +917,10 @@
    "gravity": "standard",
    "faction": "empire",
    "terrain": [
-    "mountains",
-    "valleys",
     "jungles",
     "rivers",
+    "valleys",
+    "mountains",
     "lakes"
    ],
    "features": [
@@ -758,7 +928,8 @@
    ],
    "imperial": 1,
    "day": 19,
-   "year": 298
+   "year": 298,
+   "kind": "jungle"
   },
   "dorin": {
    "population": 8,
@@ -779,15 +950,18 @@
    "gravity": "standard",
    "faction": "empire",
    "terrain": [
+    "jungles",
     "swamps",
-    "oceans"
+    "oceans",
+    "mountains"
    ],
    "features": [
     "ancient_ruins"
    ],
    "imperial": 1,
    "day": 24,
-   "year": 312
+   "year": 312,
+   "kind": "jungle"
   },
   "duro": {
    "population": 9,
@@ -900,6 +1074,7 @@
    "gravity": "standard",
    "faction": "empire",
    "terrain": [
+    "mountains",
     "cityscape",
     "oceans"
    ],
@@ -908,7 +1083,8 @@
    ],
    "imperial": 1,
    "day": 22,
-   "year": 405
+   "year": 405,
+   "kind": "mountain"
   },
   "exegol": {
    "spaceport": "none",
@@ -925,6 +1101,17 @@
    "imperial": 0,
    "day": 1272,
    "year": 210
+  },
+  "falleen": {
+   "kind": "terran",
+   "climate": "temperate",
+   "terrain": [
+    "mountains",
+    "jungles",
+    "plains",
+    "seas"
+   ],
+   "atmosphere": "breathable"
   },
   "felucia": {
    "population": 8,
@@ -999,16 +1186,17 @@
    "atmosphere": "breathable",
    "terrain": [
     "forests",
-    "tundra",
-    "seas",
+    "plains",
     "mountains",
-    "jungles"
+    "tundra",
+    "seas"
    ],
    "resources": [
     "food"
    ],
    "day": 28,
-   "year": 380
+   "year": 380,
+   "kind": "forest"
   },
   "gand": {
    "population": 9,
@@ -1035,7 +1223,8 @@
     "craters",
     "cityscape"
    ],
-   "imperial": 1
+   "imperial": 1,
+   "kind": "canyon"
   },
   "geonosis": {
    "population": 0,
@@ -1094,13 +1283,25 @@
    "gravity": "standard",
    "faction": "independent",
    "terrain": [
-    "mountains",
     "forests",
+    "mountains",
     "cityscape"
    ],
    "imperial": 0,
    "day": 22,
-   "year": 240
+   "year": 240,
+   "kind": "terran"
+  },
+  "haruun-kal": {
+   "kind": "jungle",
+   "climate": "tropical",
+   "terrain": [
+    "jungles",
+    "mountains",
+    "swamps",
+    "lakes"
+   ],
+   "atmosphere": "breathable"
   },
   "honoghr": {
    "population": 7,
@@ -1111,7 +1312,13 @@
    "faction": "empire",
    "imperial": 1,
    "day": 23,
-   "year": 208
+   "year": 208,
+   "kind": "savanna",
+   "terrain": [
+    "grasslands",
+    "plains",
+    "rocky_wastes"
+   ]
   },
   "hosnian-prime": {
    "species": "mixed",
@@ -1161,7 +1368,21 @@
    ],
    "features": [
     "natural_wonder"
-   ]
+   ],
+   "kind": "canyon"
+  },
+  "iktotch": {
+   "moons": {
+    "Iktotch": {
+     "climate": "arid",
+     "terrain": [
+      "rocky_wastes",
+      "deserts",
+      "mountains"
+     ],
+     "atmosphere": "breathable"
+    }
+   }
   },
   "ilum": {
    "population": 3,
@@ -1338,6 +1559,37 @@
     "smugglers_den"
    ]
   },
+  "kintan": {
+   "kind": "terran",
+   "climate": "temperate",
+   "terrain": [
+    "deserts",
+    "forests",
+    "mountains",
+    "islands"
+   ],
+   "atmosphere": "breathable"
+  },
+  "kinyen": {
+   "kind": "forest",
+   "climate": "temperate",
+   "terrain": [
+    "forests",
+    "grasslands",
+    "mountains",
+    "lakes"
+   ],
+   "atmosphere": "breathable"
+  },
+  "kiros": {
+   "kind": "forest",
+   "climate": "temperate",
+   "terrain": [
+    "valleys",
+    "rivers"
+   ],
+   "atmosphere": "breathable"
+  },
   "klatooine": {
    "population": 6,
    "species": "natives",
@@ -1356,6 +1608,37 @@
    "kind": "desert",
    "day": 26,
    "year": 286
+  },
+  "kooriva": {
+   "kind": "jungle",
+   "climate": "tropical",
+   "terrain": [
+    "jungles",
+    "oceans"
+   ],
+   "atmosphere": "breathable"
+  },
+  "kothlis": {
+   "kind": "terran",
+   "climate": "temperate",
+   "terrain": [
+    "forests",
+    "mountains",
+    "oceans",
+    "islands"
+   ],
+   "atmosphere": "breathable"
+  },
+  "krownest": {
+   "kind": "tundra",
+   "climate": "frozen",
+   "terrain": [
+    "snowfields",
+    "forests",
+    "mountains",
+    "lakes"
+   ],
+   "atmosphere": "breathable"
   },
   "kuat": {
    "population": 9,
@@ -1383,16 +1666,37 @@
    "day": 20,
    "year": 322
   },
+  "kubindi": {
+   "kind": "desert",
+   "climate": "arid",
+   "terrain": [
+    "deserts",
+    "rocky_wastes",
+    "forests"
+   ],
+   "atmosphere": "breathable"
+  },
   "lahmu": {
    "population": 2,
    "species": "humans",
    "atmosphere": "breathable",
    "terrain": [
-    "plains",
+    "grasslands",
     "mountains",
-    "rocky_wastes",
-    "forests"
-   ]
+    "volcanoes",
+    "seas",
+    "plains"
+   ],
+   "kind": "terran",
+   "climate": "temperate"
+  },
+  "lantillies": {
+   "kind": "city",
+   "climate": "temperate",
+   "terrain": [
+    "cityscape"
+   ],
+   "atmosphere": "breathable"
   },
   "lianna": {
    "population": 9,
@@ -1411,7 +1715,36 @@
    ],
    "imperial": 2,
    "day": 22,
-   "year": 370
+   "year": 370,
+   "kind": "industrial",
+   "terrain": [
+    "industrial_zones",
+    "cityscape",
+    "mountains",
+    "rivers"
+   ]
+  },
+  "lola-sayu": {
+   "kind": "volcanic",
+   "climate": "hot",
+   "terrain": [
+    "volcanoes",
+    "lava_rivers",
+    "mountains",
+    "canyons"
+   ],
+   "atmosphere": "breathable",
+   "ruin": "scarred"
+  },
+  "lorrd": {
+   "kind": "tundra",
+   "climate": "cold",
+   "terrain": [
+    "snowfields",
+    "ice_fields",
+    "deserts"
+   ],
+   "atmosphere": "breathable"
   },
   "lothal": {
    "population": 8,
@@ -1463,16 +1796,18 @@
    "gravity": "heavy",
    "faction": "empire",
    "terrain": [
+    "forests",
+    "rocky_wastes",
     "deserts",
     "jungles",
-    "lakes",
-    "forests"
+    "lakes"
    ],
    "resources": [
     "gases"
    ],
    "day": 26,
-   "year": 201
+   "year": 201,
+   "kind": "forest"
   },
   "manaan": {
    "population": 6,
@@ -1520,6 +1855,15 @@
    "imperial": 1,
    "day": 19,
    "year": 366
+  },
+  "mikkia": {
+   "kind": "jungle",
+   "climate": "tropical",
+   "terrain": [
+    "jungles",
+    "ice_fields"
+   ],
+   "atmosphere": "breathable"
   },
   "mirial": {
    "population": 8,
@@ -1634,9 +1978,10 @@
    "climate": "temperate",
    "faction": "empire",
    "terrain": [
-    "plains",
+    "mountains",
     "forests",
-    "mountains"
+    "plains",
+    "seas"
    ],
    "resources": [
     "ores"
@@ -1646,7 +1991,9 @@
    ],
    "imperial": 1,
    "day": 28,
-   "year": 412
+   "year": 412,
+   "kind": "terran",
+   "atmosphere": "breathable"
   },
   "mygeeto": {
    "population": 7,
@@ -1673,6 +2020,16 @@
    "imperial": 2,
    "day": 12,
    "year": 167
+  },
+  "myrkr": {
+   "kind": "forest",
+   "climate": "temperate",
+   "terrain": [
+    "forests",
+    "plains",
+    "mountains"
+   ],
+   "atmosphere": "breathable"
   },
   "naboo": {
    "population": 9,
@@ -1769,15 +2126,17 @@
    "faction": "empire",
    "terrain": [
     "jungles",
+    "swamps",
+    "mountains",
     "deserts",
-    "plains",
-    "forests"
+    "plains"
    ],
    "resources": [
     "food"
    ],
    "day": 29,
-   "year": 221
+   "year": 221,
+   "kind": "jungle"
   },
   "nevarro": {
    "population": 6,
@@ -1796,6 +2155,25 @@
    ],
    "imperial": 2,
    "year": 345
+  },
+  "nkllon": {
+   "kind": "barren",
+   "climate": "scorching",
+   "terrain": [
+    "rocky_wastes"
+   ],
+   "atmosphere": "none"
+  },
+  "numidian-prime": {
+   "kind": "jungle",
+   "climate": "tropical",
+   "terrain": [
+    "jungles",
+    "rivers",
+    "seas",
+    "swamps"
+   ],
+   "atmosphere": "breathable"
   },
   "onderon": {
    "population": 6,
@@ -1817,6 +2195,24 @@
    "day": 28,
    "year": 405
   },
+  "ord-cestus": {
+   "kind": "desert",
+   "climate": "arid",
+   "terrain": [
+    "deserts",
+    "mountains",
+    "craters"
+   ],
+   "atmosphere": "breathable"
+  },
+  "ord-ibanna": {
+   "kind": "gas_giant",
+   "climate": "gas_giant",
+   "terrain": [
+    "gas"
+   ],
+   "atmosphere": "gas"
+  },
   "ord-mantell": {
    "population": 9,
    "species": "mixed",
@@ -1831,8 +2227,7 @@
     "mesas",
     "plains",
     "islands",
-    "jungles",
-    "seas"
+    "jungles"
    ],
    "resources": [
     "manufacturing"
@@ -1842,7 +2237,36 @@
    ],
    "imperial": 1,
    "day": 26,
-   "year": 334
+   "year": 334,
+   "kind": "mountain"
+  },
+  "ord-pardron": {
+   "kind": "barren",
+   "climate": "cold",
+   "terrain": [
+    "rocky_wastes",
+    "craters"
+   ],
+   "atmosphere": "thin"
+  },
+  "ord-radama": {
+   "kind": "industrial",
+   "climate": "temperate",
+   "terrain": [
+    "cityscape",
+    "swamps",
+    "seas"
+   ],
+   "atmosphere": "breathable"
+  },
+  "orto": {
+   "kind": "tundra",
+   "climate": "cold",
+   "terrain": [
+    "tundra",
+    "plains"
+   ],
+   "atmosphere": "thin"
   },
   "ossus": {
    "species": "humans",
@@ -1852,14 +2276,18 @@
    "faction": "unclaimed",
    "terrain": [
     "forests",
-    "mountains"
+    "mountains",
+    "valleys",
+    "canyons"
    ],
    "features": [
     "ancient_ruins"
    ],
    "imperial": 0,
    "day": 31,
-   "year": 299
+   "year": 299,
+   "kind": "forest",
+   "climate": "temperate"
   },
   "pantora": {
    "species": "near_humans",
@@ -1886,6 +2314,14 @@
    ],
    "year": 378
   },
+  "phindar": {
+   "kind": "jungle",
+   "climate": "tropical",
+   "terrain": [
+    "jungles"
+   ],
+   "atmosphere": "breathable"
+  },
   "polis-massa": {
    "population": 5,
    "species": "natives",
@@ -1901,6 +2337,24 @@
     "ancient_ruins"
    ]
   },
+  "quell": {
+   "kind": "terran",
+   "climate": "temperate",
+   "terrain": [
+    "oceans",
+    "rocky_wastes"
+   ],
+   "atmosphere": "breathable"
+  },
+  "raada": {
+   "kind": "desert",
+   "climate": "arid",
+   "terrain": [
+    "rocky_wastes",
+    "plains"
+   ],
+   "atmosphere": "breathable"
+  },
   "ralltiir": {
    "population": 10,
    "species": "humans",
@@ -1913,9 +2367,9 @@
    "terrain": [
     "cityscape",
     "mountains",
-    "swamps",
-    "lakes",
-    "seas"
+    "plains",
+    "seas",
+    "swamps"
    ],
    "features": [
     "trade_hub",
@@ -1923,7 +2377,18 @@
    ],
    "imperial": 3,
    "day": 19,
-   "year": 255
+   "year": 255,
+   "kind": "terran"
+  },
+  "rattatak": {
+   "kind": "desert",
+   "climate": "arid",
+   "terrain": [
+    "mountains",
+    "deserts",
+    "rocky_wastes"
+   ],
+   "atmosphere": "breathable"
   },
   "rendili": {
    "population": 11,
@@ -1937,7 +2402,15 @@
    "features": [
     "shipyard"
    ],
-   "imperial": 1
+   "imperial": 1,
+   "kind": "terran",
+   "climate": "temperate",
+   "terrain": [
+    "seas",
+    "forests",
+    "plains"
+   ],
+   "atmosphere": "breathable"
   },
   "rhen-var": {
    "climate": "cold",
@@ -1953,6 +2426,17 @@
    "imperial": 2,
    "day": 18,
    "year": 563
+  },
+  "riflor": {
+   "kind": "forest",
+   "climate": "temperate",
+   "terrain": [
+    "volcanoes",
+    "mountains",
+    "forests",
+    "jungles"
+   ],
+   "atmosphere": "breathable"
   },
   "rodia": {
    "population": 9,
@@ -1976,6 +2460,17 @@
    "imperial": 1,
    "day": 29,
    "year": 305
+  },
+  "ruusan": {
+   "kind": "canyon",
+   "climate": "arid",
+   "terrain": [
+    "deserts",
+    "canyons",
+    "lakes",
+    "rivers"
+   ],
+   "atmosphere": "breathable"
   },
   "ryloth": {
    "population": 9,
@@ -2004,6 +2499,17 @@
    "day": 30,
    "year": 305
   },
+  "saki": {
+   "kind": "jungle",
+   "climate": "tropical",
+   "terrain": [
+    "jungles",
+    "swamps",
+    "grasslands",
+    "lakes"
+   ],
+   "atmosphere": "breathable"
+  },
   "saleucami": {
    "population": 9,
    "species": "mixed",
@@ -2013,13 +2519,24 @@
    "faction": "empire",
    "terrain": [
     "deserts",
+    "craters",
+    "lakes",
     "swamps",
-    "volcanoes",
-    "mountains"
+    "volcanoes"
    ],
    "imperial": 2,
    "day": 26,
-   "year": 392
+   "year": 392,
+   "kind": "oasis"
+  },
+  "savareen": {
+   "kind": "dune",
+   "climate": "arid",
+   "terrain": [
+    "deserts",
+    "oceans"
+   ],
+   "atmosphere": "breathable"
   },
   "scarif": {
    "population": 5,
@@ -2039,6 +2556,16 @@
    "imperial": 2,
    "year": 287,
    "ruin": "scarred"
+  },
+  "seelos": {
+   "kind": "salt",
+   "climate": "arid",
+   "terrain": [
+    "salt_flats",
+    "mountains",
+    "deserts"
+   ],
+   "atmosphere": "breathable"
   },
   "shili": {
    "population": 10,
@@ -2166,6 +2693,16 @@
    "imperial": 0,
    "year": 215
   },
+  "taris": {
+   "kind": "city",
+   "climate": "temperate",
+   "terrain": [
+    "cityscape",
+    "swamps",
+    "oceans"
+   ],
+   "atmosphere": "breathable"
+  },
   "tatooine": {
    "population": 5,
    "species": "humans",
@@ -2193,6 +2730,17 @@
    "imperial": 1,
    "day": 23,
    "year": 304
+  },
+  "telos": {
+   "kind": "savanna",
+   "climate": "temperate",
+   "terrain": [
+    "grasslands",
+    "mountains",
+    "canyons",
+    "lakes"
+   ],
+   "atmosphere": "breathable"
   },
   "thyferra": {
    "population": 8,
@@ -2233,6 +2781,24 @@
    "imperial": 1,
    "day": 21,
    "year": 184
+  },
+  "troiken": {
+   "kind": "forest",
+   "climate": "temperate",
+   "terrain": [
+    "forests",
+    "mountains"
+   ],
+   "atmosphere": "breathable"
+  },
+  "tund": {
+   "kind": "barren",
+   "climate": "toxic",
+   "terrain": [
+    "rocky_wastes",
+    "ash_plains"
+   ],
+   "atmosphere": "toxic"
   },
   "tython": {
    "population": 0,
@@ -2299,6 +2865,16 @@
    "day": 17,
    "year": 351
   },
+  "uvena": {
+   "kind": "forest",
+   "climate": "temperate",
+   "terrain": [
+    "forests",
+    "grasslands",
+    "jungles"
+   ],
+   "atmosphere": "breathable"
+  },
   "vandor": {
    "population": 4,
    "species": "mixed",
@@ -2312,21 +2888,51 @@
    ],
    "imperial": 1
   },
+  "velusia": {
+   "kind": "archipelago",
+   "climate": "tropical",
+   "terrain": [
+    "islands",
+    "seas",
+    "volcanoes"
+   ],
+   "atmosphere": "breathable"
+  },
+  "vinsoth": {
+   "kind": "savanna",
+   "climate": "temperate",
+   "terrain": [
+    "grasslands",
+    "plains"
+   ],
+   "atmosphere": "breathable"
+  },
+  "vjun": {
+   "kind": "storm",
+   "climate": "stormy",
+   "terrain": [
+    "seas",
+    "rocky_wastes"
+   ],
+   "atmosphere": "breathable"
+  },
   "vortex": {
    "population": 9,
    "species": "natives",
    "climate": "temperate",
    "atmosphere": "breathable",
    "terrain": [
+    "grasslands",
+    "plains",
     "forests",
-    "mountains",
-    "plains"
+    "mountains"
    ],
    "features": [
     "natural_wonder"
    ],
    "day": 18,
-   "year": 421
+   "year": 421,
+   "kind": "savanna"
   },
   "wayland": {
    "population": 7,
@@ -2335,14 +2941,17 @@
    "gravity": "standard",
    "faction": "empire",
    "terrain": [
+    "forests",
+    "mountains",
     "jungles",
     "deserts",
-    "rocky_wastes",
-    "mountains"
+    "rocky_wastes"
    ],
    "imperial": 1,
    "day": 23,
-   "year": 353
+   "year": 353,
+   "kind": "forest",
+   "climate": "temperate"
   },
   "wobani": {
    "government": "imperial",
@@ -2351,12 +2960,26 @@
    "faction": "empire",
    "terrain": [
     "plains",
+    "swamps",
+    "canyons",
     "rocky_wastes"
    ],
    "features": [
     "imperial_garrison"
    ],
-   "imperial": 2
+   "imperial": 2,
+   "kind": "swamp"
+  },
+  "yaga-minor": {
+   "kind": "industrial",
+   "climate": "temperate",
+   "terrain": [
+    "forests",
+    "industrial_zones",
+    "lakes",
+    "mountains"
+   ],
+   "atmosphere": "breathable"
   },
   "yavin": {
    "population": 0,
@@ -2429,6 +3052,17 @@
    ],
    "imperial": 2
   },
+  "zeltros": {
+   "kind": "archipelago",
+   "climate": "tropical",
+   "terrain": [
+    "oceans",
+    "islands",
+    "shallows",
+    "forests"
+   ],
+   "atmosphere": "breathable"
+  },
   "ziost": {
    "population": 0,
    "government": "none",
@@ -2438,7 +3072,23 @@
    "features": [
     "ancient_ruins"
    ],
-   "imperial": 0
+   "imperial": 0,
+   "kind": "tundra",
+   "terrain": [
+    "tundra",
+    "mountains"
+   ],
+   "atmosphere": "breathable"
+  },
+  "zolan": {
+   "kind": "canyon",
+   "climate": "arid",
+   "terrain": [
+    "mountains",
+    "rocky_wastes",
+    "forests"
+   ],
+   "atmosphere": "breathable"
   },
   "zygerria": {
    "population": 8,
@@ -2448,12 +3098,14 @@
    "atmosphere": "breathable",
    "faction": "empire",
    "terrain": [
-    "plains",
     "mesas",
+    "plains",
     "mountains",
+    "deserts",
     "rocky_wastes"
    ],
-   "imperial": 2
+   "imperial": 2,
+   "kind": "canyon"
   }
  }
 }

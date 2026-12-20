@@ -83,12 +83,15 @@ pub const FAMOUS_MOONS: &[FamousMoon] = {
         moon("Naboo", "Rori", Swamp),
         // The cold desert moon of the planet NaJedha.
         moon("Jedha", "Jedha", Tundra),
+        // The Iktotchi homeworld, a rocky desert moon of Iktotchon scoured by
+        // windstorms.
+        moon("Iktotch", "Iktotch", Desert),
     ]
 };
 
 /// Systems whose main planet does not bear the system's name, because the
 /// famous world is its moon (Jedha orbits NaJedha).
-const MAIN_PLANETS: &[(&str, &str)] = &[("Jedha", "NaJedha")];
+const MAIN_PLANETS: &[(&str, &str)] = &[("Jedha", "NaJedha"), ("Iktotch", "Iktotchon")];
 
 /// The famous moons of `system`'s main world, in order.
 pub fn famous_moons(system: &str) -> Vec<FamousMoon> {
@@ -171,6 +174,122 @@ pub struct Lore {
     pub ruin: Option<Ruin>,
     /// The lore of the main world's moons, by name (Nar Shaddaa, Yavin 4).
     pub moons: std::collections::BTreeMap<String, Lore>,
+}
+
+impl Lore {
+    /// The kind of world its climate and terrain describe, for a main world
+    /// whose kind is not known otherwise: the first terrain (the main one
+    /// comes first) that suits the climate, else the climate's usual world.
+    /// A tropical world is never drawn as lava. `None` when the lore says
+    /// neither.
+    pub fn look(&self) -> Option<PlanetKind> {
+        let climate = self.climate.as_deref();
+        let terrain = self.terrain.as_deref().unwrap_or_default();
+        let thin = matches!(self.atmosphere.as_deref(), Some("thin" | "none"));
+        // Oceans make a water world only when nothing but water and islands
+        // is listed; elsewhere they are a terran world's seas.
+        let water = terrain.first().is_some_and(|t| t == "oceans")
+            && terrain.iter().all(|t| matches!(t.as_str(), "oceans" | "seas" | "islands" | "reefs" | "shallows"));
+        // Cities cover the whole world only when nothing else is listed;
+        // elsewhere the land around them sets the look.
+        let city = terrain.iter().all(|t| t == "cityscape" || t == "industrial_zones");
+        terrain
+            .iter()
+            .filter(|t| city || *t != "cityscape")
+            .filter_map(|t| terrain_kind(t, thin, water))
+            .find(|&k| climate.is_none_or(|c| suits_climate(k, c)))
+            .or_else(|| climate.and_then(climate_kind))
+    }
+}
+
+/// The kind of world a lore terrain stands for; `None` for terrains found on
+/// many kinds (lakes, rivers, seas, rocky wastes).
+fn terrain_kind(terrain: &str, thin: bool, water: bool) -> Option<PlanetKind> {
+    use PlanetKind::*;
+    Some(match terrain {
+        "cityscape" => City,
+        "industrial_zones" => Industrial,
+        "gas" => GasGiant,
+        "lava_seas" => Lava,
+        "lava_rivers" | "volcanoes" | "ash_plains" => Volcanic,
+        "crystal_fields" => Crystal,
+        "fungal_forests" => Fungal,
+        "salt_flats" => Salt,
+        "glaciers" | "ice_fields" => Ice,
+        "snowfields" | "tundra" => Tundra,
+        "swamps" => Swamp,
+        "jungles" => Jungle,
+        "dunes" => Dune,
+        // Sand under breathable air; a dusty red world under thin air.
+        "deserts" => {
+            if thin {
+                Desert
+            } else {
+                Dune
+            }
+        }
+        "canyons" | "mesas" => Canyon,
+        "islands" | "shallows" | "reefs" => Archipelago,
+        "oceans" if water => Ocean,
+        "grasslands" => Savanna,
+        "plains" => Terran,
+        "forests" => Forest,
+        "mountains" | "valleys" => Mountain,
+        "craters" => Barren,
+        _ => return None,
+    })
+}
+
+/// Whether a kind of world can have this lore climate.
+fn suits_climate(kind: PlanetKind, climate: &str) -> bool {
+    use PlanetKind::*;
+    match climate {
+        "temperate" => matches!(
+            kind,
+            Terran | Forest | Mountain | Ocean | Archipelago | Storm | Savanna | Jungle | Swamp | Fungal | City | Industrial | Canyon | Oasis | Salt | Crystal | Dark | Dune | Desert
+        ),
+        "tropical" => matches!(
+            kind,
+            Terran | Forest | Mountain | Ocean | Archipelago | Storm | Savanna | Jungle | Swamp | Fungal | City | Industrial | Canyon | Oasis | Dune | Desert
+        ),
+        "arid" => matches!(kind, Desert | Dune | Canyon | Salt | Oasis | Savanna | Mountain | Barren | City | Industrial | Crystal | Dark),
+        "hot" => matches!(
+            kind,
+            Desert | Dune | Canyon | Salt | Oasis | Savanna | Jungle | Swamp | Fungal | Volcanic | Toxic | Barren | City | Industrial | Mountain | Terran
+        ),
+        "cold" => matches!(
+            kind,
+            Tundra | Ice | Mountain | Forest | Crystal | Barren | Dark | City | Industrial | Terran | Ocean | Storm | Salt | Desert | Canyon
+        ),
+        "frozen" => matches!(kind, Ice | Tundra | Crystal | Mountain | Barren | Moon | Dark),
+        "scorching" => matches!(kind, Volcanic | Lava | Desert | Dune | Canyon | Salt | Barren | Toxic),
+        "stormy" => matches!(
+            kind,
+            Storm | Ocean | Archipelago | Dark | Terran | Forest | Jungle | Swamp | Mountain | Toxic | Industrial | Tundra | Ice
+        ),
+        "toxic" => matches!(kind, Toxic | Volcanic | Lava | Swamp | Industrial | Barren | Dark | Desert | Fungal),
+        "airless" => matches!(kind, Barren | Moon | Ice | Crystal | Desert | Dark | Salt | Volcanic),
+        "gas_giant" => kind.is_giant(),
+        _ => true,
+    }
+}
+
+/// The usual world of a lore climate, when no terrain says better.
+fn climate_kind(climate: &str) -> Option<PlanetKind> {
+    use PlanetKind::*;
+    Some(match climate {
+        "temperate" => Terran,
+        "tropical" => Jungle,
+        "arid" | "hot" => Dune,
+        "cold" => Tundra,
+        "frozen" => Ice,
+        "scorching" => Volcanic,
+        "stormy" => Storm,
+        "toxic" => Toxic,
+        "airless" => Barren,
+        "gas_giant" => GasGiant,
+        _ => return None,
+    })
 }
 
 /// A galaxy system: its generator settings and its game data.
@@ -261,7 +380,9 @@ pub fn system_config(seed: u64, canon: &Canon) -> SystemConfig {
     };
     random::balanced_orbits(&mut cfg.orbit);
     cfg.sun = random::star(&mut rng);
-    let home_kind = canon.kind.or_else(|| lore_kind(&name));
+    // The main world's kind: set by the lore, else known by name, else what
+    // its lore climate and terrain describe, else drawn with the others.
+    let home_kind = canon.kind.or_else(|| lore_kind(&name)).or_else(|| canon.lore.as_ref().and_then(Lore::look));
     // Now and then a star out of the ordinary; never around a famous world,
     // two suns, or a main world known to be habitable (a giant still warms
     // one, far out).
@@ -646,6 +767,52 @@ mod tests {
     }
 
     #[test]
+    fn the_lore_climate_and_terrain_choose_the_look() {
+        use PlanetKind::*;
+        let lore = |climate: Option<&str>, terrain: &[&str], atmosphere: Option<&str>| Lore {
+            climate: climate.map(Into::into),
+            terrain: (!terrain.is_empty()).then(|| terrain.iter().map(|t| t.to_string()).collect()),
+            atmosphere: atmosphere.map(Into::into),
+            ..Lore::default()
+        };
+        // Iego: a tropical world of canyons is never lava.
+        let iego = lore(Some("tropical"), &["canyons", "deserts", "rocky_wastes"], None);
+        assert_eq!(iego.look(), Some(Canyon));
+        assert_eq!(lore(Some("frozen"), &[], None).look(), Some(Ice));
+        assert_eq!(lore(Some("temperate"), &["plains", "cityscape"], None).look(), Some(Terran));
+        assert_eq!(lore(Some("temperate"), &["cityscape"], None).look(), Some(City));
+        assert_eq!(lore(None, &["cityscape", "industrial_zones"], None).look(), Some(City));
+        assert_eq!(lore(Some("temperate"), &["cityscape", "mountains", "oceans"], None).look(), Some(Mountain));
+        assert_eq!(lore(Some("temperate"), &["oceans", "islands"], None).look(), Some(Ocean));
+        assert_eq!(lore(Some("temperate"), &["oceans", "plains", "forests"], None).look(), Some(Terran));
+        assert_eq!(lore(Some("arid"), &["deserts"], Some("thin")).look(), Some(Desert));
+        assert_eq!(lore(Some("arid"), &["deserts"], None).look(), Some(Dune));
+        // A terrain the climate rules out gives way to the next one.
+        assert_eq!(lore(Some("temperate"), &["volcanoes", "forests"], None).look(), Some(Forest));
+        assert_eq!(lore(Some("tropical"), &["lava_rivers"], None).look(), Some(Jungle));
+        assert_eq!(lore(Some("gas_giant"), &[], None).look(), Some(GasGiant));
+        assert_eq!(lore(None, &["swamps"], None).look(), Some(Swamp));
+        assert_eq!(lore(None, &["rocky_wastes"], None).look(), None);
+        assert_eq!(Lore::default().look(), None);
+
+        // A world not known by name takes the look its lore describes,
+        // whatever the seed, with or without a known orbit.
+        let c = Canon { lore: Some(iego), ..canon("Iego") };
+        for seed in 0..40 {
+            assert_eq!(home(&system_config(seed, &c), "Iego").look.kind, Canyon, "seed {seed}");
+        }
+        let c = Canon { slot: Some(1), ..c };
+        for seed in 0..40 {
+            assert_eq!(home(&system_config(seed, &c), "Iego").look.kind, Canyon, "seed {seed}");
+        }
+        // The lore's own kind and the names table still come first.
+        let c = Canon { kind: Some(Mountain), ..c };
+        assert_eq!(home(&system_config(3, &c), "Iego").look.kind, Mountain);
+        let hoth = Canon { lore: Some(lore(Some("tropical"), &[], None)), ..canon("Hoth") };
+        assert_eq!(home(&system_config(3, &hoth), "Hoth").look.kind, Snowball);
+    }
+
+    #[test]
     fn about_one_system_in_seven_is_nearly_empty() {
         let n = 2000;
         let mut empty = 0;
@@ -774,11 +941,12 @@ mod tests {
 
     #[test]
     fn famous_moons_take_their_place_among_the_others() {
-        let cases: [(&str, &str, &[(&str, PlanetKind)]); 4] = [
+        let cases: [(&str, &str, &[(&str, PlanetKind)]); 5] = [
             ("Nal Hutta", "Nal Hutta", &[("Nar Shaddaa", PlanetKind::WorldCity)]),
             ("Endor", "Endor", &[("Forest Moon of Endor", PlanetKind::ForestMoon), ("Kef Bir", PlanetKind::Ocean)]),
             ("Naboo", "Naboo", &[("Ohma-D'un", PlanetKind::Ocean), ("Rori", PlanetKind::Swamp)]),
             ("Jedha", "NaJedha", &[("Jedha", PlanetKind::Tundra)]),
+            ("Iktotch", "Iktotchon", &[("Iktotch", PlanetKind::Desert)]),
         ];
         for (system, planet, moons) in cases {
             for seed in 1..60 {
@@ -803,6 +971,7 @@ mod tests {
         let aliases = aliases();
         assert_eq!(aliases["Nal Hutta"], ["Nar Shaddaa"]);
         assert_eq!(aliases["Jedha"], ["NaJedha"]);
+        assert_eq!(aliases["Iktotch"], ["Iktotchon"]);
         assert!(!aliases.contains_key("Tatooine"));
     }
 
