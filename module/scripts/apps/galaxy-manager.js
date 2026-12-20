@@ -20,7 +20,8 @@ const t = (key, data) => (data ? game.i18n.format(`SWFFG_GALAXY.${key}`, data) :
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // Bump when the import or placement rules change. 2: systems lined up on the
 // major routes. 3: each sector's systems grouped together in their square.
-const GENERATION = 3;
+// 4: the systems labelled on the official map placed on their dot.
+const GENERATION = 4;
 const hex = (c) => `#${(c ?? 0).toString(16).padStart(6, '0')}`;
 
 /**
@@ -28,13 +29,19 @@ const hex = (c) => `#${(c ?? 0).toString(16).padStart(6, '0')}`;
  * others are regrouped by sector): the common knowledge, the famous list and
  * the worlds the lore describes.
  */
+const readData = (file) =>
+  fetch(`${MODULE_PATH}/data/${file}`)
+    .then((r) => (r.ok ? r.json() : {}))
+    .catch(() => ({}));
+
 async function landmarkIds() {
-  const read = (file) =>
-    fetch(`${MODULE_PATH}/data/${file}`)
-      .then((r) => (r.ok ? r.json() : {}))
-      .catch(() => ({}));
-  const [common, lore] = await Promise.all([read('common-knowledge.json'), read('lore.json')]);
+  const [common, lore] = await Promise.all([readData('common-knowledge.json'), readData('lore.json')]);
   return [...new Set([...Object.keys(common.systems ?? {}), ...(common.famous ?? []), ...Object.keys(lore.systems ?? {})])];
+}
+
+/** The positions measured on the official map: {id: [x, y]} in grid squares. */
+async function officialPositions() {
+  return (await readData('positions.json')).systems ?? {};
 }
 
 let instance = null;
@@ -220,7 +227,13 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
       // Positions the GM set stay; the systems of the major routes line up on them.
       const fixed = {};
       for (const [id, s] of Object.entries(galaxySystems())) if (s.m) fixed[id] = { x: s.x, y: s.y };
-      const built = buildSystems(entries, { masterSeed, routes: await shippedRouteLists(), fixed, landmarks: await landmarkIds() });
+      const built = buildSystems(entries, {
+        masterSeed,
+        routes: await shippedRouteLists(),
+        fixed,
+        official: await officialPositions(),
+        landmarks: await landmarkIds(),
+      });
       this.#progress(t('Manager.Saving'));
       await saveImport(built, {
         version: GENERATION,

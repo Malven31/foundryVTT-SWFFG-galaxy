@@ -463,31 +463,38 @@ function lineUp(lists, trusted) {
 
 /**
  * The galaxy's systems from normalized (and possibly enriched) entries:
- * {[id]: {n, s, ss, r, g, x, y, ind?, sw?, p?}}. `routes` (lists of ids)
- * line their systems up; `fixed` ({id: {x, y}}) are positions the GM set,
- * which stay. Then the systems are grouped by sector ([groupBySector]):
- * only the GM's positions, the systems of the routes and the `landmarks`
- * (ids of famous systems, which keep their SWGalacticMap position, as on the
- * published map) stay where they are. `p` marks a SWGalacticMap position
- * kept. SWGalacticMap places the other systems in their square regardless of
- * their sector, so those positions are not kept.
+ * {[id]: {n, s, ss, r, g, x, y, ind?, sw?, o?, p?}}. `fixed` ({id: {x, y}})
+ * are positions the GM set, and `official` ({id: [x, y]}) the positions
+ * measured on the published map (data/positions.json); both stay. `routes`
+ * (lists of ids) line their other systems up. Then the systems are grouped by
+ * sector ([groupBySector]): only the GM's and the official positions, the
+ * systems of the routes and the `landmarks` (ids of famous systems, which
+ * keep their SWGalacticMap position) stay where they are. `o` marks an
+ * official position, `p` a SWGalacticMap position kept. SWGalacticMap places
+ * the other systems in their square regardless of their sector, so those
+ * positions are not kept.
  */
-export function buildSystems(entries, { masterSeed, routes = [], fixed = {}, landmarks = [] }) {
+export function buildSystems(entries, { masterSeed, routes = [], fixed = {}, official = {}, landmarks = [] }) {
   assignIds(entries);
   placeSystems(entries, masterSeed);
   const reliable = [];
   const keep = [];
+  const measured = new Set();
   for (const e of entries) {
     const f = fixed[e.id];
+    const o = official[e.id];
     if (f) {
       [e.x, e.y] = [f.x, f.y];
       keep.push(e.id);
+    } else if (o) {
+      [e.x, e.y] = o;
+      measured.add(e.id);
     }
-    if (f || e.sub) reliable.push(e.id);
+    if (f || o || e.sub) reliable.push(e.id);
   }
-  const trusted = alignOnRoutes(entries, routes, reliable, keep);
+  const trusted = alignOnRoutes(entries, routes, reliable, [...keep, ...measured]);
   const famous = new Set(landmarks);
-  const anchored = new Set([...keep, ...routes.flat()]);
+  const anchored = new Set([...keep, ...measured, ...routes.flat()]);
   for (const e of entries) if (e.sub && famous.has(e.id)) anchored.add(e.id);
   groupBySector(entries, masterSeed, anchored);
   const systems = {};
@@ -495,7 +502,8 @@ export function buildSystems(entries, { masterSeed, routes = [], fixed = {}, lan
     const rec = { n: e.name, s: e.sector, ss: e.subsector, r: e.region, g: e.grid, x: round(e.x), y: round(e.y) };
     if (e.independent) rec.ind = 1;
     if (e.sw) rec.sw = e.sw;
-    if (e.sub && trusted.has(e.id) && anchored.has(e.id) && !keep.includes(e.id)) rec.p = 1;
+    if (measured.has(e.id)) rec.o = 1;
+    else if (e.sub && trusted.has(e.id) && anchored.has(e.id) && !keep.includes(e.id)) rec.p = 1;
     systems[e.id] = rec;
   }
   return systems;
