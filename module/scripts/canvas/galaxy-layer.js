@@ -53,15 +53,25 @@ const ROUTE_COLOR = ROUTE_COLORS.other; // the route being drawn, unless the GM 
 const ROUTE_WIDTH = { major: 3, lane: 1.5, other: 2 }; // screen pixels
 const ROUTE_ALPHA = { major: 0.95, lane: 0.6, other: 0.8 };
 const ROUTE_CASING = { color: 0x05070d, extra: 2, alpha: { major: 0.55, lane: 0.3, other: 0.45 } }; // a dark edge under each line
-const REGION_DOT_STEP = 7; // region outlines: screen pixels between two dots…
-const REGION_DOT_PX = 1.3; // …their radius…
+// Region outlines, from zoomed out to zoomed in (grid squares of REGION_DOT_ZOOM screen pixels):
+// close small dots far out, so they read as a line and not as systems.
+const REGION_DOT_ZOOM = [30, 150];
+const REGION_DOT_STEP = [3.5, 7]; // screen pixels between two dots…
+const REGION_DOT_PX = [0.7, 1.15]; // …their radius…
 const REGION_DOT_TEX = 8; // …(the dot texture's radius)…
-const REGION_DOT_COLOR = 0xe6ecff; // …color…
-const REGION_DOT_ALPHA = 0.55; // …and strength
-const REGION_DOT_MAX = 8000; // dots drawn at most
-const REGION_SPACING = 0.2; // region names: room between letters, per unit of font size…
-const REGION_NAME_ALPHA = 0.85; // …their strength…
-const REGION_NAME_FADE = [55, 110]; // …fading out between these grid square sizes (screen pixels)
+const REGION_DOT_COLOR = 0xc3cdf0; // …color…
+const REGION_DOT_ALPHA = 0.32; // …and strength
+const REGION_DOT_MAX = 9000; // dots drawn at most
+// Region names: their own font (Bruno Ace, shipped with Foundry, SIL Open Font License).
+const REGION_FONT = 'SWFFGGalaxyRegion';
+const REGION_FONT_HALO = 'SWFFGGalaxyRegionHalo';
+const REGION_FAMILY = 'Bruno Ace';
+const REGION_FONT_SIZE = 48; // the bitmap font's own size
+const REGION_HALO = 6; // its dark edge at that size
+const REGION_SPACING = 0.12; // room between letters, per unit of font size
+const REGION_NAME_ALPHA = 0.5; // their strength…
+const REGION_NAME_PX = [10, 1.9]; // …screen size: at least this, at most this many times the label size…
+const REGION_NAME_FADE = [160, 320]; // …fading out between these grid square sizes (screen pixels)
 const ROUTE_LABEL_EVERY = 4; // grid squares between two names along a route
 const ROUTE_LABEL_ZOOM = 45; // route names show once a grid square is this many screen pixels wide
 const SECTOR_COLOR = 0xb4c2ff;
@@ -519,21 +529,23 @@ class GalaxyView extends PIXI.Container {
   /**
    * The regions, for everyone (common knowledge): their outlines (dotted,
    * drawn on refresh) and their names, letter by letter along their ring,
-   * tinted like the region's systems, as big as the map (they fade out as
-   * you zoom in on the systems).
+   * tinted like the region's systems (laid out on refresh, see
+   * #drawRegions).
    */
   #buildRegions() {
     this.regionLabels.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.regionLines = [];
+    this.regionNames = [];
     if (!game.settings.get(MODULE, 'showRegions')) return;
     const lang = game.i18n.lang;
     const texts = {};
+    for (const r of REGIONS) texts[r] = regionLabel(r).toLocaleUpperCase(lang);
+    ensureRegionFont(Object.values(texts), () => this.#queueSectors());
     const perEm = {};
     for (const r of REGIONS) {
-      const text = regionLabel(r).toLocaleUpperCase(lang);
-      const widths = glyphWidths(text); // at FONT_SIZE
-      texts[r] = { text, widths };
-      perEm[r] = (widths.reduce((a, w) => a + w, 0) + REGION_SPACING * FONT_SIZE * (widths.length - 1)) / FONT_SIZE;
+      const widths = regionGlyphWidths(texts[r]); // per unit of font size
+      texts[r] = { text: texts[r], widths };
+      perEm[r] = widths.reduce((a, w) => a + w, 0) + REGION_SPACING * (widths.length - 1);
     }
     const data = cachedRegions(galaxySystems(), perEm);
     for (const b of data.borders) {
@@ -545,43 +557,68 @@ class GalaxyView extends PIXI.Container {
       );
     }
     const c = toCanvas(data.center[0], data.center[1]);
+    this.regionCenter = [c.x, c.y];
     const pps = pxPerSquare();
     // The region's color, lightened: bright on the dark map.
-    const tint = (r) => Number(foundry.utils.Color.from(REGION_COLORS[r] ?? 0xffffff).mix(foundry.utils.Color.from(0xffffff), 0.3));
+    const tint = (r) => Number(foundry.utils.Color.from(REGION_COLORS[r] ?? 0xffffff).mix(foundry.utils.Color.from(0xffffff), 0.35));
     for (const n of data.names) {
       const { text, widths } = texts[n.r];
-      const k = (n.em * pps) / FONT_SIZE; // letter scale
-      const gap = REGION_SPACING * FONT_SIZE * k;
-      const length = widths.reduce((a, w) => a + w * k, 0) + gap * (widths.length - 1);
-      const p = toCanvas(n.x, n.y);
-      const arc = textArc([c.x, c.y], p.x, p.y, length);
       const name = this.regionLabels.addChild(new PIXI.Container());
-      let u = -length / 2;
-      [...text].forEach((ch, i) => {
-        const w = widths[i] * k;
-        const at = arcPoint(arc, u + w / 2);
-        u += w + gap;
-        if (ch === ' ') return;
-        const letter = name.addChild(makeLabel(ch, 0.5, 0.5));
+      const letters = [...text].map((ch) => {
+        if (ch === ' ') return null;
+        const letter = name.addChild(makeRegionLetter(ch));
         letter.children[1].tint = tint(n.r);
-        letter.position.set(at.x, at.y);
-        letter.rotation = at.angle;
-        letter.scale.set(k);
+        return letter;
       });
+      const p = toCanvas(n.x, n.y);
+      this.regionNames.push({ letters, widths, x: p.x, y: p.y, size: n.em * pps, laid: 0 });
     }
   }
 
   /**
-   * The outlines' dots, the same size and spacing on screen at any zoom
-   * (sprites reused from one refresh to the next, only where in view), and
-   * the names' strength for the zoom.
+   * Lays a region name's letters along its curve, `size` canvas pixels high
+   * (spacing and bend follow the size).
+   */
+  #layRegionName(rn, size) {
+    const k = size / REGION_FONT_SIZE;
+    const gap = REGION_SPACING * size;
+    const length = rn.widths.reduce((a, w) => a + w * size, 0) + gap * (rn.widths.length - 1);
+    const arc = textArc(this.regionCenter, rn.x, rn.y, length);
+    let u = -length / 2;
+    rn.widths.forEach((w0, i) => {
+      const w = w0 * size;
+      const at = arcPoint(arc, u + w / 2);
+      u += w + gap;
+      const letter = rn.letters[i];
+      if (!letter) return;
+      letter.position.set(at.x, at.y);
+      letter.rotation = at.angle;
+      letter.scale.set(k);
+    });
+    rn.laid = size;
+  }
+
+  /**
+   * The outlines' dots, sized and spaced on screen for the zoom (closer and
+   * smaller far out; sprites reused from one refresh to the next, only
+   * where in view), and the names: as big as the map, but never smaller or
+   * bigger on screen than REGION_NAME_PX, fading out as you zoom in close.
    */
   #drawRegions(scale, sq, view) {
     const f = 1 - clamp01((sq - REGION_NAME_FADE[0]) / (REGION_NAME_FADE[1] - REGION_NAME_FADE[0]));
     this.regionLabels.visible = f > 0;
     this.regionLabels.alpha = REGION_NAME_ALPHA * f;
-    const step = REGION_DOT_STEP / scale;
-    const size = REGION_DOT_PX / (REGION_DOT_TEX * scale);
+    if (f > 0) {
+      const least = REGION_NAME_PX[0] / scale;
+      const most = (REGION_NAME_PX[1] * game.settings.get(MODULE, 'labelSize')) / scale;
+      for (const rn of this.regionNames ?? []) {
+        const px = Math.min(most, Math.max(least, rn.size));
+        if (Math.abs(px - rn.laid) > px * 0.005) this.#layRegionName(rn, px);
+      }
+    }
+    const z = clamp01((sq - REGION_DOT_ZOOM[0]) / (REGION_DOT_ZOOM[1] - REGION_DOT_ZOOM[0]));
+    const step = (REGION_DOT_STEP[0] + (REGION_DOT_STEP[1] - REGION_DOT_STEP[0]) * z) / scale;
+    const size = (REGION_DOT_PX[0] + (REGION_DOT_PX[1] - REGION_DOT_PX[0]) * z) / (REGION_DOT_TEX * scale);
     const pool = this.regionDots.children;
     let n = 0;
     const dot = (x, y) => {
@@ -1407,14 +1444,63 @@ function regionLabel(r) {
   return game.i18n.has(short) ? game.i18n.localize(short) : game.i18n.localize(`SWFFG_GALAXY.Regions.${r}`);
 }
 
+let regionFontKey = null;
+
 /**
- * Each letter's advance in the label font at FONT_SIZE (a space: a third of
- * the size). Not a lone letter's text width: that counts its outline's room.
+ * Builds the region names' fonts, letters and dark edge apart as for the
+ * labels (see ensureFont), in Bruno Ace: a font shipped with Foundry itself
+ * (SIL Open Font License), so the module bundles none. Until Foundry has
+ * loaded it the label font stands in, and `onReady` runs once it has.
  */
-function glyphWidths(text) {
-  const font = PIXI.BitmapFont.available[FONT];
-  const k = FONT_SIZE / (font?.size || FONT_SIZE);
-  return [...text].map((ch) => (ch === ' ' ? FONT_SIZE / 3 : (font?.chars[ch.codePointAt(0)]?.xAdvance ?? FONT_SIZE * 0.6) * k));
+function ensureRegionFont(texts, onReady) {
+  const chars = new Set('ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+  for (const text of texts) for (const ch of text) if (ch !== ' ') chars.add(ch);
+  const css = `${REGION_FONT_SIZE}px "${REGION_FAMILY}"`;
+  const ready = document.fonts.check(css);
+  const family = ready ? REGION_FAMILY : (CONFIG.canvasTextStyle?.fontFamily ?? 'Signika');
+  const key = `${family}:${[...chars].sort().join('')}`;
+  if (key === regionFontKey && PIXI.BitmapFont.available[REGION_FONT] && PIXI.BitmapFont.available[REGION_FONT_HALO]) return;
+  regionFontKey = key;
+  const base = {
+    fontFamily: family,
+    fontSize: REGION_FONT_SIZE,
+    fontWeight: 'normal',
+    strokeThickness: REGION_HALO,
+    lineJoin: 'round',
+  };
+  const fonts = [
+    [REGION_FONT_HALO, { ...base, fill: 0x020308, stroke: 0x020308 }],
+    [REGION_FONT, { ...base, fill: 0xffffff, stroke: 'rgba(0,0,0,0)' }],
+  ];
+  for (const [name, style] of fonts) {
+    if (PIXI.BitmapFont.available[name]) PIXI.BitmapFont.uninstall(name);
+    PIXI.BitmapFont.from(name, style, { chars: [...chars], resolution: 2, padding: 8 });
+  }
+  if (!ready)
+    document.fonts
+      .load(css)
+      .then((faces) => faces.length && onReady?.())
+      .catch(() => {});
+}
+
+/** A region name's letter, centred: its dark edge underneath, the letter on top. */
+function makeRegionLetter(ch) {
+  const letter = new PIXI.Container();
+  for (const fontName of [REGION_FONT_HALO, REGION_FONT]) {
+    const part = letter.addChild(new PIXI.BitmapText(ch, { fontName, fontSize: REGION_FONT_SIZE }));
+    part.anchor.set(0.5, 0.5);
+  }
+  return letter;
+}
+
+/**
+ * Each letter's advance in the region font, per unit of font size (a space:
+ * a third). Not a lone letter's text width: that counts its edge's room.
+ */
+function regionGlyphWidths(text) {
+  const font = PIXI.BitmapFont.available[REGION_FONT];
+  const size = font?.size || REGION_FONT_SIZE;
+  return [...text].map((ch) => (ch === ' ' ? 1 / 3 : (font?.chars[ch.codePointAt(0)]?.xAdvance ?? size * 0.6) / size));
 }
 
 /** A plain white dot, for the regions' outlines (tinted). */
