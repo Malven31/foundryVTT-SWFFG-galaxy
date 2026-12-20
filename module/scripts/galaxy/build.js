@@ -57,18 +57,13 @@ const MIN_GAP = 0.05; // in squares; relaxed when a square is crowded
 const SHARPNESS = 1.5; // how strongly random positions follow the density
 
 /**
- * Positions inside each square: the SWGalacticMap position when known, else
- * a seeded random one kept away from its neighbours. Random positions follow
- * a smooth density (system counts interpolated between square centers), so a
- * crowded square thins out toward empty neighbours instead of ending in a hard
- * edge. Deterministic for a given master seed and list.
+ * A smooth density of systems (counts interpolated between square centers),
+ * and its peak around a square: random positions follow it, so a crowded
+ * square thins out toward empty neighbours instead of ending in a hard edge.
  */
-export function placeSystems(entries, masterSeed) {
-  const bySquare = new Map();
+function densityField(entries) {
   const counts = new Map();
   for (const e of entries) {
-    if (!bySquare.has(e.grid)) bySquare.set(e.grid, []);
-    bySquare.get(e.grid).push(e);
     const key = `${e.col},${e.row}`;
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
@@ -84,11 +79,33 @@ export function placeSystems(entries, masterSeed) {
     const bottom = countAt(i, j + 1) * (1 - fx) + countAt(i + 1, j + 1) * fx;
     return top * (1 - fy) + bottom * fy;
   };
+  const peak = (col, row) => {
+    let p = 0;
+    for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) p = Math.max(p, countAt(col + dc, row + dr));
+    return p;
+  };
+  return { density, peak };
+}
+
+const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/**
+ * First guesses inside each square: the SWGalacticMap position when known,
+ * else a seeded random one kept away from its neighbours, following the
+ * density. The routes line up from these; then `groupBySector` places the
+ * systems for good. Deterministic for a given master seed and list.
+ */
+export function placeSystems(entries, masterSeed) {
+  const bySquare = new Map();
+  for (const e of entries) {
+    if (!bySquare.has(e.grid)) bySquare.set(e.grid, []);
+    bySquare.get(e.grid).push(e);
+  }
+  const { density, peak: peakAt } = densityField(entries);
   for (const list of bySquare.values()) {
     const { col, row } = list[0];
-    let peak = 0;
-    for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) peak = Math.max(peak, countAt(col + dc, row + dr));
-    list.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const peak = peakAt(col, row);
+    list.sort(byId);
     const taken = [];
     for (const e of list) {
       if (e.sub) {
@@ -132,6 +149,229 @@ export function placeSystems(entries, masterSeed) {
     }
   }
   return entries;
+}
+
+const CELLS = 20; // territory raster: cells per square side
+const SITE_EDGE = 0.04; // a sector's site stays this far inside its square
+const RELAX_STEPS = 80;
+const PULL_STEP = 0.04; // grid squares: the most a site moves toward its kin in one step
+const SHARE_STEPS = 150;
+
+/**
+ * Keeps sectors whole: sectors do not overlap, but the appendix only gives a
+ * system's grid square, where up to a dozen sectors meet. Each square is
+ * shared among the sectors listed in it, each taking room for its number of
+ * systems; a sector's share lies toward its shares in the neighbouring
+ * squares, so that a sector spreads over its squares in one piece.
+ *
+ * Each (square, sector) has a site, pulled toward the same sector's sites in
+ * the neighbouring squares and toward its anchored systems, pushed away from
+ * the other sites of its square. The square is then split among its sectors,
+ * each part lying around its site and anchored systems and sized for its
+ * share ([shareSquare]). Every system not anchored is placed in its sector's
+ * part, kept away from its neighbours and following the density. `anchored`
+ * (ids): positions that
+ * stay, the GM's, the systems of the major routes and the famous ones.
+ * Deterministic for a given master seed and list.
+ */
+export function groupBySector(entries, masterSeed, anchored = new Set()) {
+  const squares = new Map();
+  for (const e of entries) {
+    const key = `${e.col},${e.row}`;
+    if (!squares.has(key)) squares.set(key, { key, col: e.col, row: e.row, groups: new Map(), entries: [] });
+    const sq = squares.get(key);
+    sq.entries.push(e);
+    const sector = e.sector || '';
+    if (!sq.groups.has(sector)) sq.groups.set(sector, { sector, col: e.col, row: e.row, n: 0, anchors: [], kin: [] });
+    const g = sq.groups.get(sector);
+    g.n++;
+    if (anchored.has(e.id)) g.anchors.push(e);
+  }
+
+  // Sites: a seeded start, then relaxed.
+  const bySector = new Map();
+  for (const sq of squares.values()) {
+    for (const g of sq.groups.values()) {
+      const rand = mulberry32(hashSeed(`${masterSeed}|sector|${sq.key}|${g.sector}`));
+      g.x = sq.col + 0.25 + 0.5 * rand();
+      g.y = sq.row + 0.25 + 0.5 * rand();
+      if (!g.sector) continue; // systems without a sector form no whole
+      if (!bySector.has(g.sector)) bySector.set(g.sector, []);
+      bySector.get(g.sector).push(g);
+    }
+  }
+  for (const list of bySector.values()) {
+    for (const g of list) g.kin = list.filter((o) => o !== g && Math.abs(o.col - g.col) <= 1 && Math.abs(o.row - g.row) <= 1);
+  }
+  for (let step = 0; step < RELAX_STEPS; step++) {
+    for (const sq of squares.values()) {
+      const groups = [...sq.groups.values()];
+      const room = 0.8 / Math.sqrt(groups.length); // wanted spacing between the sites of a square
+      for (const g of groups) {
+        let ax = 0;
+        let ay = 0;
+        let aw = 0;
+        for (const o of g.kin) {
+          ax += o.x;
+          ay += o.y;
+          aw += 1;
+        }
+        for (const a of g.anchors) {
+          ax += a.x * 4;
+          ay += a.y * 4;
+          aw += 4;
+        }
+        // A gentle pull (capped), so that the push keeps the sites apart.
+        let dx = aw ? (ax / aw - g.x) * 0.3 : 0;
+        let dy = aw ? (ay / aw - g.y) * 0.3 : 0;
+        const pull = Math.hypot(dx, dy);
+        if (pull > PULL_STEP) {
+          dx *= PULL_STEP / pull;
+          dy *= PULL_STEP / pull;
+        }
+        for (const o of groups) {
+          if (o === g) continue;
+          const vx = g.x - o.x;
+          const vy = g.y - o.y;
+          const d = Math.hypot(vx, vy) || 1e-6;
+          if (d < room) {
+            const push = (room - d) * 0.25;
+            dx += (vx / d) * push;
+            dy += (vy / d) * push;
+          }
+        }
+        g.nx = clamp(g.x + dx, sq.col + SITE_EDGE, sq.col + 1 - SITE_EDGE);
+        g.ny = clamp(g.y + dy, sq.row + SITE_EDGE, sq.row + 1 - SITE_EDGE);
+      }
+    }
+    for (const sq of squares.values()) {
+      for (const g of sq.groups.values()) {
+        g.x = g.nx;
+        g.y = g.ny;
+      }
+    }
+  }
+
+  const { density, peak: peakAt } = densityField(entries);
+  for (const sq of squares.values()) {
+    const groups = [...sq.groups.values()];
+    const cellsOf = shareSquare(sq, groups);
+    const peak = peakAt(sq.col, sq.row);
+    const taken = [];
+    for (const e of sq.entries) if (anchored.has(e.id)) taken.push([e.x, e.y]);
+    const gap = Math.min(MIN_GAP, 0.6 / Math.sqrt(sq.entries.length));
+    const list = sq.entries.filter((e) => !anchored.has(e.id)).sort(byId);
+    // Only cells inside the margin: clamped there, points would line up along it.
+    const inside = (c) => {
+      const u = ((c % CELLS) + 0.5) / CELLS;
+      const v = (Math.floor(c / CELLS) + 0.5) / CELLS;
+      return u >= MARGIN && u <= 1 - MARGIN && v >= MARGIN && v <= 1 - MARGIN;
+    };
+    for (const e of list) {
+      const all = cellsOf.get(e.sector || '');
+      const within = all.filter(inside);
+      const cells = within.length ? within : all;
+      const rand = mulberry32(hashSeed(`${masterSeed}|pos|${e.id}`));
+      // A candidate in the sector's part, drawn from the density.
+      const candidate = () => {
+        let x = 0;
+        let y = 0;
+        for (let k = 0; k < 40; k++) {
+          const c = cells[Math.floor(rand() * cells.length)];
+          x = sq.col + ((c % CELLS) + rand()) / CELLS;
+          y = sq.row + (Math.floor(c / CELLS) + rand()) / CELLS;
+          const off = x < sq.col + MARGIN || x > sq.col + 1 - MARGIN || y < sq.row + MARGIN || y > sq.row + 1 - MARGIN;
+          if (!off && rand() <= (density(x, y) / peak) ** SHARPNESS) break;
+        }
+        return [clamp(x, sq.col + MARGIN, sq.col + 1 - MARGIN), clamp(y, sq.row + MARGIN, sq.row + 1 - MARGIN)];
+      };
+      let best = null;
+      let bestDist = -1;
+      for (let i = 0; i < 24; i++) {
+        const [x, y] = candidate();
+        let d = Infinity;
+        for (const [tx, ty] of taken) d = Math.min(d, Math.hypot(tx - x, ty - y));
+        if (d >= gap) {
+          best = [x, y];
+          break;
+        }
+        if (d > bestDist) {
+          bestDist = d;
+          best = [x, y];
+        }
+      }
+      [e.x, e.y] = best;
+      taken.push(best);
+    }
+  }
+  return entries;
+}
+
+/**
+ * Splits a square among its sectors' groups, each taking cells of the
+ * raster for its share of the square's systems: a cell goes to the group
+ * whose site (or anchored system) is nearest, less the group's weight, so
+ * that each part is compact around its sites. The weights grow or shrink until
+ * the shares are met, each with its own step, halved whenever it overshoots
+ * (sites close together make a part swing from tiny to huge). Returns
+ * sector -> [cell indexes] (never empty).
+ */
+function shareSquare(sq, groups) {
+  const total = CELLS * CELLS;
+  const out = new Map();
+  if (groups.length === 1) {
+    out.set(groups[0].sector, Array.from({ length: total }, (_, c) => c));
+    return out;
+  }
+  const n = groups.reduce((a, g) => a + g.n, 0);
+  const sites = groups.flatMap((g, k) => [[g.x, g.y, k], ...g.anchors.map((a) => [a.x, a.y, k])]);
+  const centers = Array.from({ length: total }, (_, c) => [sq.col + ((c % CELLS) + 0.5) / CELLS, sq.row + (Math.floor(c / CELLS) + 0.5) / CELLS]);
+  const weight = new Float64Array(groups.length);
+  const step = new Float64Array(groups.length).fill(0.05);
+  const before = new Float64Array(groups.length);
+  const owner = new Int32Array(total);
+  const assign = () => {
+    const area = new Float64Array(groups.length);
+    for (let c = 0; c < total; c++) {
+      const [cx, cy] = centers[c];
+      let best = 0;
+      let bestD = Infinity;
+      for (const [x, y, k] of sites) {
+        const d = (cx - x) ** 2 + (cy - y) ** 2 - weight[k];
+        if (d < bestD) {
+          bestD = d;
+          best = k;
+        }
+      }
+      owner[c] = best;
+      area[best]++;
+    }
+    return area;
+  };
+  for (let i = 0; i < SHARE_STEPS; i++) {
+    const area = assign();
+    let worst = 0;
+    for (let k = 0; k < groups.length; k++) {
+      const miss = groups[k].n / n - area[k] / total;
+      worst = Math.max(worst, Math.abs(miss) * total);
+      if (miss * before[k] < 0) step[k] *= 0.5;
+      else step[k] = Math.min(0.5, step[k] * 1.2);
+      weight[k] += step[k] * miss;
+      before[k] = miss;
+    }
+    if (worst <= 2) break; // within two cells everywhere
+  }
+  assign();
+  groups.forEach((g) => out.set(g.sector, []));
+  for (let c = 0; c < total; c++) out.get(groups[owner[c]].sector).push(c);
+  // A group squeezed out keeps the cell under its site.
+  for (const g of groups) {
+    if (out.get(g.sector).length) continue;
+    const i = clamp(Math.floor((g.x - sq.col) * CELLS), 0, CELLS - 1);
+    const j = clamp(Math.floor((g.y - sq.row) * CELLS), 0, CELLS - 1);
+    out.get(g.sector).push(j * CELLS + i);
+  }
+  return out;
 }
 
 const round = (v) => Math.round(v * 1000) / 1000;
@@ -223,11 +463,16 @@ function lineUp(lists, trusted) {
 
 /**
  * The galaxy's systems from normalized (and possibly enriched) entries:
- * {[id]: {n, s, ss, r, g, x, y, ind?, sw?, p?}}. `p` marks a position from
- * SWGalacticMap. `routes` (lists of ids) line their systems up; `fixed`
- * ({id: {x, y}}) are positions the GM set, which stay.
+ * {[id]: {n, s, ss, r, g, x, y, ind?, sw?, p?}}. `routes` (lists of ids)
+ * line their systems up; `fixed` ({id: {x, y}}) are positions the GM set,
+ * which stay. Then the systems are grouped by sector ([groupBySector]):
+ * only the GM's positions, the systems of the routes and the `landmarks`
+ * (ids of famous systems, which keep their SWGalacticMap position, as on the
+ * published map) stay where they are. `p` marks a SWGalacticMap position
+ * kept. SWGalacticMap places the other systems in their square regardless of
+ * their sector, so those positions are not kept.
  */
-export function buildSystems(entries, { masterSeed, routes = [], fixed = {} }) {
+export function buildSystems(entries, { masterSeed, routes = [], fixed = {}, landmarks = [] }) {
   assignIds(entries);
   placeSystems(entries, masterSeed);
   const reliable = [];
@@ -241,12 +486,16 @@ export function buildSystems(entries, { masterSeed, routes = [], fixed = {} }) {
     if (f || e.sub) reliable.push(e.id);
   }
   const trusted = alignOnRoutes(entries, routes, reliable, keep);
+  const famous = new Set(landmarks);
+  const anchored = new Set([...keep, ...routes.flat()]);
+  for (const e of entries) if (e.sub && famous.has(e.id)) anchored.add(e.id);
+  groupBySector(entries, masterSeed, anchored);
   const systems = {};
   for (const e of entries) {
     const rec = { n: e.name, s: e.sector, ss: e.subsector, r: e.region, g: e.grid, x: round(e.x), y: round(e.y) };
     if (e.independent) rec.ind = 1;
     if (e.sw) rec.sw = e.sw;
-    if (e.sub && trusted.has(e.id)) rec.p = 1;
+    if (e.sub && trusted.has(e.id) && anchored.has(e.id) && !keep.includes(e.id)) rec.p = 1;
     systems[e.id] = rec;
   }
   return systems;
