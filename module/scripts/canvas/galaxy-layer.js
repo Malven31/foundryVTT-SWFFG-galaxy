@@ -223,6 +223,18 @@ export class GalaxyLayer extends InteractionLayer {
     };
   }
 
+  /**
+   * Foundry activates again, on the next scene it draws, the layer that was
+   * active. Off the galaxy scene, which has no galaxy tools, the tokens' layer
+   * stands in: else the galaxy layer stayed active there (tokens out of reach),
+   * and back on the galaxy, Foundry looked for its tools among that scene's,
+   * failed, and left the canvas hidden (black) and loading.
+   */
+  activate(options) {
+    if (!isGalaxyScene(canvas.scene)) return canvas.tokens.activate();
+    return super.activate(options);
+  }
+
   async _draw(options) {
     await super._draw(options);
     if (!isGalaxyScene(canvas.scene)) return;
