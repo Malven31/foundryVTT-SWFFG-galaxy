@@ -289,6 +289,7 @@ pub fn random_system(seed: u64) -> SystemConfig {
     });
 
     let mut numeral = 0;
+    let mut city = false;
     for (i, (&d, &kelvin)) in distances.iter().zip(&temps).enumerate() {
         let distance = Some((d * 1000.0).round() / 1000.0);
         if Some(i) == main_slot || Some(i) == outer_slot {
@@ -302,7 +303,7 @@ pub fn random_system(seed: u64) -> SystemConfig {
             }));
         } else {
             numeral += 1;
-            let kind = pick_kind(&mut rng, kelvin);
+            let kind = pick_planet_kind(&mut rng, kelvin, &mut city);
             let mut p = random_planet(&mut rng, kind, kelvin);
             p.name = format!("{name} {}", names::roman(numeral));
             p.distance = distance;
@@ -467,13 +468,34 @@ pub(crate) fn settle_temperate_orbit(rng: &mut Rng, distances: &mut [f32], lumin
 
 /// A kind of world the placement rule allows at `kelvin`, by [`kind_weight`].
 pub(crate) fn pick_kind(rng: &mut Rng, kelvin: f32) -> PlanetKind {
+    pick_kind_where(rng, kelvin, |_| true)
+}
+
+/// Like [`pick_kind`], among the kinds `keep` accepts (barren worlds always
+/// pass the placement rule, so keep them).
+pub(crate) fn pick_kind_where(rng: &mut Rng, kelvin: f32, keep: impl Fn(PlanetKind) -> bool) -> PlanetKind {
     let allowed: Vec<(PlanetKind, f32)> = PLANET_KINDS
         .iter()
-        .filter(|k| k.allows(kelvin))
+        .filter(|&&k| k.allows(kelvin) && keep(k))
         .map(|&k| (k, kind_weight(k, kelvin)))
         .collect();
-    // Never empty: barren worlds are allowed everywhere.
+    if allowed.is_empty() {
+        return PlanetKind::Barren;
+    }
     *rng.weighted(&allowed)
+}
+
+/// A city world (an ecumenopolis): one per system at most.
+pub(crate) fn is_city(kind: PlanetKind) -> bool {
+    kind.base() == PlanetKind::City
+}
+
+/// A kind for one more planet of a system: a city world only if the system
+/// has none yet (`city`, set when one is drawn).
+pub(crate) fn pick_planet_kind(rng: &mut Rng, kelvin: f32, city: &mut bool) -> PlanetKind {
+    let kind = if *city { pick_kind_where(rng, kelvin, |k| !is_city(k)) } else { pick_kind(rng, kelvin) };
+    *city |= is_city(kind);
+    kind
 }
 
 /// The planet the system is named after: its first habitable world, else its

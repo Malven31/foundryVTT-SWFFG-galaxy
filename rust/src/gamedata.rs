@@ -4,21 +4,30 @@
 //! government, spaceport, resources and points of interest.
 //!
 //! Generated from each body's kind, orbit temperature and city lights, the
-//! system's region and its seed. Values are keys the module translates;
-//! `None` means unknown (a valid answer, which the GM may also choose).
+//! system's region and its seed, then bent to the lore of famous worlds
+//! ([`Lore`]). Values are keys the module translates; `None` means unknown
+//! (a valid answer, which the GM may also choose).
 
 use serde::{Deserialize, Serialize};
 
-use crate::canon::{self, Canon};
+use crate::canon::{self, Canon, Lore};
 use crate::planet::PlanetParams;
 use crate::presets::PlanetKind;
 use crate::rng::{derive_seed, Rng};
 use crate::scene::orbit_temperatures;
 use crate::system::{Body, PlanetEntry, SystemConfig};
 
-/// Population scale: 0 none, 1 hundreds, 2 thousands, 3 millions,
-/// 4 billions, 5 trillions.
-pub const MAX_POPULATION: u8 = 5;
+/// Population: the order of magnitude of the number of inhabitants (its
+/// log10). 0 none, 1 dozens, 2 hundreds, 3 thousands, 4 tens of thousands,
+/// 5 hundreds of thousands, 6 millions, 7 tens of millions, 8 hundreds of
+/// millions, 9 billions, 10 tens of billions, 11 hundreds of billions,
+/// 12 a trillion or more.
+pub const MAX_POPULATION: u8 = 12;
+
+/// Version of the data's format. 2: populations are orders of magnitude
+/// (version 1, unmarked, had 0 none, 1 hundreds, 2 thousands, 3 millions,
+/// 4 billions, 5 trillions).
+pub const DATA_VERSION: u8 = 2;
 
 /// Resources the Empire wants to hold.
 const VALUABLE: &[&str] = &["rare_metals", "crystals", "gases", "manufacturing"];
@@ -26,6 +35,8 @@ const VALUABLE: &[&str] = &["rare_metals", "crystals", "gases", "manufacturing"]
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub struct SystemData {
+    /// [`DATA_VERSION`] (0: version 1).
+    pub v: u8,
     /// Controlling power: `empire`, `hutt`, `independent` or `unclaimed`.
     pub faction: Option<String>,
     /// Imperial presence: 0 none, 1 light, 2 moderate, 3 heavy.
@@ -114,9 +125,12 @@ pub fn game_data(cfg: &SystemConfig, canon: &Canon, seed: u64) -> SystemData {
 
     let all = || bodies.iter().flat_map(|b| std::iter::once(b).chain(&b.moons));
     let max_pop = all().filter_map(|b| b.population).max().unwrap_or(0);
-    let valuable = all().any(|b| b.resources.iter().any(|r| VALUABLE.contains(&r.as_str())));
+    // Worked resources only: an empty gas giant is no reason for a garrison.
+    let valuable = all().any(|b| b.population.unwrap_or(0) >= 2 && b.resources.iter().any(|r| VALUABLE.contains(&r.as_str())));
     let shipyard = all().any(|b| b.features.iter().any(|f| f == "shipyard"));
+    let lore = canon.lore.as_ref();
     let imperial = imperial_presence(&mut rng, canon, max_pop, valuable, shipyard);
+    let imperial = lore.and_then(|l| l.imperial).map_or(imperial, |p| p.min(3));
     let faction = if canon.independent {
         "independent"
     } else if region == "hutt" {
@@ -126,16 +140,29 @@ pub fn game_data(cfg: &SystemConfig, canon: &Canon, seed: u64) -> SystemData {
     } else {
         "empire"
     };
+    let faction = lore.and_then(|l| l.faction.as_deref()).unwrap_or(faction).to_string();
 
     // Then who rules each world, its spaceport and the rest of its sights.
     for b in &mut bodies {
-        politics(&mut rng, b, faction, imperial, region);
+        politics(&mut rng, b, &faction, imperial, region);
         for m in &mut b.moons {
-            politics(&mut rng, m, faction, imperial, region);
+            politics(&mut rng, m, &faction, imperial, region);
+        }
+    }
+    // The lore has the last word on the main world and its famous moons.
+    if let (Some(h), Some(lore)) = (home, lore)
+        && let Body::Planet(p) = &cfg.bodies[h]
+    {
+        lore_politics(&mut bodies[h], lore);
+        for (m, md) in p.moons.iter().zip(&mut bodies[h].moons) {
+            if let Some(ml) = lore.moons.get(&m.name) {
+                lore_politics(md, ml);
+            }
         }
     }
     SystemData {
-        faction: s(faction),
+        v: DATA_VERSION,
+        faction: Some(faction),
         imperial: Some(imperial),
         home,
         bodies,
@@ -143,38 +170,80 @@ pub fn game_data(cfg: &SystemConfig, canon: &Canon, seed: u64) -> SystemData {
 }
 
 /// Imperial presence (0 none, 1 light, 2 moderate, 3 heavy): a base by
-/// region, +1 on a major route, +1 for a large population, valuable
-/// resources or a shipyard, -1 when there is nothing worth controlling, then
-/// a seeded roll (-1 25 %, 0 50 %, +1 25 %). Systems outside the Empire stay
-/// at light at most.
+/// region (Core 2, Mid and Outer Rim 1, Hutt and Wild Space none), +1 on a
+/// major route, +1 for billions of people, valuable resources or a
+/// shipyard, -1 when there is little worth holding, then a seeded roll
+/// (-1 30 %, 0 45 %, +1 25 %). Off the major routes, a system with little
+/// worth holding is left alone half the time. Systems outside the Empire
+/// and Hutt Space (the Empire deals with the Hutts) stay at light at most.
 pub fn imperial_presence(rng: &mut Rng, canon: &Canon, max_pop: u8, valuable: bool, shipyard: bool) -> u8 {
     let mut p: i32 = match canon.region.as_str() {
-        "core" | "colonies" => 3,
-        "deep" | "inner" | "expansion" => 2,
-        "mid" | "outer" => 1,
+        "core" | "colonies" | "deep" => 2,
+        "inner" | "expansion" | "mid" | "outer" => 1,
         _ => 0,
     };
     if canon.route {
         p += 1;
     }
-    if max_pop >= 4 || valuable || shipyard {
+    let worth = max_pop >= 9 || valuable || shipyard;
+    if worth {
         p += 1;
     }
-    if max_pop <= 1 && !valuable {
+    let little = max_pop <= 4 && !valuable;
+    if little {
         p -= 1;
     }
     let roll = rng.f32();
-    p += if roll < 0.25 {
+    p += if roll < 0.3 {
         -1
     } else if roll < 0.75 {
         0
     } else {
         1
     };
-    if canon.independent {
+    // Not worth a garrison: the Empire looks elsewhere.
+    if !canon.route && !worth && max_pop < 6 && rng.chance(0.5) {
+        p = 0;
+    }
+    if canon.independent || canon.region == "hutt" {
         p = p.min(1);
     }
     p.clamp(0, 3) as u8
+}
+
+/// The lore's people and nature of a world (before politics, which follow
+/// from them).
+fn lore_nature(d: &mut BodyData, lore: &Lore) {
+    let set = |field: &mut Option<String>, v: &Option<String>| {
+        if v.is_some() {
+            field.clone_from(v);
+        }
+    };
+    if let Some(p) = lore.population {
+        d.population = Some(p.min(MAX_POPULATION));
+    }
+    set(&mut d.species, &lore.species);
+    set(&mut d.climate, &lore.climate);
+    set(&mut d.atmosphere, &lore.atmosphere);
+    if let Some(t) = &lore.terrain {
+        d.terrain.clone_from(t);
+    }
+    if let Some(r) = &lore.resources {
+        d.resources.clone_from(r);
+    }
+}
+
+/// The lore's government, spaceport and sights of a world.
+fn lore_politics(d: &mut BodyData, lore: &Lore) {
+    if lore.government.is_some() {
+        d.government.clone_from(&lore.government);
+    }
+    if lore.spaceport.is_some() {
+        d.spaceport.clone_from(&lore.spaceport);
+    }
+    if let Some(f) = &lore.features {
+        d.features.clone_from(f);
+    }
 }
 
 /// A planet and its moons. `home`: the canon of the system for its main
@@ -182,6 +251,10 @@ pub fn imperial_presence(rng: &mut Rng, canon: &Canon, max_pop: u8, valuable: bo
 /// giant (Yavin and its fourth moon) or they are famous (Nar Shaddaa).
 fn planet(rng: &mut Rng, p: &PlanetEntry, kelvin: f32, region: &str, home: Option<&Canon>, cap: u8) -> BodyData {
     let mut d = world(rng, &p.look, kelvin, region, false, home, home.is_some(), cap);
+    let lore = home.and_then(|c| c.lore.as_ref());
+    if let Some(l) = lore {
+        lore_nature(&mut d, l);
+    }
     let moon_cap = if home.is_some() && !p.look.kind.is_giant() { d.population.unwrap_or(0) } else { cap };
     let famous = home.map(|c| canon::famous_moons(&c.name)).unwrap_or_default();
     d.moons = p
@@ -191,6 +264,9 @@ fn planet(rng: &mut Rng, p: &PlanetEntry, kelvin: f32, region: &str, home: Optio
             let is_famous = famous.iter().any(|f| f.name == m.name);
             let mut md = world(rng, &m.look, kelvin, region, true, None, is_famous, if is_famous { cap } else { moon_cap });
             md.famous = is_famous;
+            if let Some(ml) = lore.and_then(|l| l.moons.get(&m.name)) {
+                lore_nature(&mut md, ml);
+            }
             md
         })
         .collect();
@@ -213,8 +289,9 @@ fn world(
 ) -> BodyData {
     let kind = look.kind;
     let mut pop = population(rng, kind, look.lights.coverage, region, settled).min(cap);
+    // A dark moon holds an outpost at most.
     if moon && !settled && look.lights.coverage <= 0.0 {
-        pop = pop.min(1);
+        pop = pop.min(2);
     }
     let mut d = BodyData {
         climate: s(climate(kind, kelvin)),
@@ -230,21 +307,21 @@ fn world(
     };
     // The economy's own sights; politics adds the rest.
     let ind = matches!(kind.base(), PlanetKind::Industrial | PlanetKind::City);
-    if pop >= 3 && rng.chance(if ind { 0.5 } else { 0.08 }) {
+    if pop >= 6 && rng.chance(if ind { 0.5 } else { 0.08 }) {
         d.features.push("shipyard".into());
     }
-    if pop >= 4 && rng.chance(0.35) {
+    if pop >= 8 && rng.chance(0.35) {
         d.features.push("trade_hub".into());
     }
     let mined = d.resources.iter().any(|r| matches!(r.as_str(), "ores" | "rare_metals" | "crystals" | "gases"));
-    if mined && (1..=2).contains(&pop) && rng.chance(0.5) {
+    if mined && (2..=5).contains(&pop) && rng.chance(0.5) {
         d.features.push("mining_colony".into());
     }
     d
 }
 
-/// An asteroid belt: rock and ice, sometimes miners (when the main world
-/// is inhabited: `cap` > 0) or pirates.
+/// An asteroid belt: rock and ice, sometimes miners, hundreds to tens of
+/// thousands (when the main world is inhabited: `cap` > 0), or pirates.
 fn belt(rng: &mut Rng, cap: u8) -> BodyData {
     let mut resources = vec!["ores"];
     if rng.chance(0.35) {
@@ -253,7 +330,8 @@ fn belt(rng: &mut Rng, cap: u8) -> BodyData {
     if rng.chance(0.25) {
         resources.push("water");
     }
-    let pop = u8::from(rng.chance(0.25)).min(cap);
+    let miners = rng.chance(0.25);
+    let pop = if miners { span(rng, 2, 4) } else { 0 }.min(cap);
     let mut features = Vec::new();
     if pop > 0 {
         features.push("mining_colony".to_string());
@@ -284,7 +362,7 @@ fn politics(rng: &mut Rng, d: &mut BodyData, faction: &str, imperial: u8, region
     } else {
         government(rng, faction, imperial, pop, natives, mined)
     });
-    d.spaceport = s(spaceport(rng, pop, imperial));
+    d.spaceport = s(spaceport(rng, pop));
     let habitable = d.atmosphere.as_deref() == Some("breathable");
     let surface = d.gravity.as_deref() != Some("none");
     let features = &mut d.features;
@@ -293,16 +371,16 @@ fn politics(rng: &mut Rng, d: &mut BodyData, faction: &str, imperial: u8, region
             features.push(key.to_string());
         }
     };
-    if imperial >= 2 && pop >= 2 {
-        add(rng, "imperial_garrison", 0.3 * (imperial - 1) as f32);
+    if imperial >= 2 && pop >= 3 {
+        add(rng, "imperial_garrison", 0.25 * (imperial - 1) as f32);
     }
-    if imperial <= 1 && pop >= 1 {
+    if imperial <= 1 && pop >= 2 {
         add(rng, "smugglers_den", 0.2);
     }
-    if matches!(region, "outer" | "hutt" | "wild") && pop <= 2 {
+    if matches!(region, "outer" | "hutt" | "wild") && pop <= 5 {
         add(rng, "pirate_haven", 0.1);
     }
-    if faction == "empire" && pop >= 2 {
+    if faction == "empire" && pop >= 3 {
         add(rng, "rebel_cell", 0.05);
     }
     add(rng, "ancient_ruins", if habitable { 0.08 } else { 0.04 });
@@ -315,44 +393,60 @@ fn politics(rng: &mut Rng, d: &mut BodyData, faction: &str, imperial: u8, region
     }
 }
 
+/// How many people a world holds (see [`MAX_POPULATION`]), over the whole
+/// scale: city worlds tens of billions to trillions, industrial worlds
+/// hundreds of millions to tens of billions; other worlds by the share of
+/// their land their city lights cover (a fully settled terran world holds
+/// billions, a lit spot here and there thousands to millions), less on harsh
+/// worlds (outposts), give or take one order. Dark worlds are empty or hold
+/// a few natives or stations.
 fn population(rng: &mut Rng, kind: PlanetKind, lights: f32, region: &str, home: bool) -> u8 {
     use PlanetKind::*;
     let cov = lights.max(0.0);
+    let harsh = matches!(
+        kind.base(),
+        Desert | Dune | Canyon | Salt | Oasis | Ice | Crystal | Barren | Moon | Dark | Volcanic | Tundra | Toxic | Lava
+    );
+    // `chance` of an order between `lo` and `hi`, else nobody.
+    let some = |rng: &mut Rng, chance: f32, lo: u8, hi: u8| if rng.chance(chance) { span(rng, lo, hi) } else { 0 };
     let mut pop: u8 = match kind {
-        WorldCity => 5,
-        City => {
-            if rng.chance(0.5) {
-                5
-            } else {
-                4
-            }
+        WorldCity => span(rng, 10, 12),
+        City => span(rng, 9, 11),
+        Industrial => span(rng, 8, 10),
+        CloudCity => span(rng, 5, 7),
+        _ if cov > 0.0 => {
+            // 0.2 of the land lit: tens of millions; ten times more or less
+            // lights, three orders more or less.
+            let order = 7.5 + 3.3 * (cov / 0.2).log10() - if harsh { 1.5 } else { 0.0 } + rng.range(-1.0, 1.0);
+            order.round().clamp(2.0, 11.0) as u8
         }
-        Industrial => 4,
-        CloudCity => 3,
-        _ if cov > 0.45 => 4,
-        _ if cov > 0.2 => 3 + rng.chance(0.35) as u8,
-        _ if cov > 0.06 => 2 + rng.chance(0.5) as u8,
-        _ if cov > 0.0 => 1 + rng.chance(0.5) as u8,
-        _ if kind.is_giant() => rng.chance(0.08) as u8,
-        _ if kind.is_habitable() => rng.chance(0.5) as u8,
-        _ => rng.chance(0.12) as u8,
+        _ if kind.is_giant() => some(rng, 0.08, 2, 3),
+        _ if kind.is_habitable() => some(rng, 0.5, 2, 6),
+        _ => some(rng, 0.12, 1, 3),
     };
-    // A world named in the appendix is settled: thousands at least, except
-    // giants, which half the time have a station or two.
+    // A world named in the appendix is settled: thousands to millions at
+    // least, except giants, which half the time have stations.
     if home {
         if !kind.is_giant() {
-            pop = pop.max(2);
+            if pop < 3 {
+                pop = span(rng, 3, 6);
+            }
         } else if pop == 0 && rng.chance(0.5) {
-            pop = 1;
+            pop = span(rng, 2, 4);
         }
     }
-    if matches!(region, "deep" | "core" | "colonies") && (2..MAX_POPULATION).contains(&pop) && rng.chance(0.3) {
+    if matches!(region, "deep" | "core" | "colonies") && (3..MAX_POPULATION).contains(&pop) && rng.chance(0.3) {
         pop += 1;
     }
-    if matches!(region, "wild" | "unknown") && pop >= 2 && pop < MAX_POPULATION && rng.chance(0.4) {
+    if matches!(region, "wild" | "unknown") && pop >= 3 && pop < MAX_POPULATION && rng.chance(0.4) {
         pop -= 1;
     }
     pop
+}
+
+/// An order of population between `lo` and `hi`, both included.
+fn span(rng: &mut Rng, lo: u8, hi: u8) -> u8 {
+    rng.range_usize(lo as usize, hi as usize) as u8
 }
 
 fn climate(kind: PlanetKind, kelvin: f32) -> &'static str {
@@ -508,30 +602,44 @@ fn resources(rng: &mut Rng, kind: PlanetKind) -> Vec<&'static str> {
     out
 }
 
+/// Who rules a world. Most worlds of the Empire keep their own government
+/// under the Imperial Senate's oversight and a Moff's sector; an Imperial
+/// governor rules directly only some of them, more where the Empire holds
+/// the system hard.
 fn government(rng: &mut Rng, faction: &str, imperial: u8, pop: u8, natives: bool, mined: bool) -> &'static str {
-    let tribal = if natives && pop <= 2 { 1.5 } else { 0.0 };
+    let tribal = if natives && pop <= 5 { 1.5 } else { 0.0 };
     match faction {
         "hutt" => *rng.weighted(&[("hutt", 3.0), ("syndicate", 2.0), ("planetary", 1.0)]),
         "independent" => *rng.weighted(&[("planetary", 4.0), ("corporate", 1.0), ("tribal", tribal)]),
         "unclaimed" => *rng.weighted(&[("none", 2.0), ("syndicate", 1.0), ("planetary", 1.0), ("tribal", tribal * 2.0)]),
-        _ if imperial >= 3 && pop >= 2 => "imperial",
         _ => *rng.weighted(&[
-            ("imperial", imperial as f32),
-            ("planetary", 2.0),
+            ("imperial", [0.0, 0.3, 1.0, 2.0][imperial.min(3) as usize]),
+            ("planetary", 3.0),
             ("corporate", if mined { 1.5 } else { 0.5 }),
             ("syndicate", if imperial == 0 { 1.0 } else { 0.2 }),
             ("tribal", tribal),
-            ("military", 0.2 * imperial as f32),
+            ("military", 0.15 * imperial as f32),
         ]),
     }
 }
 
-fn spaceport(rng: &mut Rng, pop: u8, imperial: u8) -> &'static str {
+/// A world's spaceport, by its population: landing fields for hundreds,
+/// limited ports for thousands, standard ports up to tens of millions,
+/// stellar ports for hundreds of millions to tens of billions, and the
+/// largest grade, "Imperial class", for city worlds of hundreds of billions
+/// or more; a quarter of the worlds of thousands to hundreds of millions
+/// make do with one grade less.
+fn spaceport(rng: &mut Rng, pop: u8) -> &'static str {
     const CLASSES: [&str; 6] = ["none", "landing_field", "limited", "standard", "stellar", "imperial"];
-    let mut i = pop.min(4) as usize;
-    if pop >= MAX_POPULATION || (pop == 4 && imperial >= 3 && rng.chance(0.3)) {
-        i = 5;
-    } else if i >= 2 && rng.chance(0.25) {
+    let mut i = match pop {
+        0 => 0,
+        1..=2 => 1,
+        3..=4 => 2,
+        5..=7 => 3,
+        8..=10 => 4,
+        _ => 5,
+    };
+    if (3..=8).contains(&pop) && rng.chance(0.25) {
         i -= 1;
     }
     CLASSES[i]
@@ -571,15 +679,90 @@ mod tests {
         let core = canon("A", "core");
         let hutt = canon("B", "hutt");
         for seed in 0..200 {
-            // Core base 3, +1 for billions, roll -1..+1, clamped to 3.
-            assert!(imperial_presence(&mut Rng::new(seed), &core, 4, true, false) >= 3);
+            // Core base 2, +1 for billions, roll -1..+1.
+            assert!(imperial_presence(&mut Rng::new(seed), &core, 9, true, false) >= 2);
             // Hutt Space base 0, -1 for an empty system: none whatever the roll.
             assert_eq!(imperial_presence(&mut Rng::new(seed), &hutt, 0, false, false), 0);
         }
         // Independent systems stay light at most, even in the Core.
         let indie = Canon { independent: true, ..core };
         for seed in 0..200 {
-            assert!(imperial_presence(&mut Rng::new(seed), &indie, 5, true, true) <= 1);
+            assert!(imperial_presence(&mut Rng::new(seed), &indie, 12, true, true) <= 1);
+        }
+    }
+
+    #[test]
+    fn the_empire_does_not_hold_every_world_the_same() {
+        // Systems named at random in each region, as the galaxy has them.
+        let mut presence = [0usize; 4];
+        let (mut governments, mut imperial_rule, mut ports, mut imperial_ports) = (0, 0, 0, 0);
+        for seed in 0..400u64 {
+            let region = ["core", "inner", "mid", "outer"][seed as usize % 4];
+            let c = canon(&format!("Sys{seed}"), region);
+            let d = game_data(&system_config(seed, &c), &c, seed);
+            presence[d.imperial.unwrap() as usize] += 1;
+            for b in d.bodies.iter().filter(|b| b.population.unwrap_or(0) > 0) {
+                governments += 1;
+                imperial_rule += usize::from(b.government.as_deref() == Some("imperial"));
+                ports += 1;
+                imperial_ports += usize::from(b.spaceport.as_deref() == Some("imperial"));
+            }
+        }
+        assert!(presence.iter().all(|&n| n >= 20), "presence by level: {presence:?}");
+        assert!(imperial_rule * 3 < governments, "{imperial_rule} of {governments} worlds under an Imperial governor");
+        assert!(imperial_ports * 20 < ports, "{imperial_ports} of {ports} spaceports of the Imperial class");
+    }
+
+    #[test]
+    fn populations_cover_the_whole_scale() {
+        // Main worlds named in the appendix: no gap between thousands and billions.
+        let mut orders = [0usize; MAX_POPULATION as usize + 1];
+        for seed in 0..600u64 {
+            let region = ["core", "inner", "mid", "outer", "wild"][seed as usize % 5];
+            let c = canon(&format!("Sys{seed}"), region);
+            let d = game_data(&system_config(seed, &c), &c, seed);
+            orders[d.bodies[d.home.unwrap()].population.unwrap() as usize] += 1;
+        }
+        for order in 3..=9 {
+            assert!(orders[order] >= 15, "order {order}: {} main worlds of 600 ({orders:?})", orders[order]);
+        }
+    }
+
+    #[test]
+    fn the_lore_has_the_last_word() {
+        let lore = Lore {
+            population: Some(5),
+            species: Some("mixed".into()),
+            government: Some("hutt".into()),
+            spaceport: Some("limited".into()),
+            features: Some(vec!["smugglers_den".into()]),
+            faction: Some("hutt".into()),
+            imperial: Some(1),
+            moons: [("Forest Moon of Endor".to_string(), Lore { population: Some(7), species: Some("natives".into()), ..Lore::default() })].into(),
+            ..Lore::default()
+        };
+        for seed in 0..20 {
+            let c = Canon { lore: Some(lore.clone()), ..canon("Tatooine", "outer") };
+            let d = game_data(&system_config(seed, &c), &c, seed);
+            let home = &d.bodies[d.home.unwrap()];
+            assert_eq!(home.population, Some(5));
+            assert_eq!(home.species.as_deref(), Some("mixed"));
+            assert_eq!(home.government.as_deref(), Some("hutt"));
+            assert_eq!(home.spaceport.as_deref(), Some("limited"));
+            assert_eq!(home.features, vec!["smugglers_den"]);
+            assert_eq!((d.faction.as_deref(), d.imperial), (Some("hutt"), Some(1)));
+            assert_eq!(d.v, DATA_VERSION);
+            // No other body outnumbers the main world the lore sized.
+            assert!(d.bodies.iter().flat_map(|b| std::iter::once(b).chain(&b.moons)).all(|b| b.population.unwrap() <= 5));
+            // A famous moon's own lore.
+            let c = Canon { lore: Some(lore.clone()), ..canon("Endor", "outer") };
+            let cfg = system_config(seed, &c);
+            let d = game_data(&cfg, &c, seed);
+            let h = d.home.unwrap();
+            let Body::Planet(p) = &cfg.bodies[h] else { panic!("Endor is a planet") };
+            let j = p.moons.iter().position(|m| m.name == "Forest Moon of Endor").unwrap();
+            assert_eq!(d.bodies[h].moons[j].population, Some(7));
+            assert_eq!(d.bodies[h].moons[j].species.as_deref(), Some("natives"));
         }
     }
 
@@ -625,7 +808,7 @@ mod tests {
         for seed in 0..40 {
             let c = canon("Tatooine", "outer");
             let d = game_data(&system_config(seed, &c), &c, seed);
-            assert!(d.bodies[d.home.unwrap()].population.unwrap() >= 2, "seed {seed}");
+            assert!(d.bodies[d.home.unwrap()].population.unwrap() >= 3, "seed {seed}");
         }
     }
 
@@ -644,23 +827,68 @@ mod tests {
             let (nar, famous) = moon(&cfg, &game_data(&cfg, &c, seed), "Nar Shaddaa");
             assert!(nar.famous && famous == 1, "seed {seed}");
             // The Smugglers' Moon may outnumber Nal Hutta itself.
-            assert_eq!(nar.population, Some(5), "seed {seed}");
+            assert!(nar.population.unwrap() >= 10, "seed {seed}");
             let c = canon("Jedha", "mid");
             let cfg = system_config(seed, &c);
             let (jedha, _) = moon(&cfg, &game_data(&cfg, &c, seed), "Jedha");
-            assert!(jedha.famous && jedha.population.unwrap() >= 2, "seed {seed}");
+            assert!(jedha.famous && jedha.population.unwrap() >= 3, "seed {seed}");
         }
     }
 
     #[test]
     fn coruscant_is_a_crowded_world_city() {
-        let c = canon("Coruscant", "core");
-        let cfg = system_config(3, &c);
-        let d = game_data(&cfg, &c, 3);
-        let home = &d.bodies[d.home.unwrap()];
-        assert_eq!(home.population, Some(5));
-        assert_eq!(home.terrain, vec!["cityscape"]);
-        assert_eq!(home.spaceport.as_deref(), Some("imperial"));
+        for seed in 0..20 {
+            let c = canon("Coruscant", "core");
+            let cfg = system_config(seed, &c);
+            let d = game_data(&cfg, &c, seed);
+            let home = &d.bodies[d.home.unwrap()];
+            assert!(home.population.unwrap() >= 10, "seed {seed}");
+            assert_eq!(home.terrain, vec!["cityscape"]);
+            assert!(matches!(home.spaceport.as_deref(), Some("imperial" | "stellar")), "seed {seed}");
+            // The only city world of its system.
+            let cities = cfg.bodies.iter().filter(|b| matches!(b, Body::Planet(p) if crate::random::is_city(p.look.kind))).count();
+            assert_eq!(cities, 1, "seed {seed}");
+        }
+    }
+
+    /// `cargo test --lib data_sample -- --ignored --nocapture`: how the
+    /// game data spreads over a thousand systems.
+    #[test]
+    #[ignore]
+    fn data_sample() {
+        use std::collections::BTreeMap;
+        let mut main_pop = [0usize; MAX_POPULATION as usize + 1];
+        let mut presence: BTreeMap<&str, [usize; 4]> = BTreeMap::new();
+        let mut gov: BTreeMap<String, usize> = BTreeMap::new();
+        let mut port: BTreeMap<String, usize> = BTreeMap::new();
+        for seed in 0..1000u64 {
+            let region = ["core", "colonies", "inner", "expansion", "mid", "outer", "hutt", "wild"][seed as usize % 8];
+            let c = canon(&format!("Sys{seed}"), region);
+            let d = game_data(&system_config(seed, &c), &c, seed);
+            main_pop[d.bodies[d.home.unwrap()].population.unwrap() as usize] += 1;
+            presence.entry(region).or_default()[d.imperial.unwrap() as usize] += 1;
+            for b in d.bodies.iter().flat_map(|b| std::iter::once(b).chain(&b.moons)).filter(|b| b.population.unwrap_or(0) > 0) {
+                *gov.entry(b.government.clone().unwrap_or_default()).or_default() += 1;
+                *port.entry(b.spaceport.clone().unwrap_or_default()).or_default() += 1;
+            }
+        }
+        println!("main world population by order 0..12: {main_pop:?}");
+        println!("Imperial presence 0..3 by region: {presence:?}");
+        println!("governments of inhabited bodies: {gov:?}");
+        println!("spaceports of inhabited bodies: {port:?}");
+    }
+
+    #[test]
+    fn one_city_world_per_system() {
+        for seed in 0..500u64 {
+            let c = canon(&format!("Sys{seed}"), "core");
+            let cfg = system_config(seed, &c);
+            let cities = cfg.bodies.iter().filter(|b| matches!(b, Body::Planet(p) if crate::random::is_city(p.look.kind))).count();
+            assert!(cities <= 1, "seed {seed}: {cities} city worlds");
+            let cfg = crate::random::random_system(seed);
+            let cities = cfg.bodies.iter().filter(|b| matches!(b, Body::Planet(p) if crate::random::is_city(p.look.kind))).count();
+            assert!(cities <= 1, "random seed {seed}: {cities} city worlds");
+        }
     }
 
     #[test]

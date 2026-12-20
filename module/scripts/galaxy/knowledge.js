@@ -98,6 +98,7 @@ export async function teach(users, field, keys, { forget = false } = {}) {
 }
 
 let shipped = null; // the shipped list, as a knowledge pack
+let famous = []; // famous systems nobody knows at first (labelled early all the same)
 
 /**
  * Loads the shipped common-knowledge list (once), as a knowledge pack:
@@ -107,6 +108,7 @@ export async function loadCommonKnowledge() {
   if (shipped) return shipped;
   const response = await fetch(`${MODULE_PATH}/data/common-knowledge.json`);
   const data = await response.json();
+  famous = data.famous ?? [];
   shipped = { sys: Object.entries(data.systems ?? {}), routes: data.routes ?? [], markers: [], sectors: 0 };
   return shipped;
 }
@@ -127,24 +129,29 @@ export function commonPack() {
 /** Is the common knowledge the GM's own list (not the shipped one)? */
 export const commonEdited = () => !!galaxyFlags()?.common;
 
-let ranked = null; // [pack.sys, Map id -> rank, {id: level}]
+let ranked = null; // [pack.sys, famous list, Map id -> rank, {id: level}]
 
 function rankings() {
   const sys = commonPack().sys;
-  if (ranked?.[0] !== sys) ranked = [sys, new Map(sys.map(([id], i) => [id, i])), Object.fromEntries(sys)];
+  if (ranked?.[0] !== sys || ranked[1] !== famous) {
+    const rank = new Map(sys.map(([id], i) => [id, i]));
+    for (const id of famous) if (!rank.has(id)) rank.set(id, rank.size);
+    ranked = [sys, famous, rank, Object.fromEntries(sys)];
+  }
   return ranked;
 }
 
 /** The common-knowledge systems: {[id]: level} (for synchronous use while drawing). */
-export const commonKnowledge = () => rankings()[2];
+export const commonKnowledge = () => rankings()[3];
 
 /**
- * A system's place in the common-knowledge list, which runs from the most
- * famous (Coruscant) down: the map labels the famous first. Systems outside
- * the list come after.
+ * A system's place among the famous: the common-knowledge list, which runs
+ * from the most famous (Coruscant) down, then the famous systems nobody
+ * knows at first (Dagobah, Byss). The map labels the famous first; other
+ * systems come after.
  */
 export function fameRank(id) {
-  return rankings()[1].get(id) ?? Infinity;
+  return rankings()[2].get(id) ?? Infinity;
 }
 
 /**
@@ -204,8 +211,8 @@ export function registerKnowledgeHooks() {
   });
 }
 
-/** Is a system important (labelled first)? The GM's mark wins over the list. */
+/** Is a system important (labelled first)? The GM's mark wins over the lists. */
 export function isImportant(id, sys) {
   if (sys?.imp !== undefined) return !!sys.imp;
-  return id in commonKnowledge();
+  return rankings()[2].has(id);
 }

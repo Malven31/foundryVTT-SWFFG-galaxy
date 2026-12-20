@@ -8,7 +8,7 @@
 // their pictures into worlds/<world>/galaxy/systems. Until then, any client
 // can generate a system and render its picture on the fly (not saved).
 
-import { LEVELS, MODULE } from '../constants.js';
+import { LEVELS, MODULE, MODULE_PATH } from '../constants.js';
 import { withoutText } from '../../editor/text.js';
 import { engine, uploadImage } from '../editor-window.js';
 import { systemSeed } from './build.js';
@@ -25,11 +25,30 @@ export function bodyLabel(name) {
 /** Size of saved and on-the-fly pictures: half the full map, same layout. */
 export const PICTURE = { width: 2088, height: 1440 };
 
-/** What is known of a system, for the generator (see rust/src/canon.rs). */
+let lore = {}; // system id -> what the lore says of its main world (data/lore.json)
+let loreLoading = null;
+
+/**
+ * Loads (once) what the films, series, books and sourcebooks say of famous
+ * worlds: data/lore.json, `{systems: {[id]: {population, species, ...,
+ * kind, gravity, day, year, moons: {[name]: {...}}}}}` (see rust/src/canon.rs, Lore).
+ */
+export function loadLore() {
+  loreLoading ??= fetch(`${MODULE_PATH}/data/lore.json`)
+    .then((r) => (r.ok ? r.json() : {}))
+    .then((data) => (lore = data.systems ?? {}))
+    .catch((e) => console.warn(`${MODULE} | lore of famous worlds not loaded:`, e));
+  return loreLoading;
+}
+
+const LORE_GRAVITY = { light: 0.6, standard: 1, heavy: 1.5 };
+
+/** What is known of a system, for the generator (see rust/src/canon.rs). Call loadLore() first. */
 export function canonOf(id) {
   const s = systems()[id];
   if (!s) return null;
   const sw = s.sw ?? {};
+  const known = lore[id] ?? null;
   return {
     name: s.n,
     sector: s.s ?? '',
@@ -39,11 +58,30 @@ export function canonOf(id) {
     suns: sw.su ?? null,
     moons: sw.mo ?? null,
     slot: sw.po ?? null,
-    gravity: sw.gr ?? null,
-    day: sw.ld ?? null,
-    year: sw.ly ?? null,
-    kind: s.k ?? null,
+    gravity: sw.gr ?? LORE_GRAVITY[known?.gravity] ?? null,
+    day: sw.ld ?? known?.day ?? null,
+    year: sw.ly ?? known?.year ?? null,
+    kind: s.k ?? known?.kind ?? null,
+    lore: known,
   };
+}
+
+/** Populations of the first data format (0 none … 5 trillions) as orders of magnitude. */
+const OLD_POPULATION = [0, 2, 3, 6, 9, 12];
+
+/**
+ * A system's game data in today's format: version 2 counts populations in
+ * orders of magnitude (data saved before has no `v`).
+ */
+export function upgradeData(data) {
+  if (!data || (data.v ?? 1) >= 2) return data;
+  const body = (b) => {
+    if (!b) return b;
+    const out = { ...b, moons: (b.moons ?? []).map(body) };
+    if (Number.isInteger(b.population)) out.population = OLD_POPULATION[b.population] ?? b.population;
+    return out;
+  };
+  return { ...data, v: 2, bodies: (data.bodies ?? []).map(body) };
 }
 
 export const seedOf = (id) => systemSeed(meta()?.masterSeed ?? 0, id);
@@ -60,7 +98,8 @@ export function frozenPage(id) {
 export async function systemDefinition(id) {
   const page = frozenPage(id);
   const f = page?.flags?.[MODULE];
-  if (f?.config) return { id, config: f.config, data: f.data ?? null, page, img: f.img ?? null };
+  if (f?.config) return { id, config: f.config, data: upgradeData(f.data) ?? null, page, img: f.img ?? null };
+  await loadLore();
   const canon = canonOf(id);
   if (!canon) return null;
   const { config, data } = (await engine()).galaxySystem(seedOf(id), canon);
@@ -88,6 +127,7 @@ export async function freezeSystems(ids) {
   todo.forEach((id) => freezing.add(id));
   try {
     const eng = await engine();
+    await loadLore();
     // In batches: a bulk reveal can chart a whole region at once.
     for (let i = 0; i < todo.length; i += FREEZE_BATCH) {
       const pages = todo.slice(i, i + FREEZE_BATCH).map((id) => {
@@ -147,8 +187,9 @@ export async function saveEditedConfig(id, config) {
   if (!page) return null;
   const f = page.flags[MODULE];
   const eng = await engine();
+  await loadLore();
   config = eng.normalize(config);
-  const data = carryData(f.data, f.config, eng.gameData(config, canonOf(id), seedOf(id)), config);
+  const data = carryData(upgradeData(f.data), f.config, eng.gameData(config, canonOf(id), seedOf(id)), config);
   // Replaced whole ("-=" first, quietly): an update would merge into the old settings.
   await page.update({ [`flags.${MODULE}.-=config`]: null, [`flags.${MODULE}.-=data`]: null, [`flags.${MODULE}.-=img`]: null }, { [QUIET]: true });
   await page.update({ [`flags.${MODULE}.config`]: config, [`flags.${MODULE}.data`]: data, [`flags.${MODULE}.edited`]: Date.now(), [`flags.${MODULE}.generator`]: eng.version });

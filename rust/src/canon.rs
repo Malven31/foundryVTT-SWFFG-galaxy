@@ -135,6 +135,30 @@ pub struct Canon {
     pub year: Option<f32>,
     /// The main world's kind; else from its name, else random.
     pub kind: Option<PlanetKind>,
+    /// What the films, series, books and sourcebooks say of the main world.
+    pub lore: Option<Lore>,
+}
+
+/// What the lore says of a world: each value set replaces the generated one.
+/// Values are the game data's keys (see [`gamedata::BodyData`]); the
+/// population is an order of magnitude (see [`gamedata::MAX_POPULATION`]).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Lore {
+    pub population: Option<u8>,
+    pub species: Option<String>,
+    pub government: Option<String>,
+    pub spaceport: Option<String>,
+    pub climate: Option<String>,
+    pub terrain: Option<Vec<String>>,
+    pub atmosphere: Option<String>,
+    pub resources: Option<Vec<String>>,
+    pub features: Option<Vec<String>>,
+    /// The system's controlling power and Imperial presence.
+    pub faction: Option<String>,
+    pub imperial: Option<u8>,
+    /// The lore of the main world's moons, by name (Nar Shaddaa, Yavin 4).
+    pub moons: std::collections::BTreeMap<String, Lore>,
 }
 
 /// A galaxy system: its generator settings and its game data.
@@ -256,6 +280,8 @@ pub fn system_config(seed: u64, canon: &Canon) -> SystemConfig {
     };
 
     let mut numeral = 0;
+    // One city world per system at most, the main world's if it is one.
+    let mut city = home_kind.is_some_and(random::is_city);
     for (i, (&d, &kelvin)) in distances.iter().zip(&temps).enumerate() {
         let distance = Some((d * 1000.0).round() / 1000.0);
         if Some(i) == main_slot || Some(i) == outer_slot {
@@ -272,7 +298,7 @@ pub fn system_config(seed: u64, canon: &Canon) -> SystemConfig {
             numeral += 1;
             let kind = match home_kind {
                 Some(k) if home => k,
-                _ => random::pick_kind(&mut rng, kelvin),
+                _ => random::pick_planet_kind(&mut rng, kelvin, &mut city),
             };
             let mut p = random::random_planet(&mut rng, kind, kelvin);
             p.distance = distance;

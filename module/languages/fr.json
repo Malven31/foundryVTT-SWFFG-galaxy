@@ -381,11 +381,18 @@
       },
       "Population": {
         "0": "Aucune",
-        "1": "Quelques centaines",
-        "2": "Quelques milliers",
-        "3": "Des millions",
-        "4": "Des milliards",
-        "5": "Des milliers de milliards"
+        "1": "Quelques dizaines",
+        "2": "Quelques centaines",
+        "3": "Quelques milliers",
+        "4": "Des dizaines de milliers",
+        "5": "Des centaines de milliers",
+        "6": "Quelques millions",
+        "7": "Des dizaines de millions",
+        "8": "Des centaines de millions",
+        "9": "Quelques milliards",
+        "10": "Des dizaines de milliards",
+        "11": "Des centaines de milliards",
+        "12": "Plus de mille milliards"
       },
       "Faction": {
         "empire": "Empire galactique",
@@ -482,7 +489,7 @@
         "limited": "Limité",
         "standard": "Standard",
         "stellar": "Stellaire",
-        "imperial": "Impérial"
+        "imperial": "Classe impériale (le plus grand)"
       },
       "Resources": {
         "food": "nourriture",

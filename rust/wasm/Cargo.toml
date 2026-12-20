@@ -1,6 +1,6 @@
 [package]
 name = "spacegen-wasm"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "WebAssembly build of the star-system generator, for the editor UI (standalone and Foundry VTT)"
 publish = false

@@ -155,6 +155,27 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
       const user = select && gmView() ? game.users.get(select.dataset.userLevel) : null;
       if (user) setLevel([user], [this.systemId], Number(select.value));
     });
+    // Once Foundry has placed the window (after this), before it is painted.
+    requestAnimationFrame(() => this.#centerPicture());
+  }
+
+  /**
+   * Places the window so that its picture, not the whole window (the side
+   * panel is on the right), sits in the middle of the screen, as far as
+   * the window stays on screen. Windows without a picture keep Foundry's
+   * centering.
+   */
+  #centerPicture() {
+    const pic = this.element?.querySelector('.swffg-sys-picture');
+    if (!pic) return;
+    const win = this.element.getBoundingClientRect();
+    const r = pic.getBoundingClientRect();
+    const { clientWidth, clientHeight } = document.documentElement;
+    const clamp = (v, max) => Math.round(Math.min(Math.max(v, 0), Math.max(max, 0)));
+    this.setPosition({
+      left: clamp(clientWidth / 2 - (r.left - win.left) - r.width / 2, clientWidth - win.width),
+      top: clamp(clientHeight / 2 - (r.top - win.top) - r.height / 2, clientHeight - win.height),
+    });
   }
 
   _onRender(context, options) {
