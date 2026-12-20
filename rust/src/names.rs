@@ -154,6 +154,46 @@ fn tripled(s: &str) -> bool {
     b.windows(3).any(|w| w[0] == w[1] && w[1] == w[2])
 }
 
+/// Letters of survey codes: no I, O or Q, which read as digits.
+const CODE_LETTERS: &[u8] = b"ABCDEFGHJKLMNPRSTUVWXYZ";
+
+fn code_letters(rng: &mut Rng, n: usize) -> String {
+    (0..n).map(|_| *rng.pick(CODE_LETTERS) as char).collect()
+}
+
+/// `n` digits, the first never 0.
+fn code_digits(rng: &mut Rng, n: usize) -> String {
+    (0..n).map(|i| char::from(b'0' + rng.range_usize(usize::from(i == 0), 9) as u8)).collect()
+}
+
+/// A survey designation, in the manner of the galaxy's catalogued worlds
+/// ("AX-456", "LFA-509", "M4-78", "XT987", "XV-344H", "UR-2212-GR"): the
+/// entry an astrographic survey gave a world or a comet nobody named.
+pub fn designation(rng: &mut Rng) -> String {
+    match *rng.weighted(&[(0, 0.45), (1, 0.15), (2, 0.15), (3, 0.15), (4, 0.1)]) {
+        0 => {
+            let (l, d) = (rng.range_usize(2, 3), rng.range_usize(3, 4));
+            format!("{}-{}", code_letters(rng, l), code_digits(rng, d))
+        }
+        1 => {
+            let d = rng.range_usize(2, 3);
+            format!("{}{}-{}", code_letters(rng, 1), code_digits(rng, 1), code_digits(rng, d))
+        }
+        2 => {
+            let l = rng.range_usize(2, 3);
+            format!("{}{}", code_letters(rng, l), code_digits(rng, 3))
+        }
+        3 => format!("{}-{}{}", code_letters(rng, 2), code_digits(rng, 3), code_letters(rng, 1)),
+        _ => format!("{}-{}-{}", code_letters(rng, 2), code_digits(rng, 4), code_letters(rng, 2)),
+    }
+}
+
+/// A survey's entry for a whole system ("OHS1782", "PDC3141"): the bodies
+/// it catalogued are listed under it by orbit ("OHS1782-03").
+pub fn survey_entry(rng: &mut Rng) -> String {
+    format!("{}{}", code_letters(rng, 3), code_digits(rng, 4))
+}
+
 /// Roman numeral for `n` (1..=3999); other values fall back to decimal.
 pub fn roman(n: usize) -> String {
     if n == 0 || n > 3999 {
@@ -188,6 +228,22 @@ pub fn roman(n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn designations_look_catalogued() {
+        let mut rng = Rng::new(7);
+        for _ in 0..500 {
+            let d = designation(&mut rng);
+            assert!((4..=10).contains(&d.len()), "{d}");
+            assert!(d.chars().all(|c| c.is_ascii_digit() || c == '-' || CODE_LETTERS.contains(&(c as u8))), "{d}");
+            assert!(d.chars().any(|c| c.is_ascii_digit()) && d.chars().any(|c| c.is_ascii_uppercase()), "{d}");
+            assert!(!d.starts_with('-') && !d.ends_with('-') && !d.contains("--"), "{d}");
+            // A number never starts with 0.
+            assert!(!d.split(|c: char| !c.is_ascii_digit()).any(|n| n.starts_with('0')), "{d}");
+        }
+        let entry = survey_entry(&mut rng);
+        assert_eq!(entry.len(), 7, "{entry}");
+    }
 
     #[test]
     fn roman_numerals() {

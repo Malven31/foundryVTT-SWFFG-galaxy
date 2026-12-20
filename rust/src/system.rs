@@ -273,6 +273,12 @@ pub struct OrbitStyle {
     /// bodies, so crowded systems spread out more evenly (never fully).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub evenness: Option<f32>,
+    /// Room left before the first body and after the last, as a share of a
+    /// gap (0..1). Unset or 0, the first and last bodies sit at the ends of
+    /// the span, so a system of two planets has one wide gap between them;
+    /// 1 gives each end as much free space as an even gap between two bodies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ends: Option<f32>,
     /// Overrides of the span bodies are placed in (units from the left edge).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<f32>,
@@ -303,6 +309,7 @@ impl Default for OrbitStyle {
             padding: 130.0,
             clearance: 45.0,
             evenness: None,
+            ends: None,
             start: None,
             end: None,
             aspect: 1.0,
@@ -625,15 +632,33 @@ impl SystemConfig {
         let (start, end) = self.placement_span();
         let o = &self.orbit;
         let evenness = o.evenness_for(self.bodies.len());
-        body_positions(&self.bodies, o.spacing, start, end, o.clearance.max(0.0), evenness)
+        let ends = Ends { share: o.ends.unwrap_or(0.0).clamp(0.0, 1.0), padding: o.padding.max(0.0) };
+        body_positions(&self.bodies, o.spacing, start, end, o.clearance.max(0.0), evenness, ends)
     }
+}
+
+/// Room kept before the first body and after the last ([`body_positions`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ends {
+    /// 0: none, the first and last bodies at the ends of the span; 1: each
+    /// end as empty as an even gap between two bodies.
+    pub share: f32,
+    /// Empty space the span already leaves at each end (units), counted in.
+    pub padding: f32,
+}
+
+impl Ends {
+    pub const NONE: Ends = Ends { share: 0.0, padding: 0.0 };
 }
 
 /// Body centers along the orbit line (units). The first body's visible left
 /// edge sits at `start` and the last body's right edge at `end`; the gaps in
 /// between follow `spacing` but leave at least `clearance` of empty space
 /// between neighbors. `evenness` (0..1) then moves the empty space beyond
-/// that clearance toward equal shares. Bodies with an explicit `x` keep it.
+/// that clearance toward equal shares. `ends` first keeps back room before
+/// the first body and after the last, when an even gap would be emptier than
+/// the padding already there: a system of two planets spreads them across
+/// the span, a crowded one is unchanged. Bodies with an explicit `x` keep it.
 pub fn body_positions(
     bodies: &[Body],
     spacing: Spacing,
@@ -641,6 +666,7 @@ pub fn body_positions(
     end: f32,
     clearance: f32,
     evenness: f32,
+    ends: Ends,
 ) -> Vec<f32> {
     let n = bodies.len();
     if n == 0 {
@@ -664,9 +690,21 @@ pub fn body_positions(
     if n == 1 {
         xs[0] = (start + end) * 0.5;
     } else {
-        let span = ((end - half[n - 1]) - (start + half[0])).max(0.0);
+        let mut span = ((end - half[n - 1]) - (start + half[0])).max(0.0);
         let want: Vec<f32> = coord.windows(2).map(|w| (w[1] - w[0]).max(0.0)).collect();
         let need: Vec<f32> = half.windows(2).map(|h| h[0] + h[1] + clearance).collect();
+        // The free space is shared out as n - 1 gaps (`s` each beyond the
+        // clearance) and two ends of room `r`, where an end's empty space
+        // (padding + r) is `share` of a gap's (clearance + s):
+        // free = (n - 1) s + 2 r and r = share (s + clearance) - padding.
+        let free = span - need.iter().sum::<f32>();
+        let (e, p, gaps_n) = (ends.share, ends.padding, (n - 1) as f32);
+        if e > 0.0 && free > 0.0 && e * (free / gaps_n + clearance) > p {
+            let s = (free - 2.0 * e * clearance + 2.0 * p) / (gaps_n + 2.0 * e);
+            let room = (e * (s + clearance) - p).clamp(0.0, free * 0.5);
+            xs[0] += room;
+            span -= 2.0 * room;
+        }
         let mut gaps = fit_gaps(&want, &need, span);
         let free = span - need.iter().sum::<f32>();
         if evenness > 0.0 && free > 0.0 && spacing != Spacing::Even {
@@ -1413,15 +1451,45 @@ mod tests {
     #[test]
     fn bodies_fill_the_padded_span() {
         let bodies: Vec<Body> = (0..6).map(|i| planet(10.0 + 5.0 * i as f32)).collect();
-        let xs = body_positions(&bodies, Spacing::Even, 300.0, 1300.0, 40.0, 0.0);
+        let xs = body_positions(&bodies, Spacing::Even, 300.0, 1300.0, 40.0, 0.0, Ends::NONE);
         assert!((xs[0] - bodies[0].half_width() - 300.0).abs() < 1e-2);
         assert!((xs[5] + bodies[5].half_width() - 1300.0).abs() < 1e-2);
     }
 
     #[test]
+    fn ends_keep_few_bodies_off_the_edges() {
+        let mut bodies = vec![planet(20.0), planet(30.0)];
+        for (b, d) in bodies.iter_mut().zip([0.4, 9.0]) {
+            if let Body::Planet(p) = b {
+                p.distance = Some(d);
+            }
+        }
+        let (w0, w1) = (bodies[0].half_width(), bodies[1].half_width());
+        // Unset: the two planets at the ends of the span, one wide gap.
+        let xs = body_positions(&bodies, Spacing::Log, 0.0, 1200.0, 40.0, 0.0, Ends::NONE);
+        assert!((xs[0] - w0).abs() < 1e-2 && (xs[1] + w1 - 1200.0).abs() < 1e-2, "{xs:?}");
+        // Balanced: as much empty space before, between and after, counting
+        // the padding already left at the ends.
+        let pad = 100.0;
+        let balanced = Ends { share: 1.0, padding: pad };
+        let xs = body_positions(&bodies, Spacing::Log, 0.0, 1200.0, 40.0, 0.0, balanced);
+        let before = pad + xs[0] - w0;
+        let between = (xs[1] - w1) - (xs[0] + w0);
+        let after = pad + 1200.0 - (xs[1] + w1);
+        assert!((before - between).abs() < 1.0 && (after - between).abs() < 1.0, "{before} {between} {after}");
+        // Crowded: the gaps are already narrower than the padding, nothing moves.
+        let many: Vec<Body> = (0..10).map(|_| planet(30.0)).collect();
+        let tight = |ends| body_positions(&many, Spacing::Even, 0.0, 1200.0, 40.0, 0.0, ends);
+        assert_eq!(tight(balanced), tight(Ends::NONE));
+        // One body stays centered.
+        let one = body_positions(&bodies[..1], Spacing::Log, 0.0, 1200.0, 40.0, 0.0, balanced);
+        assert!((one[0] - 600.0).abs() < 1e-2);
+    }
+
+    #[test]
     fn even_spacing_has_equal_gaps() {
         let bodies: Vec<Body> = (0..5).map(|_| planet(20.0)).collect();
-        let g = gaps(&body_positions(&bodies, Spacing::Even, 0.0, 1000.0, 10.0, 0.5));
+        let g = gaps(&body_positions(&bodies, Spacing::Even, 0.0, 1000.0, 10.0, 0.5, Ends::NONE));
         assert!(g.iter().all(|x| (x - g[0]).abs() < 1e-2), "{g:?}");
     }
 
@@ -1440,8 +1508,8 @@ mod tests {
         };
         let auto = OrbitStyle::default().evenness_for(bodies.len());
         assert!(auto > 0.3 && auto < 1.0, "{auto}");
-        let raw = gaps(&body_positions(&bodies, Spacing::Log, 0.0, 1200.0, 30.0, 0.0));
-        let even = gaps(&body_positions(&bodies, Spacing::Log, 0.0, 1200.0, 30.0, auto));
+        let raw = gaps(&body_positions(&bodies, Spacing::Log, 0.0, 1200.0, 30.0, 0.0, Ends::NONE));
+        let even = gaps(&body_positions(&bodies, Spacing::Log, 0.0, 1200.0, 30.0, auto, Ends::NONE));
         assert!(spread(&even) < spread(&raw), "{raw:?} vs {even:?}");
         assert!(spread(&even) > 1.2, "still uneven: {even:?}");
         // Same span, every gap keeps its clearance.
@@ -1459,7 +1527,7 @@ mod tests {
                 p.distance = Some(d);
             }
         }
-        let g = gaps(&body_positions(&bodies, Spacing::Log, 0.0, 1000.0, 30.0, 0.0));
+        let g = gaps(&body_positions(&bodies, Spacing::Log, 0.0, 1000.0, 30.0, 0.0, Ends::NONE));
         assert!(g[1] > g[0] * 2.0, "{g:?}");
         let need = 2.0 * bodies[0].half_width() + 30.0;
         assert!(g.iter().all(|&x| x >= need - 1e-2), "{g:?}");
@@ -1473,7 +1541,7 @@ mod tests {
                 p.distance = Some(d);
             }
         }
-        let g = gaps(&body_positions(&bodies, Spacing::Linear, 0.0, 1000.0, 50.0, 0.0));
+        let g = gaps(&body_positions(&bodies, Spacing::Linear, 0.0, 1000.0, 50.0, 0.0, Ends::NONE));
         assert!(g[0] >= 110.0 - 1e-2, "{g:?}");
     }
 
@@ -1483,7 +1551,7 @@ mod tests {
         if let Body::Planet(p) = &mut bodies[1] {
             p.x = Some(42.0);
         }
-        let xs = body_positions(&bodies, Spacing::Log, 0.0, 100.0, 0.0, 0.0);
+        let xs = body_positions(&bodies, Spacing::Log, 0.0, 100.0, 0.0, 0.0, Ends::NONE);
         assert_eq!(xs[1], 42.0);
     }
 

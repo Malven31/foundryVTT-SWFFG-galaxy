@@ -35,7 +35,7 @@ use crate::planet::{CloudParams, CloudPattern, LightPattern, LightsParams, Plane
 use crate::presets::{self, PlanetKind};
 use crate::rng::{derive_seed, Rng};
 use crate::sun::{StarKind, SunParams};
-use crate::system::{Background, BeltEntry, Body, MoonEntry, PlanetEntry, Side, Spacing, SystemConfig};
+use crate::system::{Background, BeltEntry, Body, MoonEntry, OrbitStyle, PlanetEntry, Side, Spacing, SystemConfig};
 
 /// Star colors with their luminosity (Sun = 1), weighted by how common they
 /// should be.
@@ -257,18 +257,38 @@ pub fn kind_weight(kind: PlanetKind, kelvin: f32) -> f32 {
     }
 }
 
+/// How generated systems lay out their bodies: by orbital distance (log),
+/// mostly evened out, and with as much room before the first body and after
+/// the last as between two bodies, so that a system of two or three planets
+/// spreads them across the picture instead of pushing them to its edges.
+pub(crate) fn balanced_orbits(orbit: &mut OrbitStyle) {
+    orbit.spacing = Spacing::Log;
+    orbit.evenness = Some(BALANCE);
+    orbit.ends = Some(1.0);
+}
+
+/// How far generated layouts even out the gaps between bodies (0..1).
+const BALANCE: f32 = 0.7;
+
 /// A complete random system.
 pub fn random_system(seed: u64) -> SystemConfig {
     let mut rng = Rng::new(seed);
-    let name = names::name(&mut rng);
+    let mut name = names::name(&mut rng);
     let sector = names::name(&mut rng);
+    // Now and then a system known only by its survey designation ("AX-456",
+    // its planets "AX-456 II"), and comets by theirs. A stream of its own:
+    // the rest of the system stays as it was.
+    let mut survey = Rng::new(derive_seed(seed, SURVEY));
+    if survey.chance(0.06) {
+        name = names::designation(&mut survey);
+    }
     let mut cfg = SystemConfig {
         seed,
         name: name.clone(),
         sector,
         ..SystemConfig::default()
     };
-    cfg.orbit.spacing = Spacing::Log;
+    balanced_orbits(&mut cfg.orbit);
     cfg.sun = star(&mut rng);
     if let Some(kind) = exotic_star(seed, false) {
         shape_star(&mut Rng::new(derive_seed(seed, EXOTIC_SHAPE)), &mut cfg.sun, kind);
@@ -338,13 +358,15 @@ pub fn random_system(seed: u64) -> SystemConfig {
     if empty.is_none() {
         let home = cfg.bodies.iter().position(|b| matches!(b, Body::Planet(p) if p.name == cfg.name));
         crate::extras::add(&mut cfg, seed, home, crate::extras::Known::default());
-        // Dwarf planets go on with the numerals, comets get names of their own.
+        // Dwarf planets go on with the numerals, comets get names of their
+        // own, or a survey designation.
         for b in &mut cfg.bodies {
             if let Body::Planet(p) = b
                 && p.name.is_empty()
             {
                 p.name = if p.look.kind == PlanetKind::Comet {
-                    names::world_name(&mut rng)
+                    let name = names::world_name(&mut rng);
+                    if survey.chance(0.4) { names::designation(&mut survey) } else { name }
                 } else {
                     numeral += 1;
                     format!("{} {}", cfg.name, names::roman(numeral))
@@ -377,6 +399,8 @@ pub(crate) fn star(rng: &mut Rng) -> SunParams {
 /// its shape when it is. Rolled apart from the rest of the system, so the
 /// ordinary systems keep their stars.
 const EXOTIC_ROLL: u64 = 0x57a2_c1d5;
+/// Survey designations come from a stream of their own (see [`random_system`]).
+const SURVEY: u64 = 0x5375_7276;
 pub(crate) const EXOTIC_SHAPE: u64 = 0x57a2_c1d6;
 
 /// Whether a system's star is out of the ordinary, from its seed: a red

@@ -225,6 +225,7 @@ export const ORBITS = [
   S('orbit.padding', 'Padding', 0, 400, { step: 1, rand: [60, 250], help: 'Space after the star and before the right edge (units)' }),
   S('orbit.clearance', 'Clearance', 0, 200, { step: 1, rand: [20, 90], help: 'Minimum space between neighbors (units)' }),
   { t: 'optional', p: 'orbit.evenness', l: 'Evenness', min: 0, max: 1, step: 0.01, help: '0 follows the orbits, 1 makes every gap equal', auto: () => 0.3 },
+  { t: 'optional', p: 'orbit.ends', l: 'Room at the ends', min: 0, max: 1, step: 0.01, help: 'Space kept before the first body and after the last: 0 puts them at the edges, 1 as much as between two bodies (few bodies spread across the map)', auto: () => 1 },
   { t: 'optional', p: 'orbit.y', l: 'Line height', min: 100, max: 900, step: 1, rand: [350, 650], help: 'Orbit line position from the top (units)', auto: () => 500 },
   S('orbit.aspect', 'Orbit shape', 0.2, 2, { step: 0.01, rand: [0.5, 1.5], help: 'Vertical/horizontal ratio of orbits: shapes belts, arcs and moon positions' }),
   H('Orbit line'),

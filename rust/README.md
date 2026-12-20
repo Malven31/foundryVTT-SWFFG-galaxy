@@ -114,7 +114,14 @@ All image commands accept `--quality` (lossy, default 90) or `--lossless`.
   them evens out, so crowded systems don't pinch close pairs together. It
   never becomes perfectly even. Unset, `orbit.evenness` is 0 up to three
   bodies and rises by 0.1 per extra body, up to 0.6. Set it from 0 (follow
-  the orbits) to 1 (equal gaps) to override.
+  the orbits) to 1 (equal gaps) to override. Random and galaxy systems set it
+  to 0.7.
+- **Ends.** Unset, the first and last bodies sit at the padding, so a system
+  of two planets has one wide gap between them. `orbit.ends` (0 to 1) keeps
+  room before the first body and after the last: at 1, each end is as empty
+  as an even gap between two bodies, the padding counted in, so a few bodies
+  spread across the picture while a crowded system, whose gaps are narrower
+  than the padding, stays as it was. Random and galaxy systems set it to 1.
 - **Belts** scatter their rocks along their orbit around the star, so they
   curve back toward it above and below the orbit line. `orbit.aspect` flattens
   orbits into ellipses (1 = circles).
@@ -336,6 +343,7 @@ spacing = "log"     # even | linear | sqrt | log (the last three use body `dista
 padding = 130       # empty space after the star and before the right edge
 clearance = 45      # minimum empty space between neighbors
 # evenness = 0.4    # 0 follows the orbits, 1 equal gaps; unset grows with the body count
+# ends = 1          # room before the first body and after the last, as a share of a gap
 aspect = 1          # orbit ellipse ratio for belts and arcs
 
 [orbit.arcs]        # visible, color, opacity, dot, spacing, length

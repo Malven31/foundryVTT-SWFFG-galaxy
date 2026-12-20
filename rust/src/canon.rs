@@ -14,6 +14,8 @@
 //!   Vandor-2 around Coruscant); moons bear their planet's name and their
 //!   number from it outward (Yavin 4, the fourth moon of Yavin), except
 //!   famous moons with names of their own ([`FAMOUS_MOONS`]: Nar Shaddaa);
+//!   a few lifeless bodies nobody named keep a survey designation
+//!   ("AX-456", "OHS1782-03"; [`designate`]);
 //! - a second sun is drawn up and to the right of the first;
 //! - a world the lore says was destroyed is drawn so ([`Lore::ruin`]);
 //! - dwarf planets, a comet, stations and wrecks now and then ([`extras`]):
@@ -33,7 +35,7 @@ use crate::random::{self, FROST_LINE};
 use crate::rng::{derive_seed, Rng};
 use crate::ruin::Ruin;
 use crate::sun::{StarKind, SunParams};
-use crate::system::{BeltEntry, Body, MoonEntry, Spacing, SystemConfig, UNITS_PER_HEIGHT};
+use crate::system::{BeltEntry, Body, MoonEntry, SystemConfig, UNITS_PER_HEIGHT};
 
 /// The most planets a system gets for a known orbit slot.
 const MAX_SLOT: u32 = 12;
@@ -43,6 +45,8 @@ const MAX_HOME_MOONS: u32 = 6;
 const NAMES_SALT: u64 = 0x4e61_6d65;
 /// The chance that neighboring planets without moons form a numbered family.
 const FAMILY_CHANCE: f32 = 0.12;
+/// Survey designations come from a stream of their own ([`designate`]).
+const SURVEY_SALT: u64 = 0x5375_7276;
 /// When only famous moons are left and they still run off the picture,
 /// they shrink by this much, at most this many times.
 const FAMOUS_SHRINK: f32 = 0.8;
@@ -255,7 +259,7 @@ pub fn system_config(seed: u64, canon: &Canon) -> SystemConfig {
         sector: canon.sector.clone(),
         ..SystemConfig::default()
     };
-    cfg.orbit.spacing = Spacing::Log;
+    random::balanced_orbits(&mut cfg.orbit);
     cfg.sun = random::star(&mut rng);
     let home_kind = canon.kind.or_else(|| lore_kind(&name));
     // Now and then a star out of the ordinary; never around a famous world,
@@ -481,6 +485,7 @@ fn name_bodies(seed: u64, cfg: &mut SystemConfig, home: Option<usize>) {
             p.name = name;
         }
     }
+    designate(seed, cfg, home, &family);
     // Moons are numbered from their planet outward. Giants have many small
     // moons too small to draw, so the numbers of the drawn ones skip some.
     // The main world's famous moons keep their names and take their place
@@ -515,6 +520,37 @@ fn name_bodies(seed: u64, cfg: &mut SystemConfig, home: Option<usize>) {
                 m.name = extras::orbiter_name(&p.name, m.look.kind);
             }
         }
+    }
+}
+
+/// Survey designations: a lifeless body without moons of its own that nobody
+/// bothered to name keeps the entry of the survey that charted it. Half the
+/// systems were charted by one survey listing its bodies by orbit
+/// ("OHS1782-03", the third orbit); elsewhere each has a code of its own
+/// ("AX-456"), as comets always do. Most often a comet, then a dwarf planet,
+/// now and then a planet; never the main world or a numbered family. From a
+/// stream of its own: the other names stay as they were.
+fn designate(seed: u64, cfg: &mut SystemConfig, home: Option<usize>, family: &[usize]) {
+    let mut rng = Rng::new(derive_seed(seed, SURVEY_SALT));
+    let entry = rng.chance(0.5).then(|| names::survey_entry(&mut rng));
+    for i in 0..cfg.bodies.len() {
+        let Body::Planet(p) = &mut cfg.bodies[i] else { continue };
+        let kind = p.look.kind;
+        // Rolled for every planet, so each keeps its roll when others change.
+        let roll = rng.chance(match kind {
+            PlanetKind::Comet => 0.4,
+            PlanetKind::Dwarf => 0.25,
+            _ => 0.05,
+        });
+        let lifeless = !kind.is_habitable() && !kind.is_artificial() && p.look.lights.coverage <= 0.0;
+        let moonless = p.moons.iter().all(|m| m.look.kind.is_artificial());
+        if !roll || !lifeless || !moonless || Some(i) == home || family.contains(&i) {
+            continue;
+        }
+        p.name = match &entry {
+            Some(e) if kind != PlanetKind::Comet => format!("{e}-{:02}", i + 1),
+            _ => names::designation(&mut rng),
+        };
     }
 }
 
@@ -688,6 +724,36 @@ mod tests {
         // Naming draws from its own stream: the rest of the system is unchanged.
         let a = system_config(9, &canon("Tatooine"));
         assert_eq!(home(&a, "Tatooine").look, home(&system_config(9, &canon("Tatooine")), "Tatooine").look);
+    }
+
+    #[test]
+    fn a_few_lifeless_bodies_keep_a_survey_designation() {
+        // Names and families ("Vandor-1") have lower-case letters, codes none.
+        let coded = |name: &str| name.chars().any(|c| c.is_ascii_digit()) && !name.chars().any(|c| c.is_lowercase());
+        let (mut systems, mut bodies, mut comets) = (0, 0, 0);
+        for seed in 1..400 {
+            let cfg = system_config(seed, &canon("Tatooine"));
+            let mut any = false;
+            for b in &cfg.bodies {
+                let Body::Planet(p) = b else { continue };
+                if !coded(&p.name) {
+                    continue;
+                }
+                any = true;
+                bodies += 1;
+                comets += usize::from(p.look.kind == PlanetKind::Comet);
+                assert!(!p.look.kind.is_habitable() && p.look.lights.coverage <= 0.0, "seed {seed}: {} is settled", p.name);
+                assert_eq!(natural(p).count(), 0, "seed {seed}: {} has moons", p.name);
+                // What orbits it bears its code.
+                for m in &p.moons {
+                    assert!(m.name.starts_with(&p.name), "seed {seed}: {} around {}", m.name, p.name);
+                }
+            }
+            systems += usize::from(any);
+        }
+        // Sparingly: a system in five or so, and comets among them.
+        assert!((30..160).contains(&systems), "{systems} systems of 399 with designations ({bodies} bodies)");
+        assert!(comets > 0, "no comet designated");
     }
 
     #[test]
