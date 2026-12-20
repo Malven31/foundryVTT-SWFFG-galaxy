@@ -631,7 +631,14 @@ pub fn render_planet(params: &PlanetParams, radius: f32, lighting: &Lighting, su
     if matches!(params.ruin, Ruin::Field | Ruin::Spread) {
         return render_ruin(&params, None, radius, lighting, ss);
     }
-    let tex = texture::generate(&params, texture::auto_width(radius * ss as f32));
+    let width = texture::auto_width(radius * ss as f32);
+    // A whole world shows one side: only that side is textured. Broken ones
+    // show any side on their pieces.
+    let tex = if params.ruin.is_broken() {
+        texture::generate(&params, width)
+    } else {
+        texture::generate_seen(&params, width, &params.frame(), params.rotation.to_radians())
+    };
     render_with_texture(&params, &tex, radius, lighting, ss)
 }
 

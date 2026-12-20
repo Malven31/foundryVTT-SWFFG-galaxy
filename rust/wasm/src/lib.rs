@@ -124,6 +124,29 @@ impl FloatImage {
     }
 }
 
+impl FloatImage {
+    fn from_sprite(s: Sprite) -> Self {
+        FloatImage {
+            width: s.width as u32,
+            height: s.height as u32,
+            data: s.pixels.into_iter().flatten().collect(),
+        }
+    }
+}
+
+/// A sprite from premultiplied RGBA floats (a [`FloatImage`] sent back).
+fn sprite_from(width: u32, height: u32, data: &[f32]) -> Res<Sprite> {
+    let (w, h) = (width as usize, height as usize);
+    if data.len() != w * h * 4 {
+        return Err(JsError::new("sprite size does not match its data"));
+    }
+    let mut sprite = Sprite::new(w, h);
+    for (px, c) in sprite.pixels.iter_mut().zip(data.as_chunks::<4>().0) {
+        *px = *c;
+    }
+    Ok(sprite)
+}
+
 #[wasm_bindgen]
 pub fn version() -> String {
     env!("CARGO_PKG_VERSION").into()
@@ -208,6 +231,22 @@ pub fn random_system(seed_value: f64) -> Res<String> {
 pub fn galaxy_system(seed_value: f64, canon_json: &str) -> Res<String> {
     let known: canon::Canon = from_json(canon_json, "canon")?;
     to_json(&canon::galaxy_system(seed(seed_value), &known))
+}
+
+/// The population of galaxy systems, for `[[seed, canon], ...]` (JSON): of
+/// each, the population of its most populated body or moon in the game data
+/// [`galaxy_system`] gives (0 if none), without the cost of sending it.
+#[wasm_bindgen]
+pub fn galaxy_populations(jobs_json: &str) -> Res<Vec<u8>> {
+    let jobs: Vec<(f64, canon::Canon)> = from_json(jobs_json, "systems")?;
+    Ok(jobs
+        .iter()
+        .map(|(s, known)| {
+            let data = canon::galaxy_system(seed(*s), known).data;
+            let top = |b: &gamedata::BodyData| b.moons.iter().fold(b.population.unwrap_or(0), |m, moon| m.max(moon.population.unwrap_or(0)));
+            data.bodies.iter().map(top).max().unwrap_or(0)
+        })
+        .collect())
 }
 
 /// Other names to find galaxy systems by, as JSON: `{system: [names]}`
@@ -369,6 +408,17 @@ pub fn job_count(json: &str) -> Res<usize> {
     Ok(system::body_jobs(&system_from_json(json)?).len())
 }
 
+/// The size of each job of [`job_count`], in supersampled pixels of radius:
+/// the work grows as its square. Start the largest first, so the image is
+/// not left waiting on one that started late.
+#[wasm_bindgen]
+pub fn job_sizes(json: &str) -> Res<Vec<f32>> {
+    Ok(system::body_jobs(&system_from_json(json)?)
+        .iter()
+        .map(|j| j.radius * j.supersample as f32)
+        .collect())
+}
+
 /// Renders body `index` of a full-size system image (see [`job_count`]), for
 /// a [`Composer`]. Jobs are independent: spread them over workers.
 #[wasm_bindgen]
@@ -378,22 +428,35 @@ pub fn render_job(json: &str, index: usize) -> Res<FloatImage> {
     let job = jobs
         .get(index)
         .ok_or_else(|| JsError::new(&format!("no body job {index} (there are {})", jobs.len())))?;
-    let s = job.render(&cfg.lighting).sprite;
-    Ok(FloatImage {
-        width: s.width as u32,
-        height: s.height as u32,
-        data: s.pixels.into_iter().flatten().collect(),
-    })
+    Ok(FloatImage::from_sprite(job.render(&cfg.lighting).sprite))
 }
 
-/// Assembles a full-size system image from body sprites rendered elsewhere:
-/// create it (renders the backdrop), [`add`](Composer::add) one sprite per
-/// job in any order, then [`finish`](Composer::finish).
+/// How many rock shapes each belt of a system image is drawn from, in order
+/// (0: none): the jobs for [`render_rock`].
+#[wasm_bindgen]
+pub fn rock_counts(json: &str) -> Res<Vec<u32>> {
+    Ok(system::rock_counts(&system_from_json(json)?).into_iter().map(|n| n as u32).collect())
+}
+
+/// Renders rock shape `variant` of belt `belt` of a system image (see
+/// [`rock_counts`]), for a [`Composer`]: spread them over workers too.
+#[wasm_bindgen]
+pub fn render_rock(json: &str, belt: usize, variant: usize) -> Res<FloatImage> {
+    let cfg = system_from_json(json)?;
+    let s = system::render_rock(&cfg, belt, variant).ok_or_else(|| JsError::new(&format!("no rock {variant} in belt {belt}")))?;
+    Ok(FloatImage::from_sprite(s))
+}
+
+/// Assembles a full-size system image from sprites rendered elsewhere:
+/// create it (renders the background and orbits), [`add`](Composer::add) one
+/// sprite per body job and [`add_rock`](Composer::add_rock) the belts' rocks,
+/// in any order, then [`finish`](Composer::finish).
 #[wasm_bindgen]
 pub struct Composer {
     cfg: SystemConfig,
     canvas: Canvas,
     sprites: Vec<Option<Sprite>>,
+    rocks: Vec<Vec<Option<Sprite>>>,
     warnings: Vec<String>,
 }
 
@@ -403,34 +466,40 @@ impl Composer {
     pub fn new(json: &str) -> Res<Composer> {
         let cfg = system_from_json(json)?;
         let jobs = system::body_jobs(&cfg).len();
-        let canvas = system::render_backdrop(&cfg, cfg.width as usize, cfg.height as usize);
+        let rocks = system::rock_counts(&cfg).into_iter().map(|n| vec![None; n]).collect();
+        let canvas = system::render_chart(&cfg);
         Ok(Composer {
             cfg,
             canvas,
             sprites: vec![None; jobs],
+            rocks,
             warnings: Vec::new(),
         })
     }
 
     /// Adds the sprite of job `index` (premultiplied RGBA floats).
     pub fn add(&mut self, index: usize, width: u32, height: u32, data: Vec<f32>) -> Res<()> {
-        let (w, h) = (width as usize, height as usize);
-        if data.len() != w * h * 4 {
-            return Err(JsError::new("sprite size does not match its data"));
-        }
         let slot = self
             .sprites
             .get_mut(index)
             .ok_or_else(|| JsError::new(&format!("no body job {index}")))?;
-        let mut sprite = Sprite::new(w, h);
-        for (px, c) in sprite.pixels.iter_mut().zip(data.as_chunks::<4>().0) {
-            *px = *c;
-        }
-        *slot = Some(sprite);
+        *slot = Some(sprite_from(width, height, &data)?);
         Ok(())
     }
 
-    /// Draws the cartography, belts, bodies and text, and returns the image.
+    /// Adds rock `variant` of belt `belt` (see [`render_rock`]). Those not
+    /// added are rendered by [`finish`](Composer::finish).
+    pub fn add_rock(&mut self, belt: usize, variant: usize, width: u32, height: u32, data: Vec<f32>) -> Res<()> {
+        let slot = self
+            .rocks
+            .get_mut(belt)
+            .and_then(|b| b.get_mut(variant))
+            .ok_or_else(|| JsError::new(&format!("no rock {variant} in belt {belt}")))?;
+        *slot = Some(sprite_from(width, height, &data)?);
+        Ok(())
+    }
+
+    /// Draws the belts, bodies and text, and returns the image.
     /// `font`: a .ttf/.otf file for titles and labels, if the config has any.
     pub fn finish(&mut self, font: Option<Vec<u8>>) -> Res<Image> {
         let sprites: Vec<Sprite> = std::mem::take(&mut self.sprites)
@@ -439,6 +508,7 @@ impl Composer {
             .map(|(i, s)| s.ok_or_else(|| JsError::new(&format!("body job {i} was not added"))))
             .collect::<Res<_>>()?;
         let mut canvas = std::mem::replace(&mut self.canvas, Canvas::new(0, 0, Color::BLACK));
+        system::draw_belts(&self.cfg, &mut canvas, std::mem::take(&mut self.rocks));
         let font = match &font {
             Some(bytes) => FontSource::Bytes(bytes),
             None => FontSource::Files(None),

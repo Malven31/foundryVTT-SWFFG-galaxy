@@ -278,21 +278,25 @@ pub fn library_px(belt: &BeltParams, units: f32) -> f32 {
 /// diameter. Sprites carry a margin: a rock of size `s` is drawn
 /// `s * sprite.width / lib_px` wide.
 pub fn belt_library(belt: &BeltParams, lib_px: f32, lighting: &Lighting) -> Vec<Sprite> {
+    (0..belt.variants.max(1))
+        .into_par_iter()
+        .map(|i| belt_variant(belt, lib_px, lighting, i))
+        .collect()
+}
+
+/// Rock shape `i` of a belt's [library](belt_library): each can be rendered
+/// on its own (elsewhere), the same.
+pub fn belt_variant(belt: &BeltParams, lib_px: f32, lighting: &Lighting, i: usize) -> Sprite {
     let lighting = &Lighting {
         phase: belt.phase,
         ..lighting.clone()
     };
-    (0..belt.variants.max(1))
-        .into_par_iter()
-        .map(|i| {
-            let mut rng = Rng::new(derive_seed(belt.seed, 500 + i as u64));
-            let mut a = belt.asteroid.clone();
-            a.seed = rng.seed();
-            a.elongation = (a.elongation * rng.range(0.75, 1.25)).max(1.0);
-            a.lumpiness *= rng.range(0.7, 1.3);
-            render_asteroid(&a, lib_px, lighting, 3)
-        })
-        .collect()
+    let mut rng = Rng::new(derive_seed(belt.seed, 500 + i as u64));
+    let mut a = belt.asteroid.clone();
+    a.seed = rng.seed();
+    a.elongation = (a.elongation * rng.range(0.75, 1.25)).max(1.0);
+    a.lumpiness *= rng.range(0.7, 1.3);
+    render_asteroid(&a, lib_px, lighting, 3)
 }
 
 /// Renders a belt along `orbit` (in units). `units` = pixels per unit.
@@ -300,10 +304,18 @@ pub fn render_belt(canvas: &mut Canvas, belt: &BeltParams, orbit: &OrbitArc, uni
     if belt.count == 0 {
         return;
     }
-    let lib_px = library_px(belt, units);
-    let library = belt_library(belt, lib_px, lighting);
+    let library = belt_library(belt, library_px(belt, units), lighting);
+    draw_belt(canvas, belt, orbit, units, &library);
+}
+
+/// Draws a belt along `orbit` (in units) from its rock `library` (see
+/// [`belt_library`], at [`library_px`]). `units` = pixels per unit.
+pub fn draw_belt(canvas: &mut Canvas, belt: &BeltParams, orbit: &OrbitArc, units: f32, library: &[Sprite]) {
+    if belt.count == 0 || library.is_empty() {
+        return;
+    }
     // Library sprites carry a margin around the rock's bounding diameter.
-    let sprite_ratio = library[0].width as f32 / lib_px;
+    let sprite_ratio = library[0].width as f32 / library_px(belt, units);
     for r in belt_rocks(belt, orbit) {
         canvas.composite_scaled(&library[r.variant], r.x * units, r.y * units, r.size * units * sprite_ratio, r.tint);
     }

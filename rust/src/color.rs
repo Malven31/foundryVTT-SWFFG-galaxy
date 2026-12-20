@@ -44,22 +44,17 @@ impl Color {
         if !h.is_ascii() {
             return Err(err());
         }
-        let digits: Vec<u8> = match h.len() {
-            6 => (0..3)
-                .map(|i| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16))
-                .collect::<Result<_, _>>()
-                .map_err(|_| err())?,
-            3 => (0..3)
-                .map(|i| u8::from_str_radix(&h[i..i + 1], 16).map(|v| v * 17))
-                .collect::<Result<_, _>>()
-                .map_err(|_| err())?,
-            _ => return Err(err()),
-        };
-        Ok(Self::from_srgb(
-            digits[0] as f32 / 255.0,
-            digits[1] as f32 / 255.0,
-            digits[2] as f32 / 255.0,
-        ))
+        let mut digits = [0u8; 3];
+        for (i, d) in digits.iter_mut().enumerate() {
+            *d = match h.len() {
+                6 => u8::from_str_radix(&h[i * 2..i * 2 + 2], 16),
+                3 => u8::from_str_radix(&h[i..i + 1], 16).map(|v| v * 17),
+                _ => return Err(err()),
+            }
+            .map_err(|_| err())?;
+        }
+        let lut = srgb8_to_linear();
+        Ok(Self::new(lut[digits[0] as usize], lut[digits[1] as usize], lut[digits[2] as usize]))
     }
 
     pub fn to_hex(self) -> String {
@@ -134,6 +129,13 @@ impl<'de> Deserialize<'de> for Color {
         let s = String::deserialize(d)?;
         Color::hex(&s).map_err(serde::de::Error::custom)
     }
+}
+
+/// [`srgb_to_linear`] of each 8-bit value (`v / 255`), worked out once:
+/// colors are parsed by the thousand when systems are generated.
+fn srgb8_to_linear() -> &'static [f32; 256] {
+    static LUT: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    LUT.get_or_init(|| std::array::from_fn(|v| srgb_to_linear(v as f32 / 255.0)))
 }
 
 #[inline]

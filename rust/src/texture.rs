@@ -23,7 +23,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::canvas::Canvas;
 use crate::color::{Color, Ramp};
-use crate::math::{lerp, smoothstep, Vec3};
+use crate::math::{lerp, smoothstep, Mat3, Vec3};
 use crate::noise::{Cell, Noise};
 use crate::planet::{CloudParams, CloudPattern, LightPattern, LightsParams, PlanetParams, SurfaceStyle};
 use crate::rng::{derive_seed, Rng};
@@ -1247,8 +1247,14 @@ fn lake_score(f: &Fields, base: f32, span: f32) -> f32 {
     f.lk - LAKE_LOWLAND * (f.h - base) / span
 }
 
+/// The statistics read every `step`-th texel of every `step`-th row, from
+/// the first: about 150,000 texels at most.
+fn stats_step(width: usize, height: usize) -> usize {
+    ((((width * height) as f32) / 150_000.0).sqrt().floor() as usize).max(1)
+}
+
 /// Area-weighted quantiles (texels near the poles cover less area) of the
-/// texels `get` keeps, computed on a subsample for speed.
+/// texels `get` keeps, computed on a subsample for speed (see [`stats_step`]).
 fn quantiles(
     fields: &[Fields],
     width: usize,
@@ -1256,7 +1262,7 @@ fn quantiles(
     get: impl Fn(&Fields) -> Option<f32>,
     qs: &[f32],
 ) -> Vec<f32> {
-    let step = ((((width * height) as f32) / 150_000.0).sqrt().floor() as usize).max(1);
+    let step = stats_step(width, height);
     let mut samples: Vec<(f32, f64)> = Vec::with_capacity((width / step + 1) * (height / step + 1));
     for y in (0..height).step_by(step) {
         let lat = (0.5 - (y as f32 + 0.5) / height as f32) * PI;
@@ -1315,16 +1321,48 @@ impl Ramps {
 /// Generates the texture of a body. `width` is rounded to an even number; the
 /// height is `width / 2`.
 pub fn generate(params: &PlanetParams, width: usize) -> PlanetTexture {
+    generate_where(params, width, |_| true)
+}
+
+/// Generates the texture of a body as seen from `to_view` (the body's frame,
+/// [`PlanetParams::frame`]) turned by `rotation` (radians, as the shader
+/// turns it): only the texels a disk drawn that way samples, the side facing
+/// the viewer and its edge. The others are left empty, so the texture is only
+/// for that view. Where computed, texels are those of [`generate`].
+pub fn generate_seen(params: &PlanetParams, width: usize, to_view: &Mat3, rotation: f32) -> PlanetTexture {
+    let height = ((width.max(16) + 1) & !1) / 2;
+    // The shader samples points facing the viewer (view z >= 0), then texels
+    // up to two away from them in each direction (bilinear, and the bump's
+    // neighbors): 4 texel steps of arc at most, π/height each. Kept wider.
+    let reach = (6.0 * PI / height as f32).min(FRAC_PI_2).sin();
+    let (sin_r, cos_r) = rotation.sin_cos();
+    let to_view = *to_view;
+    generate_where(params, width, move |p| {
+        // Texture longitude is the body's plus the rotation: turn it back.
+        let b = Vec3::new(p.x * cos_r - p.z * sin_r, p.y, p.z * cos_r + p.x * sin_r);
+        to_view.transform(b).z >= -reach
+    })
+}
+
+/// The texture, with the texels whose point `keep` refuses left empty, except
+/// those the statistics sample (see [`quantiles`]): the statistics, and so
+/// every texel computed, are those of the whole texture.
+fn generate_where(params: &PlanetParams, width: usize, keep: impl Fn(Vec3) -> bool + Sync) -> PlanetTexture {
     let width = (width.max(16) + 1) & !1;
     let height = width / 2;
     let noises = Noises::new(params, width);
+    let step = stats_step(width, height);
 
     let mut fields = vec![Fields::default(); width * height];
     fields.par_chunks_mut(width).enumerate().for_each(|(y, row)| {
         let v = (y as f32 + 0.5) / height as f32;
+        let sampled_row = y % step == 0;
         for (x, f) in row.iter_mut().enumerate() {
             let u = (x as f32 + 0.5) / width as f32;
-            *f = noises.fields(sphere_point(u, v), params);
+            let p = sphere_point(u, v);
+            if (sampled_row && x % step == 0) || keep(p) {
+                *f = noises.fields(p, params);
+            }
         }
     });
 
@@ -1341,6 +1379,9 @@ pub fn generate(params: &PlanetParams, width: usize) -> PlanetTexture {
             let v = (y as f32 + 0.5) / height as f32;
             let lat = (0.5 - v) * PI;
             for (x, (t, f)) in trow.iter_mut().zip(frow).enumerate() {
+                if !keep(sphere_point((x as f32 + 0.5) / width as f32, v)) {
+                    continue;
+                }
                 let mut f = *f;
                 // City patterns are only drawn where the regions are settled.
                 if let Some((_, amount)) = settlement(f.l, &stats, lt) {

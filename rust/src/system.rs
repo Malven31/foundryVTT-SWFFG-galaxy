@@ -953,13 +953,14 @@ pub fn render_system_with(cfg: &SystemConfig, font: FontSource) -> Result<Render
     let mut sw = Stopwatch::new();
     let layout = Layout::new(cfg);
     let jobs = jobs_at(cfg, &layout);
-    // Background and bodies are independent: render them concurrently.
+    // What lies under the bodies does not depend on them: render it meanwhile.
     let (sprites, mut canvas) = join(
         || jobs.par_iter().map(|j| j.render(&cfg.lighting).sprite).collect::<Vec<Sprite>>(),
-        || render_backdrop(cfg, cfg.width as usize, cfg.height as usize),
+        || under_at(cfg, &layout),
     );
-    sw.lap("background + bodies");
-    let warnings = finish_at(cfg, &layout, &mut canvas, &jobs, &sprites, font, &mut sw)?;
+    sw.lap("background, orbits, belts + bodies");
+    let warnings = finish_at(cfg, &layout, &mut canvas, &jobs, &sprites, font)?;
+    sw.lap("composite + text");
     Ok(RenderOutput {
         canvas,
         timings: sw.laps,
@@ -985,9 +986,114 @@ pub fn render_backdrop(cfg: &SystemConfig, width: usize, height: usize) -> Canva
     canvas
 }
 
-/// Completes a system image over its [backdrop](render_backdrop): draws the
-/// cartography and belts, composites `sprites` (one per [`body_jobs`] entry,
-/// in order) and writes the text. Returns the warnings.
+/// Everything under the bodies of a system image, at its size: the
+/// [backdrop](render_backdrop), the cartography and the belts. It does not
+/// depend on the bodies: render it while they render, then [`finish_system`].
+pub fn render_under(cfg: &SystemConfig) -> Canvas {
+    let cfg = &*cfg.adjusted();
+    under_at(cfg, &Layout::new(cfg))
+}
+
+fn under_at(cfg: &SystemConfig, layout: &Layout) -> Canvas {
+    let mut canvas = chart_at(cfg, layout);
+    draw_belts_at(cfg, layout, &mut canvas, |_, belt, lib_px| asteroid::belt_library(belt, lib_px, &cfg.lighting));
+    canvas
+}
+
+/// The [backdrop](render_backdrop) and the cartography: what lies under the
+/// belts and bodies. The belts go over it with [`draw_belts`].
+pub fn render_chart(cfg: &SystemConfig) -> Canvas {
+    let cfg = &*cfg.adjusted();
+    chart_at(cfg, &Layout::new(cfg))
+}
+
+fn chart_at(cfg: &SystemConfig, layout: &Layout) -> Canvas {
+    let mut canvas = render_backdrop(cfg, cfg.width as usize, cfg.height as usize);
+    draw_cartography(&mut canvas, cfg, layout, &cartography(cfg, layout));
+    canvas
+}
+
+/// A belt of a system image (asteroids, or a world spread along its orbit).
+struct BeltAt<'a> {
+    belt: Cow<'a, BeltParams>,
+    orbit: OrbitArc,
+}
+
+/// The belts of a system image, in drawing order.
+fn belts_at<'a>(cfg: &'a SystemConfig, layout: &Layout) -> Vec<BeltAt<'a>> {
+    cfg.bodies
+        .iter()
+        .enumerate()
+        .filter_map(|(i, body)| {
+            let belt = match body {
+                Body::Belt(b) => Cow::Borrowed(&b.belt),
+                // A world spread along its orbit.
+                Body::Planet(p) if p.look.ruin == Ruin::Spread => Cow::Owned(ruin::debris_belt(p)),
+                Body::Planet(_) => return None,
+            };
+            Some(BeltAt { belt, orbit: layout.orbit(layout.xs[i]) })
+        })
+        .collect()
+}
+
+/// Draws the belts, each from the rock library `library(belt index, belt,
+/// rock size in pixels)` gives.
+fn draw_belts_at(
+    cfg: &SystemConfig,
+    layout: &Layout,
+    canvas: &mut Canvas,
+    mut library: impl FnMut(usize, &BeltParams, f32) -> Vec<Sprite>,
+) {
+    for (i, b) in belts_at(cfg, layout).iter().enumerate() {
+        if b.belt.count == 0 {
+            continue;
+        }
+        let lib = library(i, &b.belt, asteroid::library_px(&b.belt, layout.units));
+        asteroid::draw_belt(canvas, &b.belt, &b.orbit, layout.units, &lib);
+    }
+}
+
+/// How many rock shapes each belt of a system image is drawn from, in
+/// drawing order (0: none drawn): the rocks [`render_rock`] renders.
+pub fn rock_counts(cfg: &SystemConfig) -> Vec<usize> {
+    let cfg = &*cfg.adjusted();
+    belts_at(cfg, &Layout::new(cfg))
+        .iter()
+        .map(|b| if b.belt.count == 0 { 0 } else { b.belt.variants.max(1) })
+        .collect()
+}
+
+/// Rock shape `variant` of belt `belt` of a system image (see
+/// [`rock_counts`]): the belts' rocks can be rendered apart, like the bodies.
+pub fn render_rock(cfg: &SystemConfig, belt: usize, variant: usize) -> Option<Sprite> {
+    let cfg = &*cfg.adjusted();
+    let layout = Layout::new(cfg);
+    let b = belts_at(cfg, &layout).into_iter().nth(belt)?;
+    (b.belt.count > 0 && variant < b.belt.variants.max(1))
+        .then(|| asteroid::belt_variant(&b.belt, asteroid::library_px(&b.belt, layout.units), &cfg.lighting, variant))
+}
+
+/// Draws the belts over [`render_chart`], from the rocks rendered apart
+/// (`rocks[belt][variant]`, see [`render_rock`]); those missing are rendered
+/// here.
+pub fn draw_belts(cfg: &SystemConfig, canvas: &mut Canvas, mut rocks: Vec<Vec<Option<Sprite>>>) {
+    let cfg = &*cfg.adjusted();
+    draw_belts_at(cfg, &Layout::new(cfg), canvas, |i, belt, lib_px| {
+        let mut given = rocks.get_mut(i).map(std::mem::take).unwrap_or_default();
+        (0..belt.variants.max(1))
+            .map(|v| {
+                given
+                    .get_mut(v)
+                    .and_then(Option::take)
+                    .unwrap_or_else(|| asteroid::belt_variant(belt, lib_px, &cfg.lighting, v))
+            })
+            .collect()
+    });
+}
+
+/// Completes a system image over what [lies under its bodies](render_under):
+/// composites `sprites` (one per [`body_jobs`] entry, in order) and writes
+/// the text. Returns the warnings.
 pub fn finish_system(cfg: &SystemConfig, canvas: &mut Canvas, sprites: &[Sprite], font: FontSource) -> Result<Vec<String>> {
     let cfg = &*cfg.adjusted();
     let layout = Layout::new(cfg);
@@ -995,10 +1101,9 @@ pub fn finish_system(cfg: &SystemConfig, canvas: &mut Canvas, sprites: &[Sprite]
     if sprites.len() != jobs.len() {
         bail!("expected {} body sprites, got {}", jobs.len(), sprites.len());
     }
-    finish_at(cfg, &layout, canvas, &jobs, sprites, font, &mut Stopwatch::new())
+    finish_at(cfg, &layout, canvas, &jobs, sprites, font)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn finish_at(
     cfg: &SystemConfig,
     layout: &Layout,
@@ -1006,23 +1111,9 @@ fn finish_at(
     jobs: &[BodyJob],
     sprites: &[Sprite],
     font: FontSource,
-    sw: &mut Stopwatch,
 ) -> Result<Vec<String>> {
     let mut warnings = placement_warnings_at(cfg, &layout.xs);
     warnings.extend(crowding_warning(cfg, &layout.xs));
-    let u = layout.units;
-    draw_cartography(canvas, cfg, layout, &cartography(cfg, layout));
-    for (i, body) in cfg.bodies.iter().enumerate() {
-        let belt = match body {
-            Body::Belt(b) => Cow::Borrowed(&b.belt),
-            // A world spread along its orbit.
-            Body::Planet(p) if p.look.ruin == Ruin::Spread => Cow::Owned(ruin::debris_belt(p)),
-            Body::Planet(_) => continue,
-        };
-        asteroid::render_belt(canvas, &belt, &layout.orbit(layout.xs[i]), u, &cfg.lighting);
-    }
-    sw.lap("orbits + belts");
-
     for (job, sprite) in jobs.iter().zip(sprites) {
         canvas.composite_centered(sprite, job.x, job.y);
     }
@@ -1039,7 +1130,6 @@ fn finish_at(
             None => warnings.push("no usable font found, text skipped (set text.font to a .ttf/.otf file)".into()),
         }
     }
-    sw.lap("composite + text");
     Ok(warnings)
 }
 
@@ -1446,6 +1536,34 @@ mod tests {
 
     fn gaps(xs: &[f32]) -> Vec<f32> {
         xs.windows(2).map(|w| w[1] - w[0]).collect()
+    }
+
+    #[test]
+    fn rocks_rendered_apart_draw_the_same_belts() {
+        let mut cfg = (0..200u64)
+            .map(crate::random::random_system)
+            .find(|c| c.bodies.iter().any(|b| matches!(b, Body::Belt(e) if e.belt.count > 0)))
+            .expect("a random system with a belt");
+        cfg.width = 240;
+        cfg.height = 166;
+        for b in &mut cfg.bodies {
+            if let Body::Belt(e) = b {
+                e.belt.variants = 3; // few shapes: quick
+            }
+        }
+        let whole = render_under(&cfg);
+        let counts = rock_counts(&cfg);
+        assert!(counts.contains(&3), "{counts:?}");
+        // Rock 1 of each belt left out: draw_belts renders it.
+        let rocks = counts
+            .iter()
+            .enumerate()
+            .map(|(b, &n)| (0..n).map(|v| (v != 1).then(|| render_rock(&cfg, b, v).unwrap())).collect())
+            .collect();
+        let mut canvas = render_chart(&cfg);
+        draw_belts(&cfg, &mut canvas, rocks);
+        assert!(whole.pixels == canvas.pixels, "the belts differ");
+        assert!(render_rock(&cfg, counts.len(), 0).is_none());
     }
 
     #[test]
