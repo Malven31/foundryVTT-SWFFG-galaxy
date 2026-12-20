@@ -163,6 +163,11 @@ export function fameRank(id) {
   return rankings()[2].get(id) ?? Infinity;
 }
 
+/** A famous system's place among the famous (0: Coruscant); Infinity for the others, those known only for lying on a common route included. */
+export function famousRank(id) {
+  return routeOnly.has(id) ? Infinity : fameRank(id);
+}
+
 /**
  * Gives `users` the common knowledge, raising only: its systems, and its
  * routes, markers and sectors that the galaxy has. Marks them as given

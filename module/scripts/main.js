@@ -13,6 +13,7 @@ import { openSystemWindow } from './apps/system-window.js';
 import { exportGalaxy, importGalaxy } from './galaxy/backup.js';
 import { loadDatapad, registerDatapadHooks } from './galaxy/datapads.js';
 import { giveNewCommonRoutes, registerKnowledgeHooks } from './galaxy/knowledge.js';
+import { registerProminenceHooks } from './galaxy/prominence.js';
 import { addShippedRoutes, loadShippedRoutes, routesShipped, shippedRoutesVersion } from './galaxy/routes.js';
 import { isGalaxyScene, migrateGalaxyScene, registerReferenceHooks, registerReferenceSettings, showReference } from './galaxy/scene.js';
 import { registerShipHooks } from './galaxy/ships.js';
@@ -33,6 +34,7 @@ Hooks.once('init', () => {
   registerShipHooks();
   registerDatapadHooks();
   registerKnowledgeHooks();
+  registerProminenceHooks();
 
   // The galaxy layer: drawn only on the galaxy scene.
   CONFIG.Canvas.layers.swffgGalaxy = { layerClass: GalaxyLayer, group: 'interface' };

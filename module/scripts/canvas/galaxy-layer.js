@@ -13,7 +13,8 @@
 import { GRID, LEVEL_KEYS, LEVELS, MODULE, REGIONS } from '../constants.js';
 import { chooseViewAs, gmView, VIEW_HOOK, viewer } from '../galaxy/view-as.js';
 import { openBulkReveal } from '../apps/bulk-reveal.js';
-import { fameRank, knowledgeOf, knownByAnyPlayer, knownSet, isImportant, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
+import { fameRank, famousRank, knowledgeOf, knownByAnyPlayer, knownSet, isImportant, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
+import { ensurePopulations, populationOf } from '../galaxy/prominence.js';
 import { MARKER_KINDS, canSee, markerIcon, markerPlace, markerTint, markers as galaxyMarkers, moveMarker, openMarkerLink } from '../galaxy/markers.js';
 import { labelSpots, ROUTE_COLORS, routeColor, routeHasName, routeKind, routeName, routes as galaxyRoutes, SMOOTH_STEPS, smoothPath } from '../galaxy/routes.js';
 import { arcPoint, regionOutlines, textArc } from '../galaxy/regions.js';
@@ -33,8 +34,26 @@ const FONT_SIZE = 36; // the bitmap font's own size; labels are scaled from it
 const HALO = 9; // outline thickness at FONT_SIZE
 const SORT_LAYER = 650; // primary group: drawings 600 < galaxy < tokens 700
 const DOT_PX = 3.2; // dot core radius on screen at a medium zoom
-const IMPORTANT_DOT = 1.3; // important systems: bigger dots…
-const IMPORTANT_LABEL = 1.15; // …and labels
+// How much a system stands out, its weight from 0 to 1 (prominence.js): the
+// famous and the most populated, then major trade routes, then lanes.
+const FAME_WEIGHT = [
+  [30, 1], // the 30 most famous (common-knowledge order: Coruscant first)…
+  [90, 0.85],
+  [Infinity, 0.7], // …any other famous system
+];
+const POP_WEIGHT = { 12: 1, 11: 0.9, 10: 0.75, 9: 0.45 }; // by order of population (12: trillions; billions are common); fewer: 0
+const ROUTE_WEIGHT = { major: 0.5, lane: 0.35, other: 0.35 }; // on a route the viewer knows
+const DOT_FAR = [0.6, 1.7]; // dot size from weight 0 to 1, zoomed out…
+const DOT_NEAR = [0.9, 1.3]; // …and zoomed in close
+const DOT_ZOOM = [50, 400]; // from far to close: grid squares of this many screen pixels
+const FAINT_ALPHA = 0.5; // weight 0, zoomed out: faint
+const LABEL_WEIGHT = 0.22; // labels grow by this share at weight 1…
+const LABEL_TINT = [0xc4c9d4, 0xe6e9ef, 0xffffff]; // …and are grey at weight 0, light below GLOW_FROM, white from it
+const FIRST_WEIGHT = 0.6; // from this weight (famous, billions), labels show with the most important
+const GLOW_FROM = 0.8; // weight from which a system glows (the 90 most famous, hundreds of billions)…
+const GLOW_SIZE = 3.6; // …a ring and halo this many dot radii wide…
+const GLOW_ALPHA = [0.85, 0.4]; // …its strength at weight 1, zoomed out and close
+const GLOW_TEX = 64; // the glow texture's radius
 const HIT_PX = 9; // hover/click distance on screen
 const TEX_CORE = 10; // radius of the dot's colored core in its texture
 const TEX_EDGE = 15; // outer radius of its dark border
@@ -390,6 +409,7 @@ class GalaxyView extends PIXI.Container {
     this.sectorLabels = this.addChild(new PIXI.Container());
     this.routes = this.addChild(new PIXI.Graphics());
     this.routeLabels = this.addChild(new PIXI.Container());
+    this.glows = this.addChild(new PIXI.Container()); // halos of the systems that stand out most
     this.dots = this.addChild(new PIXI.Container());
     this.labels = this.addChild(new PIXI.Container());
     this.markerLayer = this.addChild(new PIXI.Container());
@@ -397,6 +417,7 @@ class GalaxyView extends PIXI.Container {
     this.dotTexture = makeDotTexture();
     this.markerTexture = makeMarkerTexture();
     this.regionDotTexture = makeRegionDotTexture();
+    this.glowTexture = makeGlowTexture();
     this.regionLines = []; // the outlines, canvas pixels: [[x, y]] each
     this.#card = document.createElement('div');
     this.#card.className = 'swffg-galaxy-card';
@@ -426,6 +447,7 @@ class GalaxyView extends PIXI.Container {
     this.dotTexture.destroy(true);
     this.markerTexture.destroy(true);
     this.regionDotTexture.destroy(true);
+    this.glowTexture.destroy(true);
   }
 
   /** What this client may see: GM everything; a player (or the GM viewing as one) what they know. */
@@ -457,18 +479,15 @@ class GalaxyView extends PIXI.Container {
       if (!viewer.gm && level < LEVELS.LOCATED) continue;
       const dot = new PIXI.Sprite(this.dotTexture);
       dot.anchor.set(0.5);
-      dot.tint = REGION_COLORS[sys.r] ?? 0xffffff;
-      dot.alpha = viewer.gm && level < LEVELS.LOCATED ? 0.4 : 1;
       this.dots.addChild(dot);
       const important = isImportant(id, sys);
-      const tier = important ? 0 : sys.sw ? 1 : 2;
-      const entry = { id, sys, dot, label: null, w: 0, level, important, tier, r: 0, px: 0, py: 0, gx: 0, gy: 0, side: null, shown: false, fade: 0, base: 0 };
+      const dim = viewer.gm && level < LEVELS.LOCATED ? 0.4 : 1; // GM: nobody knows it
+      const entry = { id, sys, dot, glow: null, weight: 0, dim, label: null, w: 0, level, important, tier: 2, r: 0, px: 0, py: 0, gx: 0, gy: 0, side: null, shown: false, fade: 0, base: 0 };
       this.entries.set(id, entry);
       this.#place(entry, sys.x, sys.y);
     }
-    const rank = new Map([...this.entries.keys()].map((id) => [id, fameRank(id)]));
-    const byRank = (a, b) => (rank.get(a.id) === rank.get(b.id) ? 0 : rank.get(a.id) < rank.get(b.id) ? -1 : 1);
-    this.order = [...this.entries.values()].sort((a, b) => a.tier - b.tier || byRank(a, b) || b.level - a.level);
+    this.#weigh();
+    this.#loadPopulations();
     this.#drawGrid();
     this.#buildRegions();
     this.#buildSectors();
@@ -476,6 +495,58 @@ class GalaxyView extends PIXI.Container {
     this.#buildMarkers();
     if (this.selected && !this.entries.has(this.selected)) this.selected = null;
     this.refresh();
+  }
+
+  /**
+   * How much each system stands out (see systemWeight): its dot's tint and
+   * glow, its label's tint, its tier (when its label may show) and the label
+   * order: tier, weight, fame, then best known.
+   */
+  #weigh() {
+    const kinds = this.#routeKinds();
+    this.glows.removeChildren().forEach((c) => c.destroy());
+    const white = foundry.utils.Color.from(0xffffff);
+    for (const e of this.entries.values()) {
+      const w = systemWeight(e.id, e.sys, kinds.get(e.id));
+      e.weight = w;
+      const color = foundry.utils.Color.from(REGION_COLORS[e.sys.r] ?? 0xffffff);
+      // The brightest systems shine whiter, ringed by a halo of their region's color.
+      e.dot.tint = w > GLOW_FROM ? Number(color.mix(white, (w - GLOW_FROM) * 1.5)) : Number(color);
+      e.glow = null;
+      if (w >= GLOW_FROM) {
+        e.glow = this.glows.addChild(new PIXI.Sprite(this.glowTexture));
+        e.glow.anchor.set(0.5);
+        e.glow.tint = Number(color.mix(white, 0.25));
+        e.glow.position.copyFrom(e.dot.position);
+      }
+      e.tier = e.important || w >= FIRST_WEIGHT ? 0 : e.sys.sw || w > 0 ? 1 : 2;
+      if (e.label) e.label.children[1].tint = labelTint(w);
+    }
+    const rank = new Map([...this.entries.keys()].map((id) => [id, fameRank(id)]));
+    const byRank = (a, b) => (rank.get(a.id) === rank.get(b.id) ? 0 : rank.get(a.id) < rank.get(b.id) ? -1 : 1);
+    this.order = [...this.entries.values()].sort((a, b) => a.tier - b.tier || b.weight - a.weight || byRank(a, b) || b.level - a.level);
+  }
+
+  /** The shown systems' populations: from the generator, in the background the first time; weighed again when known. */
+  #loadPopulations() {
+    ensurePopulations([...this.entries.keys()], () => {
+      if (this.destroyed) return;
+      this.#weigh();
+      this.refresh();
+    });
+  }
+
+  /** The best kind of route through each system ('major', 'lane', 'other'), among the routes the viewer sees. */
+  #routeKinds() {
+    const known = gmView() ? null : knownSet(viewer(), 'routes');
+    const rank = { major: 2, lane: 1, other: 1 };
+    const kinds = new Map();
+    for (const [id, r] of Object.entries(galaxyRoutes())) {
+      if (known && !known[id]) continue;
+      const kind = routeKind(r);
+      for (const s of r.sys ?? []) if (!kinds.has(s) || rank[kind] > rank[kinds.get(s)]) kinds.set(s, kind);
+    }
+    return kinds;
   }
 
   /** Names drawn besides the systems': routes and regions (for the label fonts). */
@@ -496,6 +567,10 @@ class GalaxyView extends PIXI.Container {
     if (!partial || ensureFont(galaxySystems(), this.#extraNames())) return this.build();
     if (change.systems !== undefined && !this.#moveSystems(change.systems)) return this.build();
     if (change.routes || change.systems) this.#buildRoutes();
+    if (change.routes) {
+      this.#weigh(); // systems on a route stand out…
+      this.#loadPopulations(); // …and a major route brings people
+    }
     if (change.markers || change.systems) this.#buildMarkers();
     if (change.systems) this.#queueSectors();
     this.refresh();
@@ -889,6 +964,7 @@ class GalaxyView extends PIXI.Container {
     const entry = this.entries.get(id);
     if (!entry) return;
     entry.dot.position.set(px, py);
+    entry.glow?.position.set(px, py);
     if (entry.label) this.#placeLabel(entry);
     if (this.selected === id) this.#drawRing();
   }
@@ -949,10 +1025,22 @@ class GalaxyView extends PIXI.Container {
     const scale = canvas.stage.scale.x;
     const sq = pxPerSquare() * scale; // screen pixels per grid square
     const grow = Math.min(2.2, Math.max(0.55, (sq / 120) ** 0.4));
+    // Zoomed out, the systems that matter stand out: bigger, glowing; the others small and faint.
+    const near = clamp01((sq - DOT_ZOOM[0]) / (DOT_ZOOM[1] - DOT_ZOOM[0]));
+    const glowAlpha = GLOW_ALPHA[0] + (GLOW_ALPHA[1] - GLOW_ALPHA[0]) * near;
     for (const e of this.entries.values()) {
-      const k = e.important ? IMPORTANT_DOT : 1;
+      const w = e.weight;
+      const far = DOT_FAR[0] + (DOT_FAR[1] - DOT_FAR[0]) * w;
+      const close = DOT_NEAR[0] + (DOT_NEAR[1] - DOT_NEAR[0]) * w;
+      const k = far + (close - far) * near;
       e.r = (DOT_PX * grow * k) / scale; // core radius, canvas pixels
       e.dot.scale.set((DOT_PX * grow * k) / (TEX_CORE * scale));
+      e.dot.alpha = e.dim * (w > 0 ? 1 : FAINT_ALPHA + (1 - FAINT_ALPHA) * near);
+      if (e.glow) {
+        e.glow.position.copyFrom(e.dot.position);
+        e.glow.scale.set((e.r * GLOW_SIZE) / GLOW_TEX);
+        e.glow.alpha = e.dim * glowAlpha * w;
+      }
     }
     const labelPx = game.settings.get(MODULE, 'labelSize');
     const maxTier = TIER_ZOOM.reduce((tier, z, i) => (sq >= z ? i : tier), -1);
@@ -1004,11 +1092,12 @@ class GalaxyView extends PIXI.Container {
       if (!wanted) return this.#fadeOut(e);
       if (!e.label) {
         e.label = this.labels.addChild(makeLabel(e.sys.n, 0, 0.5));
+        e.label.children[1].tint = labelTint(e.weight);
         e.label.visible = false;
         e.w = e.label.textWidth / FONT_SIZE; // width per pixel of height
         this.labelCount++;
       }
-      const px = e.important ? sizePx * IMPORTANT_LABEL : sizePx;
+      const px = sizePx * (1 + LABEL_WEIGHT * e.weight);
       const h = px / scale;
       const w = (e.w * px) / scale;
       const off = this.#labelOffset(e);
@@ -1039,7 +1128,7 @@ class GalaxyView extends PIXI.Container {
     // Labels fading out still follow the zoom.
     for (const e of this.#fading) {
       if (e.shown || !e.label) continue;
-      e.base = (e.important ? sizePx * IMPORTANT_LABEL : sizePx) / (FONT_SIZE * scale);
+      e.base = (sizePx * (1 + LABEL_WEIGHT * e.weight)) / (FONT_SIZE * scale);
       this.#placeLabel(e);
       this.#styleLabel(e);
     }
@@ -1133,9 +1222,9 @@ class GalaxyView extends PIXI.Container {
     }
   }
 
-  /** From the dot's center to its label: past the dark border, plus a gap. */
+  /** From the dot's center to its label: past the dark border (and the ring, see makeGlowTexture), plus a gap. */
   #labelOffset(entry) {
-    return (entry.r * TEX_EDGE) / TEX_CORE + 3 / canvas.stage.scale.x;
+    return (entry.r * (entry.glow ? 2.2 : TEX_EDGE / TEX_CORE)) + 3 / canvas.stage.scale.x;
   }
 
   #drawGrid() {
@@ -1501,6 +1590,50 @@ function regionGlyphWidths(text) {
   const font = PIXI.BitmapFont.available[REGION_FONT];
   const size = font?.size || REGION_FONT_SIZE;
   return [...text].map((ch) => (ch === ' ' ? 1 / 3 : (font?.chars[ch.codePointAt(0)]?.xAdvance ?? size * 0.6) / size));
+}
+
+/**
+ * How much a system stands out on the map, from 0 to 1: the most of its fame
+ * (famousRank), its population (populationOf, known once generated) and the
+ * best route through it (`kind`, see routeKind). The GM's "important" mark
+ * raises it to that of the most famous; "not important" leaves only the route.
+ */
+function systemWeight(id, sys, kind) {
+  const route = ROUTE_WEIGHT[kind] ?? 0;
+  if (sys.imp === 0) return route;
+  const rank = famousRank(id);
+  const fame = FAME_WEIGHT.find(([below]) => rank < below)?.[1] ?? 0;
+  const pop = POP_WEIGHT[Math.min(12, populationOf(id) ?? 0)] ?? 0;
+  return Math.max(fame, pop, route, sys.imp === 1 ? FAME_WEIGHT[1][1] : 0);
+}
+
+/** A system label's letters' tint for its weight. */
+const labelTint = (w) => (w >= GLOW_FROM ? LABEL_TINT[2] : w > 0 ? LABEL_TINT[1] : LABEL_TINT[0]);
+
+/**
+ * The mark of a system that stands out most: a thin ring around its dot, as
+ * maps ring their capitals (it shows on the bright core too), in a soft halo
+ * fading to nothing; white, tinted. Drawn GLOW_SIZE dot radii wide.
+ */
+function makeGlowTexture() {
+  const size = GLOW_TEX * 2;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(GLOW_TEX, GLOW_TEX, 0, GLOW_TEX, GLOW_TEX, GLOW_TEX);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.3, 'rgba(255,255,255,0.55)');
+  g.addColorStop(0.65, 'rgba(255,255,255,0.16)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  // The ring, just outside the dot's dark border (1.5 dot radii).
+  ctx.strokeStyle = 'rgba(255,255,255,1)';
+  ctx.lineWidth = (GLOW_TEX / GLOW_SIZE) * 0.32;
+  ctx.beginPath();
+  ctx.arc(GLOW_TEX, GLOW_TEX, (GLOW_TEX / GLOW_SIZE) * 1.95, 0, Math.PI * 2);
+  ctx.stroke();
+  return PIXI.Texture.from(c);
 }
 
 /** A plain white dot, for the regions' outlines (tinted). */
