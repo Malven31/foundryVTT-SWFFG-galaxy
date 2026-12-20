@@ -74,6 +74,7 @@ export const REGION_COLORS = {
 };
 
 const t = (key) => game.i18n.localize(`SWFFG_GALAXY.${key}`);
+const fmt = (key, data) => game.i18n.format(`SWFFG_GALAXY.${key}`, data);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /* -------------------------------------------- */
@@ -965,7 +966,57 @@ class GalaxyView extends PIXI.Container {
     const markerId = this.markerAt(p.x, p.y);
     if (markerId) return this.#showMarkerCard(this.markerEntries.get(markerId), event);
     const id = this.hitTest(p.x, p.y);
+    if (!id) {
+      const line = this.#routeAt(p.x, p.y);
+      if (line) return this.#showRouteCard(line, event);
+    }
     this.#showCard(id ? this.entries.get(id) : null, event);
+  }
+
+  /** The route line drawn nearest canvas point (x, y), within reach on screen; null if none. */
+  #routeAt(x, y) {
+    const reach = HIT_PX / canvas.stage.scale.x;
+    let best = null;
+    let bestD = reach;
+    for (const line of this.routeLines) {
+      const p = line.path;
+      for (let i = 1; i < p.length; i++) {
+        const [ax, ay] = p[i - 1];
+        const [bx, by] = p[i];
+        if (Math.max(ax, bx) < x - bestD || Math.min(ax, bx) > x + bestD || Math.max(ay, by) < y - bestD || Math.min(ay, by) > y + bestD) continue;
+        const dx = bx - ax;
+        const dy = by - ay;
+        const k = dx || dy ? Math.min(Math.max(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0), 1) : 0;
+        const d = Math.hypot(x - (ax + k * dx), y - (ay + k * dy));
+        if (d < bestD) [bestD, best] = [d, line];
+      }
+    }
+    return best;
+  }
+
+  /** The hover card of a route: name, kind, its ends as this user knows them; for the GM, who knows it. */
+  #showRouteCard(line, event) {
+    const card = this.#card;
+    const key = `r:${line.id}`;
+    if (card.dataset.id !== key) {
+      card.dataset.id = key;
+      const r = galaxyRoutes()[line.id];
+      const all = galaxySystems();
+      const gm = gmView();
+      // Its ends: the first and last systems this user has located along it.
+      const seen = (r?.sys ?? []).filter((s) => all[s] && (gm || (knowledgeOf(viewer())[s] ?? 0) >= LEVELS.LOCATED));
+      const kind = r?.major ? t('Routes.Major') : t('Routes.Route');
+      const lines = [`<strong>${esc(routeName(line.id, r ?? {}))}</strong>`, `<span>${esc(kind)} · ${esc(fmt('Routes.Systems', { n: r?.sys?.length ?? 0 }))}</span>`];
+      if (seen.length >= 2) lines.push(`<span>${esc(fmt('Routes.FromTo', { from: all[seen[0]].n, to: all[seen.at(-1)].n }))}</span>`);
+      if (gm) {
+        const who = players().filter((u) => knownSet(u, 'routes')[line.id]).map((u) => u.name);
+        lines.push(`<em>${esc(who.length ? who.join(', ') : t('Routes.KnownByNone'))}</em>`);
+      }
+      card.innerHTML = lines.join('');
+    }
+    card.hidden = false;
+    card.style.left = `${(event?.clientX ?? 0) + 16}px`;
+    card.style.top = `${(event?.clientY ?? 0) + 12}px`;
   }
 
   /** The hover card of a marker: name, kind, text; whether it opens a journal; for the GM, who sees it. */

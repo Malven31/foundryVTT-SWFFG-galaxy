@@ -162,6 +162,8 @@
 /* System window: the picture with its clickable bodies, and a side panel. */
 
 .swffg-galaxy-system .window-content {
+  display: flex;
+  flex-direction: column;
   padding: 0;
   background: #05070d;
   color: #e8eef8;
@@ -208,17 +210,61 @@
   color: #b9c6da;
 }
 
+/* The view keeps the picture's proportions; the side panel, beside it, scrolls
+   on its own and never makes the window taller. A window the user resized
+   gives the view its height: the picture is fitted inside (script). */
 .swffg-galaxy-system .swffg-sys-main {
-  display: flex;
-  align-items: stretch;
-}
-
-.swffg-galaxy-system .swffg-sys-picture {
   position: relative;
   flex: 1 1 auto;
-  min-width: 0;
+  min-height: 0;
+  padding-right: 260px;
+}
+
+.swffg-galaxy-system .swffg-sys-view {
+  position: relative;
+  height: 100%;
   overflow: hidden;
   background: #000;
+  touch-action: none;
+}
+
+.swffg-galaxy-system .swffg-sys-view.zoomed {
+  cursor: grab;
+}
+
+.swffg-galaxy-system .swffg-sys-view.panning,
+.swffg-galaxy-system .swffg-sys-view.panning .spot {
+  cursor: grabbing;
+}
+
+/* The picture and what sits on it, placed by the script (fit, zoom, pan). */
+.swffg-galaxy-system .swffg-sys-picture {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.swffg-galaxy-system .swffg-sys-fit {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 7;
+  width: 28px;
+  height: 28px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgba(200, 220, 255, 0.35);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #d8e4f5;
+  line-height: 26px;
+}
+
+.swffg-galaxy-system .swffg-sys-fit:hover {
+  background: rgba(30, 40, 60, 0.85);
 }
 
 .swffg-galaxy-system .swffg-sys-picture img {
@@ -372,7 +418,12 @@
 }
 
 .swffg-galaxy-system .swffg-sys-info {
-  flex: 0 0 260px;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  width: 260px;
   padding: 10px 12px;
   overflow-y: auto;
   border-left: 1px solid rgba(160, 190, 230, 0.25);

@@ -12,7 +12,13 @@
 // of the picture.
 //
 // The picture comes in stages (galaxy/systems.js, pictureOf): small blurry
-// versions first, swapped in place, then the full one.
+// versions first, swapped in place, then the full one. It sits in a view of
+// its own proportions (the side panel scrolls beside it, never stretches it),
+// fitted and centered whenever the window opens; the wheel zooms toward the
+// cursor, a drag pans, a double-click (or the corner button) fits it again.
+// Clicking the selected body again, or empty space, deselects it: the side
+// panel keeps the system's data alone. A picture that fails to load is drawn
+// again on the fly.
 //
 // Ships in the system (galaxy/ships.js) show in the picture: at the arrival
 // point (top right) or beside the body they orbit. The GM drags one next to
@@ -44,6 +50,8 @@ const pct = (v, total) => `${((v / total) * 100).toFixed(3)}%`;
 
 const ORBIT_REACH = 160; // a ship dropped this close to a body's edge orbits it (picture units)
 const FINAL = Infinity; // the stage of the full picture
+const MAX_ZOOM = 5; // times the fitted size
+const DRAG_PX = 4; // a press that moves farther pans instead of clicking
 
 const windows = new Map();
 
@@ -55,9 +63,13 @@ export function openSystemWindow(id) {
     win = new SystemWindow(id);
     windows.set(id, win);
   }
+  // Opened again: the system is read and drawn afresh, fitted in the view.
+  win.reset();
+  win.resetView();
   if (win.rendered) {
     if (win.minimized) win.maximize();
     win.bringToFront();
+    win.render();
   } else win.render({ force: true });
   return win;
 }
@@ -76,11 +88,16 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
       data: SystemWindow.#onData,
       lore: SystemWindow.#onLore,
       scene: SystemWindow.#onScene,
+      fit: SystemWindow.#onFit,
     },
   };
 
   #hooks = [];
   #shownShips = new Set(); // ids of the tokens drawn in the picture
+  #view = { z: 1, cx: 0.5, cy: 0.5 }; // zoom (1: fitted) and the picture point at the view's center (fractions)
+  #resize = null; // ResizeObserver: the picture is fitted again when the window changes size
+  #swallowClick = false; // the click that ends a pan selects nothing
+  #retried = false; // the picture was drawn again after failing to load
 
   constructor(id) {
     super({ id: `swffg-galaxy-system-${id}` });
@@ -106,6 +123,13 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     this.picture = null;
     this.pictureStage = -1;
     this.pictureFailed = false;
+    this.#retried = false;
+  }
+
+  /** The whole picture, centered in the view. */
+  resetView() {
+    this.#view = { z: 1, cx: 0.5, cy: 0.5 };
+    this.#applyView();
   }
 
   _onFirstRender(context, options) {
@@ -155,40 +179,34 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
       const user = select && gmView() ? game.users.get(select.dataset.userLevel) : null;
       if (user) setLevel([user], [this.systemId], Number(select.value));
     });
-    // Once Foundry has placed the window (after this), before it is painted.
-    requestAnimationFrame(() => this.#centerPicture());
-  }
-
-  /**
-   * Places the window so that its picture, not the whole window (the side
-   * panel is on the right), sits in the middle of the screen, as far as
-   * the window stays on screen. Windows without a picture keep Foundry's
-   * centering.
-   */
-  #centerPicture() {
-    const pic = this.element?.querySelector('.swffg-sys-picture');
-    if (!pic) return;
-    const win = this.element.getBoundingClientRect();
-    const r = pic.getBoundingClientRect();
-    const { clientWidth, clientHeight } = document.documentElement;
-    const clamp = (v, max) => Math.round(Math.min(Math.max(v, 0), Math.max(max, 0)));
-    this.setPosition({
-      left: clamp(clientWidth / 2 - (r.left - win.left) - r.width / 2, clientWidth - win.width),
-      top: clamp(clientHeight / 2 - (r.top - win.top) - r.height / 2, clientHeight - win.height),
-    });
+    // Pan and zoom of the picture: listeners on the window, which outlives the renders.
+    const el = this.element;
+    el.addEventListener('wheel', (event) => this.#onWheel(event), { passive: false });
+    el.addEventListener('pointerdown', (event) => this.#onPointerDown(event));
+    el.addEventListener('dblclick', (event) => this.#onDoubleClick(event));
+    el.addEventListener('contextmenu', (event) => event.target.closest?.('.swffg-sys-view') && event.preventDefault());
+    // Before Foundry's actions: the click ending a pan, and clicks on empty space (deselect).
+    el.addEventListener('click', (event) => this.#onClickCapture(event), { capture: true });
+    this.#resize = new ResizeObserver(() => this.#applyView());
+    this.#resize.observe(el);
   }
 
   _onRender(context, options) {
     super._onRender?.(context, options);
+    this.#applyView();
+    const img = this.element.querySelector('.swffg-sys-picture img.backdrop');
+    img?.addEventListener('error', () => this.#pictureBroken(), { once: true });
     if (!gmView()) return;
-    for (const img of this.element.querySelectorAll('.swffg-sys-picture .ship')) {
-      img.addEventListener('pointerdown', (event) => this.#dragShip(event, img));
+    for (const ship of this.element.querySelectorAll('.swffg-sys-picture .ship')) {
+      ship.addEventListener('pointerdown', (event) => this.#dragShip(event, ship));
     }
   }
 
   _onClose(options) {
     for (const [name, id] of this.#hooks) Hooks.off(name, id);
     this.#hooks = [];
+    this.#resize?.disconnect();
+    this.#resize = null;
     windows.delete(this.systemId);
     super._onClose?.(options);
   }
@@ -222,14 +240,15 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     content.innerHTML = result;
   }
 
-  #loadPicture() {
+  /** Loads the picture of the system read (`source`: what to draw it from, the system by default). */
+  #loadPicture(source = this.def) {
     const def = this.def;
-    if (def.img) {
-      this.picture = def.img;
+    if (source.img) {
+      this.picture = source.img;
       this.pictureStage = FINAL;
       return;
     }
-    pictureOf(def, (url, stage) => this.def === def && this.#showPicture(url, stage)).then(
+    pictureOf(source, (url, stage) => this.def === def && this.#showPicture(url, stage)).then(
       (url) => this.def === def && url && this.#showPicture(url, FINAL),
       (e) => {
         console.error(`${MODULE} | picture of ${def.id}:`, e);
@@ -258,6 +277,123 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     img.classList.toggle('preview', stage !== FINAL);
     const busy = this.element.querySelector('.swffg-sys-refining');
     if (busy) busy.hidden = stage === FINAL;
+  }
+
+  /** The picture did not load (its file gone, say): drawn again on the fly, once. */
+  #pictureBroken() {
+    if (this.#retried || !this.def) return;
+    this.#retried = true;
+    console.warn(`${MODULE} | picture of ${this.systemId} did not load (${this.picture}); drawing it again`);
+    this.picture = null;
+    this.pictureStage = -1;
+    this.#loadPicture({ ...this.def, img: null, page: null });
+    this.render();
+  }
+
+  /* -------------------------------------------- */
+  /*  View: fit, zoom, pan                        */
+  /* -------------------------------------------- */
+
+  /**
+   * Places the picture in the view: fitted (whole and centered) times the
+   * zoom, the view's center on the chosen point. Zoomed in, the picture's
+   * edges stay outside the view; where it is smaller than the view, centered.
+   */
+  #applyView() {
+    const view = this.element?.querySelector('.swffg-sys-view');
+    const pic = view?.querySelector('.swffg-sys-picture');
+    if (!pic || !this.layout) return;
+    const vw = view.clientWidth;
+    const vh = view.clientHeight;
+    if (!vw || !vh) return;
+    const v = this.#view;
+    const s = Math.min(vw / this.layout.width, vh / this.layout.height) * v.z;
+    const w = this.layout.width * s;
+    const h = this.layout.height * s;
+    const clamp = (c, size, room) => (size <= room ? 0.5 : Math.min(Math.max(c, room / 2 / size), 1 - room / 2 / size));
+    v.cx = clamp(v.cx, w, vw);
+    v.cy = clamp(v.cy, h, vh);
+    Object.assign(pic.style, { width: `${w}px`, height: `${h}px`, left: `${vw / 2 - v.cx * w}px`, top: `${vh / 2 - v.cy * h}px` });
+    view.classList.toggle('zoomed', v.z > 1.001);
+  }
+
+  /** The wheel zooms toward the cursor: the picture point under it stays there. */
+  #onWheel(event) {
+    const view = event.target.closest?.('.swffg-sys-view');
+    const pic = view?.querySelector('.swffg-sys-picture');
+    if (!pic || !this.layout) return;
+    event.preventDefault();
+    const vr = view.getBoundingClientRect();
+    const sc = vr.width / view.clientWidth || 1; // the window's own scale (Foundry's UI scale)
+    const dy = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaMode === 2 ? event.deltaY * vr.height : event.deltaY;
+    const z0 = this.#view.z;
+    const z = Math.min(Math.max(z0 * Math.exp(-dy * 0.0015), 1), MAX_ZOOM);
+    if (z === z0) return;
+    const r = pic.getBoundingClientRect();
+    const fx = (event.clientX - r.left) / r.width;
+    const fy = (event.clientY - r.top) / r.height;
+    const w = pic.offsetWidth * (z / z0);
+    const h = pic.offsetHeight * (z / z0);
+    const left = (event.clientX - vr.left) / sc - fx * w;
+    const top = (event.clientY - vr.top) / sc - fy * h;
+    this.#view = { z, cx: (view.clientWidth / 2 - left) / w, cy: (view.clientHeight / 2 - top) / h };
+    this.#applyView();
+  }
+
+  /** A press that moves pans the picture (any button); one that stays put clicks. */
+  #onPointerDown(event) {
+    const view = event.target.closest?.('.swffg-sys-view');
+    if (!view || event.button > 2 || event.target.closest('.ship.draggable, .swffg-sys-fit')) return;
+    const pic = view.querySelector('.swffg-sys-picture');
+    if (!pic) return;
+    const start = { x: event.clientX, y: event.clientY, cx: this.#view.cx, cy: this.#view.cy };
+    let panning = false;
+    const move = (ev) => {
+      const dx = ev.clientX - start.x;
+      const dy = ev.clientY - start.y;
+      if (!panning && Math.hypot(dx, dy) < DRAG_PX) return;
+      panning = true;
+      view.classList.add('panning');
+      const r = pic.getBoundingClientRect();
+      this.#view.cx = start.cx - dx / r.width;
+      this.#view.cy = start.cy - dy / r.height;
+      this.#applyView();
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      view.classList.remove('panning');
+      if (panning) {
+        this.#swallowClick = true;
+        setTimeout(() => (this.#swallowClick = false), 0); // no click follows a pan of the right button
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
+  /** A double-click on empty space fits the picture again. */
+  #onDoubleClick(event) {
+    if (!event.target.closest?.('.swffg-sys-view') || event.target.closest('.spot, .ship, button')) return;
+    this.resetView();
+  }
+
+  /** Before Foundry's actions: the click ending a pan does nothing; a click on empty space deselects. */
+  #onClickCapture(event) {
+    if (this.#swallowClick) {
+      this.#swallowClick = false;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      return;
+    }
+    const view = event.target.closest?.('.swffg-sys-view');
+    if (view && !event.target.closest('.spot, .ship, button')) this.#select(null);
+  }
+
+  static #onFit() {
+    this.resetView();
   }
 
   /* -------------------------------------------- */
@@ -324,7 +460,8 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
         if (knownMoon) parts.push(`<span class="label moon-label" style="left:${pct(m.x + mr + 6, W)};top:${pct(m.y, H)}">${esc(moonName)}</span>`);
       });
     });
-    return `<div class="swffg-sys-picture" style="aspect-ratio:${W} / ${H}">${img}${parts.join('')}${this.#shipMarkers()}</div>`;
+    const fit = `<button type="button" class="swffg-sys-fit" data-action="fit" data-tooltip="${esc(t('Window.Fit'))}"><i class="fas fa-expand"></i></button>`;
+    return `<div class="swffg-sys-view" style="aspect-ratio:${W} / ${H}"><div class="swffg-sys-picture">${img}${parts.join('')}${this.#shipMarkers()}</div>${fit}</div>`;
   }
 
   /** The ships in the system, at the arrival point (top right) or beside the body they orbit. */
@@ -580,13 +717,21 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
 
   /* -------------------------------------------- */
 
-  /** Selects a body: only the marks and the side panel change. */
+  /** Selects a body; the selected one again deselects it. */
   static #onBody(event, target) {
-    this.selected = target.dataset.body;
+    const key = target.dataset.body;
+    this.#select(key === this.selected ? null : key);
+  }
+
+  /** Selects body `key` ("i", "i.j"), or none (null): only the marks and the side panel change. */
+  #select(key) {
+    if (key === this.selected || !this.def) return;
+    this.selected = key;
     const root = this.element;
     root.querySelectorAll('.spot.selected').forEach((el) => el.classList.remove('selected'));
-    target.classList.add('selected');
-    root.querySelector('.swffg-sys-info').innerHTML = this.#info();
+    if (key !== null) root.querySelector(`.spot[data-body="${key}"]`)?.classList.add('selected');
+    const info = root.querySelector('.swffg-sys-info');
+    if (info) info.innerHTML = this.#info();
   }
 
   static #onReveal() {
