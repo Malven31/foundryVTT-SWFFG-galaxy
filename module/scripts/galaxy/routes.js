@@ -19,8 +19,18 @@ export function routes() {
 /** A route's kind: 'major', 'lane' (a thinner route of the published map) or 'other' (the GM's). */
 export const routeKind = (r) => (r?.major ? 'major' : r?.shipped ? 'lane' : 'other');
 
-/** Default colors by kind: soft white like the published map, light blue for the GM's own. */
-export const ROUTE_COLORS = Object.freeze({ major: 0xf2f6ff, lane: 0xdde6f3, other: 0x8fd0ff });
+/**
+ * Colors by kind: vivid amber for the five major routes, a duller amber for
+ * the lanes (the world's settings may change both: setRouteColors), light
+ * blue for the GM's own.
+ */
+export const ROUTE_COLORS = { major: 0xffa62b, lane: 0xc9995e, other: 0x8fd0ff };
+
+/** Sets the colors of the published routes (0xRRGGBB; others are left as they are). */
+export function setRouteColors({ major, lane } = {}) {
+  if (Number.isFinite(major)) ROUTE_COLORS.major = major;
+  if (Number.isFinite(lane)) ROUTE_COLORS.lane = lane;
+}
 
 /** A route's color: the GM's choice, else its kind's. */
 export const routeColor = (r) => (Number.isFinite(r?.c) ? r.c : ROUTE_COLORS[routeKind(r)]);

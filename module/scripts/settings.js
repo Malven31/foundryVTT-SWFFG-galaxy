@@ -1,9 +1,11 @@
 // Settings of the galaxy map shown in the module settings: label size, zoom
-// speed, how strong the background is, and a button that lists the map's
-// mouse shortcuts (galaxy-layer.js handles them: keep both in step).
+// speed, how strong the background is, the published routes' colors, and a
+// button that lists the map's mouse shortcuts (galaxy-layer.js handles them:
+// keep both in step).
 
 import { openSystemSearch } from './apps/system-search.js';
 import { MODULE } from './constants.js';
+import { setRouteColors } from './galaxy/routes.js';
 import { isGalaxyScene } from './galaxy/scene.js';
 
 const t = (key) => game.i18n.localize(`SWFFG_GALAXY.${key}`);
@@ -58,8 +60,25 @@ export function registerGalaxySettings() {
     onChange: () => applyBackgroundLook(),
   });
   Hooks.on('canvasReady', () => applyBackgroundLook());
+  // The colors of the published routes, for everyone (the GM's own routes keep theirs).
+  for (const [key, initial] of [['routeColorMajor', '#ffa62b'], ['routeColorLane', '#c9995e']]) {
+    const name = key[0].toUpperCase() + key.slice(1);
+    game.settings.register(MODULE, key, {
+      name: `SWFFG_GALAXY.Settings.${name}.Name`,
+      hint: `SWFFG_GALAXY.Settings.${name}.Hint`,
+      scope: 'world',
+      config: true,
+      type: new foundry.data.fields.ColorField({ nullable: false, initial }),
+      default: initial,
+      onChange: () => {
+        applyRouteColors();
+        canvas?.swffgGalaxy?.view?.build();
+      },
+    });
+  }
+  Hooks.once('setup', () => applyRouteColors());
   // Shown or hidden with the galaxy controls' switches (for this user only).
-  for (const key of ['showRoutes', 'showSectors']) {
+  for (const key of ['showRoutes', 'showSectors', 'showRegions']) {
     game.settings.register(MODULE, key, {
       scope: 'client',
       config: false,
@@ -99,6 +118,12 @@ function applyBackgroundLook() {
   }
   for (const f of bg.filters ?? []) f.destroy();
   bg.filters = filters.length ? filters : null;
+}
+
+/** The published routes' colors, from the world's settings. */
+function applyRouteColors() {
+  const color = (key) => Number(foundry.utils.Color.from(game.settings.get(MODULE, key)));
+  setRouteColors({ major: color('routeColorMajor'), lane: color('routeColorLane') });
 }
 
 /** The galaxy map's shortcuts: [keys, action, GM only]. */

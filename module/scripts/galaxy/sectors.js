@@ -114,7 +114,7 @@ export function sectorBorders(systems, { cell = CELL, reach = REACH } = {}) {
  * the border meets others (not two edges), closed ones loop. Returns
  * [{points: [vertex ids], closed}].
  */
-function chains(edges) {
+export function chains(edges) {
   const at = new Map(); // vertex -> edge indexes
   edges.forEach(([v1, v2], e) => {
     for (const v of [v1, v2]) {
@@ -151,10 +151,10 @@ function chains(edges) {
   return out;
 }
 
-/** Cuts the corners of a line (Chaikin), keeping an open line's ends. */
-function smooth(pts, closed) {
+/** Cuts the corners of a line (Chaikin), `passes` times, keeping an open line's ends. */
+export function smooth(pts, closed, passes = SMOOTHING) {
   let line = pts;
-  for (let pass = 0; pass < SMOOTHING; pass++) {
+  for (let pass = 0; pass < passes; pass++) {
     if (line.length < 3) return line;
     const out = closed ? [] : [line[0]];
     const n = line.length;
@@ -171,9 +171,29 @@ function smooth(pts, closed) {
   return line;
 }
 
-/** Drops points within `eps` of the line through their neighbours (Ramer–Douglas–Peucker). */
-function simplify(pts, eps) {
+/**
+ * Drops points within `eps` of the line through their neighbours
+ * (Ramer–Douglas–Peucker). A loop (ending where it starts) is cut in two at
+ * its farthest point from the start first: measured from a line between
+ * two equal ends, it would shrink to nothing.
+ */
+export function simplify(pts, eps) {
   if (pts.length < 3) return pts;
+  const [sx, sy] = pts[0];
+  const [ex, ey] = pts[pts.length - 1];
+  if (sx === ex && sy === ey) {
+    let far = 1;
+    let farD = -1;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const d = Math.hypot(pts[i][0] - sx, pts[i][1] - sy);
+      if (d > farD) {
+        farD = d;
+        far = i;
+      }
+    }
+    if (farD <= 0) return pts;
+    return [...simplify(pts.slice(0, far + 1), eps), ...simplify(pts.slice(far), eps).slice(1)];
+  }
   const keep = new Uint8Array(pts.length);
   keep[0] = keep[pts.length - 1] = 1;
   const stack = [[0, pts.length - 1]];

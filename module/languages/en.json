@@ -24,6 +24,14 @@
       "ArrivalReveal": {
         "Name": "A ship's arrival charts the system",
         "Hint": "When the GM brings a ship into a system on the galaxy map, its crew (players with at least Observer permission on its actor) knows the system at the \"Charted\" level."
+      },
+      "RouteColorMajor": {
+        "Name": "Major route color",
+        "Hint": "The five major hyperspace routes on the galaxy map (for everyone). Routes drawn by the GM keep their own."
+      },
+      "RouteColorLane": {
+        "Name": "Secondary lane color",
+        "Hint": "The published map's thinner hyperspace lanes (for everyone). Best kept quieter than the major routes'."
       }
     },
     "Ships": {
@@ -111,6 +119,7 @@
       "Route": "Draw a hyperspace route",
       "ShowRoutes": "Show hyperspace routes",
       "ShowSectors": "Show sector borders",
+      "ShowRegions": "Show the galaxy's regions",
       "Reference": "Show the reference map (GM only)",
       "Manager": "Galaxy manager",
       "BulkReveal": "Bulk reveal (region, sector, route, distance)",
@@ -133,6 +142,9 @@
       "hutt": "Hutt Space",
       "wild": "Wild Space",
       "unknown": "Unknown Regions"
+    },
+    "RegionLabels": {
+      "outer": "Outer Rim"
     },
     "Levels": {
       "Unknown": "Unknown",

@@ -24,6 +24,14 @@
       "ArrivalReveal": {
         "Name": "L'arrivée d'un vaisseau cartographie le système",
         "Hint": "Quand le MJ amène un vaisseau dans un système sur la carte galactique, son équipage (les joueurs au moins observateurs de son acteur) connaît le système au niveau « Cartographié »."
+      },
+      "RouteColorMajor": {
+        "Name": "Couleur des grandes routes",
+        "Hint": "Les cinq grandes routes hyperspatiales sur la carte galactique (pour tous). Les routes tracées par le MJ gardent la leur."
+      },
+      "RouteColorLane": {
+        "Name": "Couleur des voies secondaires",
+        "Hint": "Les voies hyperspatiales plus fines de la carte publiée (pour tous). Plus discrète que celle des grandes routes de préférence."
       }
     },
     "Ships": {
@@ -111,6 +119,7 @@
       "Route": "Tracer une route hyperspatiale",
       "ShowRoutes": "Afficher les routes hyperspatiales",
       "ShowSectors": "Afficher les frontières des secteurs",
+      "ShowRegions": "Afficher les régions de la galaxie",
       "Reference": "Afficher la carte de référence (MJ seulement)",
       "Manager": "Gestion de la galaxie",
       "BulkReveal": "Révéler en masse (région, secteur, route, distance)",
@@ -133,6 +142,9 @@
       "hutt": "Espace Hutt",
       "wild": "Espace Sauvage",
       "unknown": "Régions Inconnues"
+    },
+    "RegionLabels": {
+      "outer": "Bordure Extérieure"
     },
     "Levels": {
       "Unknown": "Inconnu",

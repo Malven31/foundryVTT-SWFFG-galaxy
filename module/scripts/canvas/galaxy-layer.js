@@ -10,12 +10,13 @@
 // sectors and markers they know. The GM sees everything, dimmed where no
 // player knows it, or with "View as" exactly what one player sees.
 
-import { GRID, LEVEL_KEYS, LEVELS, MODULE } from '../constants.js';
+import { GRID, LEVEL_KEYS, LEVELS, MODULE, REGIONS } from '../constants.js';
 import { chooseViewAs, gmView, VIEW_HOOK, viewer } from '../galaxy/view-as.js';
 import { openBulkReveal } from '../apps/bulk-reveal.js';
 import { fameRank, knowledgeOf, knownByAnyPlayer, knownSet, isImportant, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
 import { MARKER_KINDS, canSee, markerIcon, markerPlace, markerTint, markers as galaxyMarkers, moveMarker, openMarkerLink } from '../galaxy/markers.js';
 import { labelSpots, ROUTE_COLORS, routeColor, routeHasName, routeKind, routeName, routes as galaxyRoutes, SMOOTH_STEPS, smoothPath } from '../galaxy/routes.js';
+import { arcPoint, regionOutlines, textArc } from '../galaxy/regions.js';
 import { fromCanvas, isGalaxyScene, pxPerSquare, toCanvas } from '../galaxy/scene.js';
 import { sectorBorders } from '../galaxy/sectors.js';
 import { CHANGED_HOOK, systems as galaxySystems, updateSystems } from '../galaxy/store.js';
@@ -50,7 +51,17 @@ const labelGrowth = (sq) => Math.min(1.35, Math.max(0.85, (sq / 170) ** 0.2));
 const ROUTE_COLOR = ROUTE_COLORS.other; // the route being drawn, unless the GM chose a color
 // By kind (routes.js): the five major routes, the published map's thinner lanes, the GM's routes.
 const ROUTE_WIDTH = { major: 3, lane: 1.5, other: 2 }; // screen pixels
-const ROUTE_ALPHA = { major: 0.55, lane: 0.5, other: 0.75 };
+const ROUTE_ALPHA = { major: 0.95, lane: 0.6, other: 0.8 };
+const ROUTE_CASING = { color: 0x05070d, extra: 2, alpha: { major: 0.55, lane: 0.3, other: 0.45 } }; // a dark edge under each line
+const REGION_DOT_STEP = 7; // region outlines: screen pixels between two dots…
+const REGION_DOT_PX = 1.3; // …their radius…
+const REGION_DOT_TEX = 8; // …(the dot texture's radius)…
+const REGION_DOT_COLOR = 0xe6ecff; // …color…
+const REGION_DOT_ALPHA = 0.55; // …and strength
+const REGION_DOT_MAX = 8000; // dots drawn at most
+const REGION_SPACING = 0.2; // region names: room between letters, per unit of font size…
+const REGION_NAME_ALPHA = 0.85; // …their strength…
+const REGION_NAME_FADE = [55, 110]; // …fading out between these grid square sizes (screen pixels)
 const ROUTE_LABEL_EVERY = 4; // grid squares between two names along a route
 const ROUTE_LABEL_ZOOM = 45; // route names show once a grid square is this many screen pixels wide
 const SECTOR_COLOR = 0xb4c2ff;
@@ -136,6 +147,14 @@ export class GalaxyLayer extends InteractionLayer {
           toggle: true,
           active: game.settings.get(MODULE, 'showSectors'),
           onClick: (active) => game.settings.set(MODULE, 'showSectors', active),
+        },
+        {
+          name: 'showRegions',
+          title: 'SWFFG_GALAXY.Controls.ShowRegions',
+          icon: 'fas fa-bullseye',
+          toggle: true,
+          active: game.settings.get(MODULE, 'showRegions'),
+          onClick: (active) => game.settings.set(MODULE, 'showRegions', active),
         },
         {
           name: 'bulkReveal',
@@ -354,6 +373,8 @@ class GalaxyView extends PIXI.Container {
     this.eventMode = 'none';
     this.grid = this.addChild(new PIXI.Graphics());
     this.gridLabels = this.addChild(new PIXI.Container());
+    this.regionDots = this.addChild(new PIXI.Container()); // the regions' dotted outlines
+    this.regionLabels = this.addChild(new PIXI.Container());
     this.sectorLines = this.addChild(new PIXI.Graphics()); // sectors some player knows (all, for a player)
     this.sectorLinesDim = this.addChild(new PIXI.Graphics()); // GM: sectors nobody knows
     this.sectorLabels = this.addChild(new PIXI.Container());
@@ -365,6 +386,8 @@ class GalaxyView extends PIXI.Container {
     this.ring = this.addChild(new PIXI.Graphics());
     this.dotTexture = makeDotTexture();
     this.markerTexture = makeMarkerTexture();
+    this.regionDotTexture = makeRegionDotTexture();
+    this.regionLines = []; // the outlines, canvas pixels: [[x, y]] each
     this.#card = document.createElement('div');
     this.#card.className = 'swffg-galaxy-card';
     this.#card.hidden = true;
@@ -392,6 +415,7 @@ class GalaxyView extends PIXI.Container {
     }
     this.dotTexture.destroy(true);
     this.markerTexture.destroy(true);
+    this.regionDotTexture.destroy(true);
   }
 
   /** What this client may see: GM everything; a player (or the GM viewing as one) what they know. */
@@ -436,6 +460,7 @@ class GalaxyView extends PIXI.Container {
     const byRank = (a, b) => (rank.get(a.id) === rank.get(b.id) ? 0 : rank.get(a.id) < rank.get(b.id) ? -1 : 1);
     this.order = [...this.entries.values()].sort((a, b) => a.tier - b.tier || byRank(a, b) || b.level - a.level);
     this.#drawGrid();
+    this.#buildRegions();
     this.#buildSectors();
     this.#buildRoutes();
     this.#buildMarkers();
@@ -443,9 +468,10 @@ class GalaxyView extends PIXI.Container {
     this.refresh();
   }
 
-  /** Names drawn besides the systems': routes and sectors (for the label fonts). */
+  /** Names drawn besides the systems': routes and regions (for the label fonts). */
   #extraNames() {
     const names = Object.entries(galaxyRoutes()).map(([id, r]) => routeName(id, r));
+    for (const r of REGIONS) names.push(regionLabel(r).toLocaleUpperCase(game.i18n.lang));
     if (this.draft?.name) names.push(this.draft.name);
     return names;
   }
@@ -487,14 +513,115 @@ class GalaxyView extends PIXI.Container {
   }
 
   /* -------------------------------------------- */
+  /*  Regions                                     */
+  /* -------------------------------------------- */
+
+  /**
+   * The regions, for everyone (common knowledge): their outlines (dotted,
+   * drawn on refresh) and their names, letter by letter along their ring,
+   * tinted like the region's systems, as big as the map (they fade out as
+   * you zoom in on the systems).
+   */
+  #buildRegions() {
+    this.regionLabels.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.regionLines = [];
+    if (!game.settings.get(MODULE, 'showRegions')) return;
+    const lang = game.i18n.lang;
+    const texts = {};
+    const perEm = {};
+    for (const r of REGIONS) {
+      const text = regionLabel(r).toLocaleUpperCase(lang);
+      const widths = glyphWidths(text); // at FONT_SIZE
+      texts[r] = { text, widths };
+      perEm[r] = (widths.reduce((a, w) => a + w, 0) + REGION_SPACING * FONT_SIZE * (widths.length - 1)) / FONT_SIZE;
+    }
+    const data = cachedRegions(galaxySystems(), perEm);
+    for (const b of data.borders) {
+      this.regionLines.push(
+        b.pts.map(([x, y]) => {
+          const p = toCanvas(x, y);
+          return [p.x, p.y];
+        }),
+      );
+    }
+    const c = toCanvas(data.center[0], data.center[1]);
+    const pps = pxPerSquare();
+    // The region's color, lightened: bright on the dark map.
+    const tint = (r) => Number(foundry.utils.Color.from(REGION_COLORS[r] ?? 0xffffff).mix(foundry.utils.Color.from(0xffffff), 0.3));
+    for (const n of data.names) {
+      const { text, widths } = texts[n.r];
+      const k = (n.em * pps) / FONT_SIZE; // letter scale
+      const gap = REGION_SPACING * FONT_SIZE * k;
+      const length = widths.reduce((a, w) => a + w * k, 0) + gap * (widths.length - 1);
+      const p = toCanvas(n.x, n.y);
+      const arc = textArc([c.x, c.y], p.x, p.y, length);
+      const name = this.regionLabels.addChild(new PIXI.Container());
+      let u = -length / 2;
+      [...text].forEach((ch, i) => {
+        const w = widths[i] * k;
+        const at = arcPoint(arc, u + w / 2);
+        u += w + gap;
+        if (ch === ' ') return;
+        const letter = name.addChild(makeLabel(ch, 0.5, 0.5));
+        letter.children[1].tint = tint(n.r);
+        letter.position.set(at.x, at.y);
+        letter.rotation = at.angle;
+        letter.scale.set(k);
+      });
+    }
+  }
+
+  /**
+   * The outlines' dots, the same size and spacing on screen at any zoom
+   * (sprites reused from one refresh to the next, only where in view), and
+   * the names' strength for the zoom.
+   */
+  #drawRegions(scale, sq, view) {
+    const f = 1 - clamp01((sq - REGION_NAME_FADE[0]) / (REGION_NAME_FADE[1] - REGION_NAME_FADE[0]));
+    this.regionLabels.visible = f > 0;
+    this.regionLabels.alpha = REGION_NAME_ALPHA * f;
+    const step = REGION_DOT_STEP / scale;
+    const size = REGION_DOT_PX / (REGION_DOT_TEX * scale);
+    const pool = this.regionDots.children;
+    let n = 0;
+    const dot = (x, y) => {
+      let s = pool[n];
+      if (!s) {
+        s = this.regionDots.addChild(new PIXI.Sprite(this.regionDotTexture));
+        s.anchor.set(0.5);
+        s.tint = REGION_DOT_COLOR;
+      }
+      s.position.set(x, y);
+      s.scale.set(size);
+      s.visible = true;
+      n++;
+    };
+    for (const line of this.regionLines) {
+      let walked = 0; // since the last dot
+      for (let i = 1; i < line.length && n < REGION_DOT_MAX; i++) {
+        const [ax, ay] = line[i - 1];
+        const [bx, by] = line[i];
+        const len = Math.hypot(bx - ax, by - ay);
+        if (!len) continue;
+        const seen = Math.max(ax, bx) >= view.x0 && Math.min(ax, bx) <= view.x1 && Math.max(ay, by) >= view.y0 && Math.min(ay, by) <= view.y1;
+        if (seen) for (let t = walked > 0 ? step - walked : 0; t <= len && n < REGION_DOT_MAX; t += step) dot(ax + ((bx - ax) * t) / len, ay + ((by - ay) * t) / len);
+        walked = (walked + len) % step;
+      }
+    }
+    for (let i = n; i < pool.length; i++) pool[i].visible = false;
+    this.regionDots.alpha = REGION_DOT_ALPHA;
+  }
+
+  /* -------------------------------------------- */
   /*  Sectors                                     */
   /* -------------------------------------------- */
 
-  /** Sector borders change with the systems: recomputed shortly after the last move. */
+  /** Sector borders and region outlines change with the systems: recomputed shortly after the last move. */
   #queueSectors() {
     clearTimeout(this.#sectorsQueued);
     this.#sectorsQueued = setTimeout(() => {
       if (this.destroyed) return;
+      this.#buildRegions();
       this.#buildSectors();
       this.refresh();
     }, 400);
@@ -584,9 +711,10 @@ class GalaxyView extends PIXI.Container {
   }
 
   /**
-   * Route lines and names for the zoom: widths stay the same on screen. A
-   * name shows where it covers no system or sector name already placed
-   * (`claimAll`), fading in and out like them.
+   * Route lines and names for the zoom: widths stay the same on screen, each
+   * line on a dark edge, the major routes over the lanes. A name shows where
+   * it covers no system or sector name already placed (`claimAll`), fading
+   * in and out like them.
    */
   #drawRoutes(scale, sq, view, claimAll) {
     const g = this.routes.clear();
@@ -595,9 +723,13 @@ class GalaxyView extends PIXI.Container {
       g.moveTo(path[0][0], path[0][1]);
       for (let i = 1; i < path.length; i++) g.lineTo(path[i][0], path[i][1]);
     };
-    for (const line of this.routeLines) {
-      stroke(line.path, ROUTE_WIDTH[line.kind], line.color, line.dim ? 0.25 : ROUTE_ALPHA[line.kind]);
+    const order = { lane: 0, other: 1, major: 2 };
+    const lines = [...this.routeLines].sort((a, b) => order[a.kind] - order[b.kind]);
+    for (const line of lines) {
+      const casing = ROUTE_CASING.alpha[line.kind] * (line.dim ? 0.5 : 1);
+      stroke(line.path, ROUTE_WIDTH[line.kind] + ROUTE_CASING.extra, ROUTE_CASING.color, casing);
     }
+    for (const line of lines) stroke(line.path, ROUTE_WIDTH[line.kind], line.color, line.dim ? 0.3 : ROUTE_ALPHA[line.kind]);
     if (this.draft?.sys?.length) {
       const all = galaxySystems();
       const path = routePath(this.draft.sys, all);
@@ -893,6 +1025,7 @@ class GalaxyView extends PIXI.Container {
       s.label.alpha = s.dim ? 0.3 : 0.5;
     }
 
+    this.#drawRegions(scale, sq, view);
     this.#drawRoutes(scale, sq, view, claimAll);
     const gridScale = (labelPx * 1.1) / (FONT_SIZE * scale);
     for (const label of this.gridLabels.children) label.scale.set(gridScale);
@@ -1250,6 +1383,47 @@ function cachedSectors(all) {
   const key = `${n}:${h}`;
   if (sectorCache.key !== key) sectorCache = { key, data: sectorBorders(all) };
   return sectorCache.data;
+}
+
+let regionCache = { key: null, data: null };
+
+/** Region outlines, computed again only when a system moved or changed region (or the names changed). */
+function cachedRegions(all, perEm) {
+  let h = 0;
+  let n = 0;
+  for (const s of Object.values(all)) {
+    n++;
+    h = (Math.imul(h, 31) + Math.round(s.x * 1000) * 7 + Math.round(s.y * 1000)) | 0;
+    for (let i = 0; i < (s.r?.length ?? 0); i++) h = (Math.imul(h, 31) + s.r.charCodeAt(i)) | 0;
+  }
+  const key = `${n}:${h}:${JSON.stringify(perEm)}`;
+  if (regionCache.key !== key) regionCache = { key, data: regionOutlines(all, { perEm }) };
+  return regionCache.data;
+}
+
+/** A region's name on the map: its short form when it has one (the Outer Rim). */
+function regionLabel(r) {
+  const short = `SWFFG_GALAXY.RegionLabels.${r}`;
+  return game.i18n.has(short) ? game.i18n.localize(short) : game.i18n.localize(`SWFFG_GALAXY.Regions.${r}`);
+}
+
+/**
+ * Each letter's advance in the label font at FONT_SIZE (a space: a third of
+ * the size). Not a lone letter's text width: that counts its outline's room.
+ */
+function glyphWidths(text) {
+  const font = PIXI.BitmapFont.available[FONT];
+  const k = FONT_SIZE / (font?.size || FONT_SIZE);
+  return [...text].map((ch) => (ch === ' ' ? FONT_SIZE / 3 : (font?.chars[ch.codePointAt(0)]?.xAdvance ?? FONT_SIZE * 0.6) * k));
+}
+
+/** A plain white dot, for the regions' outlines (tinted). */
+function makeRegionDotTexture() {
+  const g = new PIXI.Graphics();
+  g.beginFill(0xffffff, 1).drawCircle(0, 0, REGION_DOT_TEX).endFill();
+  const texture = canvas.app.renderer.generateTexture(g, { resolution: 2 });
+  g.destroy();
+  return texture;
 }
 
 const cellKey = (x, y) => `${Math.floor(x * 2)},${Math.floor(y * 2)}`;
