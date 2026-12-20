@@ -1,6 +1,8 @@
-# Builds the generator for the browser into module/wasm (spacegen.js and
-# spacegen_bg.wasm). Foundry picks the new build up on the next page reload,
-# since modules/swffg-galaxy is a junction to module/.
+# Builds the generator for the browser into module/wasm: spacegen.js,
+# spacegen_bg.wasm (with SIMD, see rust/.cargo/config.toml) and
+# spacegen_nosimd.wasm (the same without, for browsers without SIMD: Safari
+# before 16.4). Foundry picks the new build up on the next page reload, since
+# modules/swffg-galaxy is a junction to module/.
 #
 #   tools/build-wasm.ps1
 #
@@ -26,6 +28,24 @@ try {
     Invoke-Step 'JavaScript bindings' {
         wasm-bindgen (Join-Path $targetDir 'wasm32-unknown-unknown/release/spacegen_wasm.wasm') --target web --no-typescript --out-dir $staging --out-name spacegen
     }
+    # Without SIMD, in a target folder of its own (other flags).
+    $plainDir = Join-Path $targetDir 'nosimd'
+    $plainStaging = Join-Path $targetDir 'pkg-staging-nosimd'
+    $savedFlags = $env:RUSTFLAGS
+    $env:RUSTFLAGS = '-C target-feature=-simd128'
+    try {
+        Invoke-Step 'WebAssembly build without SIMD' { cargo build -p spacegen-wasm --release --target wasm32-unknown-unknown --target-dir $plainDir }
+    } finally {
+        $env:RUSTFLAGS = $savedFlags
+    }
+    Invoke-Step 'JavaScript bindings without SIMD' {
+        wasm-bindgen (Join-Path $plainDir 'wasm32-unknown-unknown/release/spacegen_wasm.wasm') --target web --no-typescript --out-dir $plainStaging --out-name spacegen
+    }
+    # Both load through the same spacegen.js.
+    if ((Get-FileHash (Join-Path $staging 'spacegen.js')).Hash -ne (Get-FileHash (Join-Path $plainStaging 'spacegen.js')).Hash) {
+        throw 'the builds with and without SIMD have different JavaScript bindings'
+    }
+    Copy-Item (Join-Path $plainStaging 'spacegen_bg.wasm') (Join-Path $staging 'spacegen_nosimd.wasm') -Force
 } finally {
     Pop-Location
 }
@@ -39,5 +59,7 @@ foreach ($file in Get-ChildItem -File $staging) {
         Write-Host "    updated module/wasm/$($file.Name)"
     }
 }
-$wasm = Get-Item (Join-Path $out 'spacegen_bg.wasm')
-Write-Host ("    module/wasm/spacegen_bg.wasm  {0:N0} KB" -f ($wasm.Length / 1KB))
+foreach ($name in 'spacegen_bg.wasm', 'spacegen_nosimd.wasm') {
+    $wasm = Get-Item (Join-Path $out $name)
+    Write-Host ("    module/wasm/{0}  {1:N0} KB" -f $name, ($wasm.Length / 1KB))
+}

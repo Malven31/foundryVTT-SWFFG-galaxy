@@ -9,18 +9,35 @@ import { NativeRenderer, WorkerRenderer } from './renderers.js';
 import { kindLabel } from './dom.js';
 
 const WASM_URL = new URL('../wasm/spacegen_bg.wasm', import.meta.url);
+// The same generator without SIMD, for browsers without it (Safari before 16.4).
+const WASM_NOSIMD_URL = new URL('../wasm/spacegen_nosimd.wasm', import.meta.url);
+
+// A function that splats and counts bits in a v128: valid only with SIMD.
+const SIMD_PROBE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
 
 /** A fresh seed: 52 bits, exact in a JavaScript number. */
 export const newSeed = () => Math.floor(Math.random() * 2 ** 52);
 
-async function compileWasm() {
+async function compileFrom(url) {
   try {
-    return await WebAssembly.compileStreaming(fetch(WASM_URL));
-  } catch {
+    return await WebAssembly.compileStreaming(fetch(url));
+  } catch (e) {
+    if (e instanceof WebAssembly.CompileError) throw e;
     // Servers that send the wrong MIME type for .wasm.
-    const bytes = await (await fetch(WASM_URL)).arrayBuffer();
+    const bytes = await (await fetch(url)).arrayBuffer();
     return WebAssembly.compile(bytes);
   }
+}
+
+async function compileWasm() {
+  if (WebAssembly.validate(SIMD_PROBE)) {
+    try {
+      return await compileFrom(WASM_URL);
+    } catch (e) {
+      if (!(e instanceof WebAssembly.CompileError)) throw e;
+    }
+  }
+  return compileFrom(WASM_NOSIMD_URL);
 }
 
 /** Loads the generator. `native`: try the `spacegen ui` server first. */
@@ -130,6 +147,16 @@ export class Engine {
    */
   galaxySystem(seed, canon) {
     return JSON.parse(core.galaxy_system(seed, str(canon)));
+  }
+
+  /**
+   * The population of galaxy systems `[[seed, canon], ...]`: of each, its
+   * most populated body's or moon's, in its galaxySystem data (0: nobody).
+   * In the workers when there are some.
+   */
+  async galaxyPopulations(jobs) {
+    if (this.renderer.populations) return this.renderer.populations(jobs);
+    return Array.from(core.galaxy_populations(str(jobs)));
   }
 
   /** Other names to find systems by: `{systemName: [names]}` (Nar Shaddaa → Nal Hutta). */

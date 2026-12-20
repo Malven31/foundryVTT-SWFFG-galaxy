@@ -1,0 +1,6 @@
+# The browser build uses WebAssembly SIMD: the generator runs about 7 to 22 %
+# faster, with the same pixels. Safari before 16.4 (Foundry v12 takes 15.4)
+# has no SIMD: tools/build-wasm.ps1 and the release also build without
+# (spacegen_nosimd.wasm), which the module loads there.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

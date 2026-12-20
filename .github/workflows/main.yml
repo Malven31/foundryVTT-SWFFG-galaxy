@@ -34,12 +34,20 @@ jobs:
         with:
           tool: wasm-bindgen@${{ env.WASM_BINDGEN_VERSION }}
 
+      # With SIMD (rust/.cargo/config.toml), and without for browsers without
+      # it (Safari before 16.4): both load through the same spacegen.js.
       - name: Build the generator (WebAssembly)
         working-directory: rust
         run: |
           cargo build -p spacegen-wasm --release --target wasm32-unknown-unknown
           wasm-bindgen target/wasm32-unknown-unknown/release/spacegen_wasm.wasm \
             --target web --no-typescript --out-dir ../module/wasm --out-name spacegen
+          RUSTFLAGS="-C target-feature=-simd128" cargo build -p spacegen-wasm --release \
+            --target wasm32-unknown-unknown --target-dir target/nosimd
+          wasm-bindgen target/nosimd/wasm32-unknown-unknown/release/spacegen_wasm.wasm \
+            --target web --no-typescript --out-dir target/pkg-nosimd --out-name spacegen
+          cmp ../module/wasm/spacegen.js target/pkg-nosimd/spacegen.js
+          cp target/pkg-nosimd/spacegen_bg.wasm ../module/wasm/spacegen_nosimd.wasm
 
       - name: Manifest
         run: |
