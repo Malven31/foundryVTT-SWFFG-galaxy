@@ -9,9 +9,11 @@
 
 use serde::Serialize;
 
-use crate::asteroid::{self, Rock};
+use crate::asteroid::{self, BeltParams, Rock};
 use crate::math::lerp;
+use crate::planet::RingParams;
 use crate::random::equilibrium_temperature;
+use crate::ruin::{self, Ruin};
 use crate::system::{self, Body, Cartography, Layout, SystemConfig, UNITS_PER_HEIGHT};
 
 #[derive(Serialize, Clone, Debug)]
@@ -55,8 +57,15 @@ pub struct SceneBody {
     pub extents: [f32; 2],
     pub sprite_extent: f32,
     pub moons: Vec<SceneMoon>,
-    /// Belts: their rocks, smallest first.
+    /// Belts, and planets spread into a belt: their rocks, smallest first.
     pub rocks: Vec<Rock>,
+    /// A planet spread into a belt: that belt (its rocks are `rocks`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub belt: Option<BeltParams>,
+    /// The debris ring a planet wears for a moon spread around it, which its
+    /// own look does not have.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub debris_ring: Option<RingParams>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -71,8 +80,8 @@ pub struct SceneMoon {
 }
 
 /// Lays out a system.
-pub fn scene(cfg: &SystemConfig) -> Scene {
-    let cfg = &*cfg.adjusted();
+pub fn scene(raw: &SystemConfig) -> Scene {
+    let cfg = &*raw.adjusted();
     let layout = Layout::new(cfg);
     let mut warnings = system::placement_warnings_at(cfg, &layout.xs);
     warnings.extend(system::crowding_warning(cfg, &layout.xs));
@@ -81,8 +90,9 @@ pub fn scene(cfg: &SystemConfig) -> Scene {
     let bodies = cfg
         .bodies
         .iter()
+        .zip(&raw.bodies)
         .enumerate()
-        .map(|(i, body)| {
+        .map(|(i, (body, raw_body))| {
             let x = layout.xs[i];
             let base = SceneBody {
                 kind: "planet",
@@ -95,16 +105,24 @@ pub fn scene(cfg: &SystemConfig) -> Scene {
                 sprite_extent: 0.0,
                 moons: Vec::new(),
                 rocks: Vec::new(),
+                belt: None,
+                debris_ring: None,
             };
             match body {
                 Body::Planet(p) => {
                     let (ex, ey) = p.look.extents();
+                    // A moon spread into a ring sits on that ring, right of the planet.
+                    let ring_edge = p.look.rings.as_ref().map_or(1.6, |r| r.outer) * 0.92;
                     let moons = p
                         .moons
                         .iter()
                         .zip(&layout.moons[i])
                         .map(|(m, &arc)| {
-                            let (mx, my) = layout.moon_center(i, arc);
+                            let (mx, my) = if m.look.ruin == Ruin::Spread {
+                                (x + p.radius * ring_edge, layout.line_y)
+                            } else {
+                                layout.moon_center(i, arc)
+                            };
                             let (ex, ey) = m.look.extents();
                             SceneMoon {
                                 x: mx,
@@ -116,11 +134,18 @@ pub fn scene(cfg: &SystemConfig) -> Scene {
                             }
                         })
                         .collect();
+                    let belt = (p.look.ruin == Ruin::Spread).then(|| ruin::debris_belt(p));
                     SceneBody {
                         radius: p.radius,
                         extents: [ex, ey],
                         sprite_extent: p.look.sprite_extent(),
                         moons,
+                        rocks: belt.as_ref().map(|b| asteroid::belt_rocks(b, &layout.orbit(x))).unwrap_or_default(),
+                        belt,
+                        debris_ring: match raw_body {
+                            Body::Planet(rp) => ruin::debris_ring_for(rp),
+                            Body::Belt(_) => None,
+                        },
                         ..base
                     }
                 }

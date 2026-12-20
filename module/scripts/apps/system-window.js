@@ -55,6 +55,16 @@ const DRAG_PX = 4; // a press that moves farther pans instead of clicking
 
 const windows = new Map();
 
+/** How far a world is destroyed, in order (rust/src/ruin.rs). */
+const RUINS = ['intact', 'scarred', 'shattered', 'fragments', 'field', 'spread'];
+/** Stages where the world is gone (Ruin::is_destroyed). */
+const DESTROYED = new Set(RUINS.slice(2));
+
+/** A destruction stage's name; spread out, a planet becomes a belt and a moon a ring. */
+function ruinLabel(stage, moon) {
+  return t(`Ruins.${stage === 'spread' ? (moon ? 'spread_ring' : 'spread_belt') : stage}`);
+}
+
 /** Opens (or brings forward) the window of system `id`. */
 export function openSystemWindow(id) {
   if (!systems()[id]) return null;
@@ -175,6 +185,7 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     ];
     // The GM's "Known by" panel (redrawn when a body is selected): one listener for all renders.
     this.element.addEventListener('change', (event) => {
+      if (event.target.matches?.('select[data-ruin]')) return this.#setRuin(event.target.value);
       const select = event.target.closest?.('select[data-user-level]');
       const user = select && gmView() ? game.users.get(select.dataset.userLevel) : null;
       if (user) setLevel([user], [this.systemId], Number(select.value));
@@ -692,9 +703,15 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     const body = this.def.config.bodies[i];
     if (!body) return '';
     // The look is flattened into the body: its kind is `body.kind`.
-    const code = body.type === 'belt' ? null : j === null ? body.kind : body.moons?.[j]?.kind;
-    const kind = code ? `<p class="kind">${esc(has(`Kinds.${code}`) ? t(`Kinds.${code}`) : code)}</p>` : '';
-    const head = `<section class="body"><h3>${esc(this.#bodyName(i, j))}</h3>${kind}`;
+    const entry = body.type === 'belt' ? null : j === null ? body : body.moons?.[j];
+    const code = entry?.kind;
+    const stage = entry?.ruin ?? 'intact';
+    // A destroyed world was that kind of world once.
+    let kindName = code && (has(`Kinds.${code}`) ? t(`Kinds.${code}`) : code);
+    if (kindName && DESTROYED.has(stage)) kindName = fmt('Ruins.Formerly', { kind: kindName.toLocaleLowerCase(game.i18n.lang) });
+    const kind = kindName ? `<p class="kind">${esc(kindName)}</p>` : '';
+    const ruin = stage !== 'intact' ? `<p class="ruin">${esc(ruinLabel(stage, j !== null))}</p>` : '';
+    const head = `<section class="body"><h3>${esc(this.#bodyName(i, j))}</h3>${kind}${ruin}${entry && gmView() ? this.#ruinPicker(stage, j !== null) : ''}`;
     const data = this.def.data;
     const bd = j === null ? data?.bodies?.[i] : data?.bodies?.[i]?.moons?.[j];
     if (!detailed || !bd) return `${head}<p class="hint">${esc(t('Window.NoDetails'))}</p></section>`;
@@ -713,6 +730,26 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     if (bd.day) rows.push(row('Day', fmt('Data.Hours', { n: bd.day })));
     if (bd.year) rows.push(row('Year', fmt('Data.Days', { n: bd.year })));
     return `${head}<dl>${rows.join('')}</dl></section>`;
+  }
+
+  /** GM: how far the selected body is destroyed, to change. */
+  #ruinPicker(stage, moon) {
+    const options = RUINS.map((r) => `<option value="${r}" ${r === stage ? 'selected' : ''}>${esc(ruinLabel(r, moon))}</option>`).join('');
+    return `<label class="ruin-picker">${esc(t('Ruins.Label'))} <select data-ruin>${options}</select></label>`;
+  }
+
+  /** GM: sets how far the selected body is destroyed; its data and picture follow. */
+  async #setRuin(stage) {
+    if (this.selected === null || !gmView()) return;
+    const [i, j = null] = this.selected.split('.').map(Number);
+    const page = await ensureFrozen(this.systemId);
+    const config = foundry.utils.deepClone(page?.flags?.[MODULE]?.config);
+    const body = config?.bodies?.[i];
+    const entry = j === null ? body : body?.moons?.[j];
+    if (!entry || body.type === 'belt') return;
+    if (stage === 'intact') delete entry.ruin;
+    else entry.ruin = stage;
+    await saveEditedConfig(this.systemId, config);
   }
 
   /* -------------------------------------------- */

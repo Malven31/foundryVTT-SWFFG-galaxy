@@ -28,6 +28,26 @@ export function drawThumb(canvas, img, fill = 0.42) {
   return true;
 }
 
+/**
+ * How far a planet or moon is destroyed: intact, a blast scar, broken into
+ * chunks, then fragments, a field of rocks, and at last spread out (`spread`:
+ * a belt along the orbit for a planet, a ring around its planet for a moon).
+ */
+function ruinField(spread) {
+  return {
+    t: 'select', p: 'ruin', l: 'Destruction', rand: false,
+    options: [
+      ['intact', 'Intact'],
+      ['scarred', 'Scarred (struck, still whole)'],
+      ['shattered', 'Shattered into chunks'],
+      ['fragments', 'Broken into fragments'],
+      ['field', 'Asteroid field'],
+      ['spread', spread],
+    ],
+    value: (b) => b.ruin ?? 'intact',
+  };
+}
+
 function describe(app, b, i) {
   const sb = app.scene.bodies[i];
   const parts = [];
@@ -483,6 +503,7 @@ export class Inspector {
       section('Planet', f.build([
         { t: 'select', p: 'kind', l: 'Kind', options: kinds, onChange: (k) => app.changeKind(sel, k) },
         { t: 'slider', p: 'radius', l: 'Radius', min: 3, max: 160, step: 0.5, log: true, hardMin: 0.5, rand: [14, 70] },
+        ruinField('Spread into a belt'),
         { t: 'toggle', p: 'label', l: 'Name on map', rand: false },
         { t: 'toggle', p: 'highlight', l: 'Highlight', rand: false },
         { t: 'seed', p: 'seed', l: 'Seed' },
@@ -537,6 +558,7 @@ export class Inspector {
       section('Moon', f.build([
         { t: 'select', p: 'kind', l: 'Kind', options: kinds, onChange: (k) => app.changeKind(sel, k) },
         { t: 'slider', p: 'radius', l: 'Radius', min: 1, max: 60, step: 0.25, log: true, hardMin: 0.5, rand: [6, 30] },
+        ruinField('Spread into a ring around its planet'),
         { t: 'segmented', p: 'side', l: 'Side', options: [['above', 'Above'], ['below', 'Below']] },
         { t: 'optional', p: 'distance', l: 'Distance', min: 5, max: 600, step: 1, rand: [30, 200], help: 'From the planet along its orbital arc (units)', auto: () => Math.round(Math.abs(sm?.arc ?? 60)) },
         { t: 'toggle', p: 'label', l: 'Name on map', rand: false },

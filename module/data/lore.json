@@ -1,5 +1,5 @@
 {
- "about": "What the films, series, books and sourcebooks say of famous worlds, in the Galactic Civil War (about 0-4 ABY): facts from Wookieepedia (canon first, then Legends) and the FFG sourcebooks it cites. By system ID; each value replaces the generated one (rust/src/canon.rs, Lore). population: order of magnitude of the number of inhabitants (0 none, 3 thousands, 6 millions, 9 billions, 12 a trillion or more). moons: famous moons by name.",
+ "about": "What the films, series, books and sourcebooks say of famous worlds, in the Galactic Civil War (about 0-4 ABY): facts from Wookieepedia (canon first, then Legends) and the FFG sourcebooks it cites. By system ID; each value replaces the generated one (rust/src/canon.rs, Lore). population: order of magnitude of the number of inhabitants (0 none, 3 thousands, 6 millions, 9 billions, 12 a trillion or more), before any destruction. ruin: how far the world was destroyed (rust/src/ruin.rs). moons: famous moons by name.",
  "systems": {
   "aargau": {
    "population": 9,
@@ -77,6 +77,7 @@
    "atmosphere": "breathable",
    "gravity": "standard",
    "faction": "empire",
+   "ruin": "field",
    "terrain": [
     "forests",
     "mountains",
@@ -96,16 +97,14 @@
    "atmosphere": "breathable",
    "gravity": "standard",
    "faction": "empire",
+   "ruin": "spread",
    "terrain": [
     "plains",
     "forests",
     "mountains",
     "cityscape"
    ],
-   "features": [
-    "imperial_garrison"
-   ],
-   "imperial": 3,
+   "imperial": 1,
    "day": 26,
    "year": 352
   },
@@ -1249,7 +1248,7 @@
     "oceans",
     "crystal_fields"
    ],
-   "imperial": 2,
+   "imperial": 1,
    "kind": "ocean",
    "moons": {
     "Jedha": {
@@ -1269,7 +1268,8 @@
      ],
      "features": [
       "ancient_ruins"
-     ]
+     ],
+     "ruin": "scarred"
     }
    }
   },
@@ -2037,7 +2037,8 @@
     "research_station"
    ],
    "imperial": 2,
-   "year": 287
+   "year": 287,
+   "ruin": "scarred"
   },
   "shili": {
    "population": 10,

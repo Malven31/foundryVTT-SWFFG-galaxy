@@ -173,7 +173,22 @@ export class MapView extends EventTarget {
         items.push({ type: 'belt', i, sb, entry: b, libKey, box: [x0, y0, x1, y1], sel: { type: 'body', index: i } });
         return;
       }
-      const look = lookOf(b);
+      // A planet spread into a belt: its rocks, drawn like a belt's.
+      if (sb.belt) {
+        const box = sb.rocks.reduce(
+          ([x0, y0, x1, y1], r) => [Math.min(x0, r.x), Math.min(y0, r.y), Math.max(x1, r.x), Math.max(y1, r.y)],
+          [sb.x, sb.y, sb.x, sb.y],
+        );
+        const libKey = JSON.stringify([sb.belt.seed, sb.belt.variants, sb.belt.asteroid, sb.belt.phase]) + lightKey;
+        items.push({ type: 'belt', i, sb, entry: sb.belt, libKey, box, sel: { type: 'body', index: i } });
+      }
+      // A moon spread around it shows as a debris ring, opened enough to be
+      // seen (as the generator draws it).
+      const own = lookOf(b);
+      const tilt = own.inclination ?? 8;
+      const look = sb.debris_ring
+        ? { ...own, rings: sb.debris_ring, inclination: Math.abs(tilt) < 16 ? (tilt < 0 ? -16 : 16) : tilt }
+        : own;
       items.push({
         type: 'planet', i, sb, entry: b, look,
         key: JSON.stringify(look) + lightKey + adjustKey,

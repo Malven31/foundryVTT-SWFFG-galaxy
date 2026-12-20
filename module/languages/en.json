@@ -453,7 +453,8 @@
         "reefs": "reefs",
         "glassed_wastes": "glassed wastes",
         "gas": "gas layers",
-        "asteroids": "asteroids"
+        "asteroids": "asteroids",
+        "planet_fragments": "planetary fragments"
       },
       "Atmosphere": {
         "breathable": "Breathable",
@@ -517,10 +518,23 @@
         "ancient_ruins": "ancient ruins",
         "natural_wonder": "natural wonder",
         "research_station": "research station",
-        "abandoned_outpost": "abandoned outpost"
+        "abandoned_outpost": "abandoned outpost",
+        "devastation": "devastated zone",
+        "world_remnants": "remains of a destroyed world"
       },
       "HoursUnit": "hours",
       "DaysUnit": "local days"
+    },
+    "Ruins": {
+      "Label": "State",
+      "Formerly": "Formerly: {kind}",
+      "intact": "Intact",
+      "scarred": "Struck, still whole",
+      "shattered": "Shattered into chunks",
+      "fragments": "Broken into fragments",
+      "field": "Asteroid field",
+      "spread_belt": "Spread into an asteroid belt",
+      "spread_ring": "Spread into a ring around its planet"
     },
     "Kinds": {
       "terran": "Temperate world",

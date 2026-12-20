@@ -14,6 +14,7 @@ use crate::canon::{self, Canon, Lore};
 use crate::planet::PlanetParams;
 use crate::presets::PlanetKind;
 use crate::rng::{derive_seed, Rng};
+use crate::ruin::Ruin;
 use crate::scene::orbit_temperatures;
 use crate::system::{Body, PlanetEntry, SystemConfig};
 
@@ -122,6 +123,16 @@ pub fn game_data(cfg: &SystemConfig, canon: &Canon, seed: u64) -> SystemData {
             (None, Body::Belt(_)) => belt(&mut rng, cap),
         })
         .collect();
+    // Destruction last: the neighbors keep the people they had beside the
+    // world before it was struck.
+    for (body, d) in cfg.bodies.iter().zip(&mut bodies) {
+        if let Body::Planet(p) = body {
+            wreck(d, p.look.ruin);
+            for (m, md) in p.moons.iter().zip(&mut d.moons) {
+                wreck(md, m.look.ruin);
+            }
+        }
+    }
 
     let all = || bodies.iter().flat_map(|b| std::iter::once(b).chain(&b.moons));
     let max_pop = all().filter_map(|b| b.population).max().unwrap_or(0);
@@ -153,10 +164,12 @@ pub fn game_data(cfg: &SystemConfig, canon: &Canon, seed: u64) -> SystemData {
     if let (Some(h), Some(lore)) = (home, lore)
         && let Body::Planet(p) = &cfg.bodies[h]
     {
-        lore_politics(&mut bodies[h], lore);
+        if !p.look.ruin.is_destroyed() {
+            lore_politics(&mut bodies[h], lore, p.look.ruin);
+        }
         for (m, md) in p.moons.iter().zip(&mut bodies[h].moons) {
-            if let Some(ml) = lore.moons.get(&m.name) {
-                lore_politics(md, ml);
+            if let Some(ml) = lore.moons.get(&m.name).filter(|_| !m.look.ruin.is_destroyed()) {
+                lore_politics(md, ml, m.look.ruin);
             }
         }
     }
@@ -238,8 +251,9 @@ fn lore_nature(rng: &mut Rng, d: &mut BodyData, lore: &Lore, region: &str) {
     }
 }
 
-/// The lore's government, spaceport and sights of a world.
-fn lore_politics(d: &mut BodyData, lore: &Lore) {
+/// The lore's government, spaceport and sights of a world. A struck world
+/// keeps its devastated zone first.
+fn lore_politics(d: &mut BodyData, lore: &Lore, ruin: Ruin) {
     if lore.government.is_some() {
         d.government.clone_from(&lore.government);
     }
@@ -248,7 +262,17 @@ fn lore_politics(d: &mut BodyData, lore: &Lore) {
     }
     if let Some(f) = &lore.features {
         d.features.clone_from(f);
+        if ruin == Ruin::Scarred {
+            devastate(d);
+        }
     }
+}
+
+/// Puts the devastated zone first among a struck world's sights (three at most).
+fn devastate(d: &mut BodyData) {
+    d.features.retain(|f| f != "devastation");
+    d.features.insert(0, "devastation".into());
+    d.features.truncate(3);
 }
 
 /// A planet and its moons. `home`: the canon of the system for its main
@@ -382,6 +406,44 @@ fn belt(rng: &mut Rng, cap: u8) -> BodyData {
         resources: list(&resources),
         features,
         ..BodyData::default()
+    }
+}
+
+/// What a blast leaves of a world's data ([`Ruin`]). A scarred world keeps
+/// a hundredth of its people around a devastated zone; a broken one is an
+/// airless remnant where nobody lives, its ores laid bare. Its moons stay as
+/// they are.
+fn wreck(d: &mut BodyData, ruin: Ruin) {
+    match ruin {
+        Ruin::Intact => {}
+        Ruin::Scarred => {
+            let before = d.population.unwrap_or(0);
+            let after = before.saturating_sub(2);
+            if before > 0 && after == 0 {
+                d.species = s("none");
+            }
+            d.population = Some(after);
+            if !d.terrain.iter().any(|t| t == "glassed_wastes") {
+                d.terrain.push("glassed_wastes".into());
+            }
+            devastate(d);
+        }
+        _ => {
+            let fragments = matches!(ruin, Ruin::Shattered | Ruin::Fragments);
+            *d = BodyData {
+                climate: s("airless"),
+                terrain: list(if fragments { &["planet_fragments"] } else { &["asteroids"] }),
+                atmosphere: s("none"),
+                gravity: s(if ruin == Ruin::Shattered { "light" } else { "none" }),
+                population: Some(0),
+                species: s("none"),
+                resources: list(&["ores", "rare_metals"]),
+                features: vec!["world_remnants".into()],
+                famous: d.famous,
+                moons: std::mem::take(&mut d.moons),
+                ..BodyData::default()
+            };
+        }
     }
 }
 
@@ -758,6 +820,45 @@ mod tests {
         }
         for order in 3..=9 {
             assert!(orders[order] >= 15, "order {order}: {} main worlds of 600 ({orders:?})", orders[order]);
+        }
+    }
+
+    #[test]
+    fn the_lore_destroys_worlds() {
+        // Alderaan: an asteroid field where nobody lives, whatever it held.
+        let alderaan = Lore { ruin: Some(Ruin::Field), population: Some(9), species: Some("humans".into()), ..Lore::default() };
+        // Jedha: the moon struck but whole, its sights led by the blast.
+        let struck = Lore { population: Some(7), features: Some(vec!["ancient_ruins".into(), "smugglers_den".into(), "rebel_cell".into()]), ruin: Some(Ruin::Scarred), ..Lore::default() };
+        let jedha = Lore { moons: [("Jedha".to_string(), struck)].into(), ..Lore::default() };
+        for seed in 0..20 {
+            let c = Canon { lore: Some(alderaan.clone()), ..canon("Alderaan", "core") };
+            let cfg = system_config(seed, &c);
+            let d = game_data(&cfg, &c, seed);
+            let h = d.home.unwrap();
+            assert!(matches!(&cfg.bodies[h], Body::Planet(p) if p.look.ruin == Ruin::Field));
+            let home = &d.bodies[h];
+            assert_eq!((home.population, home.species.as_deref(), home.government.as_deref()), (Some(0), Some("none"), Some("none")));
+            assert_eq!(home.terrain, vec!["asteroids"]);
+            assert_eq!(home.features[0], "world_remnants");
+
+            let c = Canon { lore: Some(jedha.clone()), ..canon("Jedha", "mid") };
+            let cfg = system_config(seed, &c);
+            let d = game_data(&cfg, &c, seed);
+            let (i, j) = cfg
+                .bodies
+                .iter()
+                .enumerate()
+                .find_map(|(i, b)| match b {
+                    Body::Planet(p) => p.moons.iter().position(|m| m.name == "Jedha").map(|j| (i, j)),
+                    Body::Belt(_) => None,
+                })
+                .expect("Jedha is a moon");
+            let Body::Planet(p) = &cfg.bodies[i] else { unreachable!() };
+            assert_eq!(p.moons[j].look.ruin, Ruin::Scarred);
+            let moon = &d.bodies[i].moons[j];
+            assert_eq!(moon.population, Some(5), "a hundredth of its people left");
+            assert_eq!(moon.features, vec!["devastation", "ancient_ruins", "smugglers_den"]);
+            assert!(moon.terrain.iter().any(|t| t == "glassed_wastes"));
         }
     }
 

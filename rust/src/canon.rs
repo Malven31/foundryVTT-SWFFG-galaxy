@@ -15,6 +15,7 @@
 //!   number from it outward (Yavin 4, the fourth moon of Yavin), except
 //!   famous moons with names of their own ([`FAMOUS_MOONS`]: Nar Shaddaa);
 //! - a second sun is drawn up and to the right of the first;
+//! - a world the lore says was destroyed is drawn so ([`Lore::ruin`]);
 //! - the game data follows ([`gamedata`]).
 
 use std::collections::HashSet;
@@ -26,6 +27,7 @@ use crate::names;
 use crate::presets::PlanetKind;
 use crate::random::{self, FROST_LINE};
 use crate::rng::{derive_seed, Rng};
+use crate::ruin::Ruin;
 use crate::sun::SunParams;
 use crate::system::{BeltEntry, Body, MoonEntry, Spacing, SystemConfig, UNITS_PER_HEIGHT};
 
@@ -157,6 +159,8 @@ pub struct Lore {
     /// The system's controlling power and Imperial presence.
     pub faction: Option<String>,
     pub imperial: Option<u8>,
+    /// How far the world has been destroyed (Alderaan, Jedha).
+    pub ruin: Option<Ruin>,
     /// The lore of the main world's moons, by name (Nar Shaddaa, Yavin 4).
     pub moons: std::collections::BTreeMap<String, Lore>,
 }
@@ -257,9 +261,20 @@ pub fn system_config(seed: u64, canon: &Canon) -> SystemConfig {
     let planets = rng.range_usize(4, 8).max(slot.unwrap_or(0));
     let main_belt = rng.chance(0.65);
     let outer_belt = rng.chance(0.25);
+    // About one system in seven is nearly empty: never a famous one (the lore
+    // often names its other worlds), nor one whose main world's known orbit
+    // lies farther out.
+    let empty = random::sparse(seed).filter(|&(n, _)| canon.lore.is_none() && slot.is_none_or(|s| s <= n));
+    let (planets, main_belt, outer_belt) = empty.map_or((planets, main_belt, outer_belt), |(n, outer)| (n, false, outer));
     let slots = planets + main_belt as usize + outer_belt as usize;
-    let mut distances = random::orbit_distances(&mut rng, slots, luminosity);
-    random::settle_temperate_orbit(&mut rng, &mut distances, luminosity);
+    // A nearly empty system keeps its orbits where they fall (see random_system).
+    let distances = if empty.is_some() {
+        random::sparse_distances(&mut rng, slots, luminosity)
+    } else {
+        let mut d = random::orbit_distances(&mut rng, slots, luminosity);
+        random::settle_temperate_orbit(&mut rng, &mut d, luminosity);
+        d
+    };
     let temps: Vec<f32> = distances.iter().map(|&d| random::equilibrium_temperature(luminosity, d)).collect();
     let outer_slot = outer_belt.then_some(slots - 1);
     // The orbit closest to the frost line, never the first or last planet's.
@@ -314,6 +329,10 @@ pub fn system_config(seed: u64, canon: &Canon) -> SystemConfig {
         && let Body::Planet(p) = &mut cfg.bodies[i]
     {
         p.name = main_planet(&name).to_string();
+        let lore = canon.lore.as_ref();
+        if let Some(r) = lore.and_then(|l| l.ruin) {
+            p.look.ruin = r;
+        }
         let (kind, radius) = (p.look.kind, p.radius);
         if let Some(n) = canon.moons {
             p.moons = (0..n.min(MAX_HOME_MOONS)).map(|_| random::random_moon(&mut rng, kind, radius, temps[i])).collect();
@@ -337,6 +356,9 @@ pub fn system_config(seed: u64, canon: &Canon) -> SystemConfig {
                 moon.look.lights = random::settle(&mut rng, f.kind, coverage);
             }
             moon.name = f.name.to_string();
+            if let Some(r) = lore.and_then(|l| l.moons.get(f.name)?.ruin) {
+                moon.look.ruin = r;
+            }
             p.moons[k] = moon;
         }
         // The world the system is named after is most likely its home.
@@ -542,6 +564,28 @@ mod tests {
         assert_eq!(lore_kind("hoth"), Some(PlanetKind::Snowball));
         assert_eq!(lore_kind("Jakku"), Some(PlanetKind::Dune));
         assert_eq!(lore_kind("Nowhere"), None);
+    }
+
+    #[test]
+    fn about_one_system_in_seven_is_nearly_empty() {
+        let n = 2000;
+        let mut empty = 0;
+        for seed in 0..n {
+            let cfg = system_config(seed, &canon("Ord Mantell"));
+            let bodies = cfg.bodies.len();
+            if bodies <= 2 {
+                empty += 1;
+                // Still a world bearing the system's name.
+                home(&cfg, "Ord Mantell");
+            } else {
+                assert!(bodies >= 4, "seed {seed}: {bodies} bodies");
+            }
+        }
+        let share = empty as f32 / n as f32;
+        assert!((0.11..0.18).contains(&share), "{share}");
+        // Famous systems keep their crowd.
+        let lore = Canon { lore: Some(Lore::default()), ..canon("Tatooine") };
+        assert!((0..300).all(|seed| system_config(seed, &lore).bodies.len() >= 4));
     }
 
     #[test]

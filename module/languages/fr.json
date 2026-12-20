@@ -453,7 +453,8 @@
         "reefs": "récifs",
         "glassed_wastes": "terres vitrifiées",
         "gas": "couches de gaz",
-        "asteroids": "astéroïdes"
+        "asteroids": "astéroïdes",
+        "planet_fragments": "fragments planétaires"
       },
       "Atmosphere": {
         "breathable": "Respirable",
@@ -517,10 +518,23 @@
         "ancient_ruins": "ruines anciennes",
         "natural_wonder": "merveille naturelle",
         "research_station": "station de recherche",
-        "abandoned_outpost": "avant-poste abandonné"
+        "abandoned_outpost": "avant-poste abandonné",
+        "devastation": "zone dévastée",
+        "world_remnants": "vestiges d'un monde détruit"
       },
       "HoursUnit": "heures",
       "DaysUnit": "jours locaux"
+    },
+    "Ruins": {
+      "Label": "État",
+      "Formerly": "Autrefois : {kind}",
+      "intact": "Intact",
+      "scarred": "Frappé, encore entier",
+      "shattered": "Fracturé en gros blocs",
+      "fragments": "Éclaté en fragments",
+      "field": "Champ d'astéroïdes",
+      "spread_belt": "Dispersé en ceinture d'astéroïdes",
+      "spread_ring": "Dispersé en anneau autour de sa planète"
     },
     "Kinds": {
       "terran": "Monde tempéré",

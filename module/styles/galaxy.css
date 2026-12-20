@@ -442,6 +442,26 @@
   color: #ffd98a;
 }
 
+/* How far the body is destroyed, under its kind. */
+.swffg-galaxy-system .swffg-sys-info .ruin {
+  margin: -4px 0 8px;
+  color: #ff9a6a;
+  font-style: italic;
+}
+
+.swffg-galaxy-system .swffg-sys-info .ruin-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 0.9em;
+}
+
+.swffg-galaxy-system .swffg-sys-info .ruin-picker select {
+  flex: 1;
+  min-width: 0;
+}
+
 .swffg-galaxy-system .swffg-sys-info .hint {
   margin: 6px 0;
   color: #b9c6da;

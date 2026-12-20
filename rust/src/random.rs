@@ -275,9 +275,18 @@ pub fn random_system(seed: u64) -> SystemConfig {
     let planets = rng.range_usize(4, 8);
     let main_belt = rng.chance(0.65);
     let outer_belt = rng.chance(0.25);
+    let empty = sparse(seed);
+    let (planets, main_belt, outer_belt) = empty.map_or((planets, main_belt, outer_belt), |(n, outer)| (n, false, outer));
     let slots = planets + main_belt as usize + outer_belt as usize;
-    let mut distances = orbit_distances(&mut rng, slots, luminosity);
-    settle_temperate_orbit(&mut rng, &mut distances, luminosity);
+    // A nearly empty system keeps its orbits where they fall: often a lone
+    // rock or giant, not always a temperate world.
+    let distances = if empty.is_some() {
+        sparse_distances(&mut rng, slots, luminosity)
+    } else {
+        let mut d = orbit_distances(&mut rng, slots, luminosity);
+        settle_temperate_orbit(&mut rng, &mut d, luminosity);
+        d
+    };
     let temps: Vec<f32> = distances.iter().map(|&d| equilibrium_temperature(luminosity, d)).collect();
     let outer_slot = outer_belt.then_some(slots - 1);
     // The orbit closest to the frost line, never the first or last planet's.
@@ -507,14 +516,39 @@ pub(crate) fn namesake(bodies: &[Body]) -> Option<usize> {
             Body::Belt(_) => None,
         })
     };
+    let largest = |giants: bool| planets().filter(|(_, p)| giants || !p.look.kind.is_giant()).max_by(|a, b| a.1.radius.total_cmp(&b.1.radius));
     planets()
         .find(|(_, p)| p.look.kind.is_habitable())
-        .or_else(|| {
-            planets()
-                .filter(|(_, p)| !p.look.kind.is_giant())
-                .max_by(|a, b| a.1.radius.total_cmp(&b.1.radius))
-        })
+        .or_else(|| largest(false))
+        // A lone giant still bears the system's name.
+        .or_else(|| largest(true))
         .map(|(i, _)| i)
+}
+
+/// About one system in seven is nearly empty: `Some((planets, outer belt))`,
+/// one or two bodies in all. Drawn from a seed of its own, so that the other
+/// systems stay as they were.
+pub(crate) fn sparse(seed: u64) -> Option<(usize, bool)> {
+    let mut rng = Rng::new(crate::rng::derive_seed(seed, 0x5a7e_0e11));
+    if !rng.chance(1.0 / 7.0) {
+        return None;
+    }
+    let planets = rng.range_usize(1, 2);
+    Some((planets, planets == 1 && rng.chance(0.35)))
+}
+
+/// Orbits of a nearly empty system: anywhere from close in to far out, apart
+/// from each other (a lone planet is not always the hot innermost one).
+pub(crate) fn sparse_distances(rng: &mut Rng, n: usize, luminosity: f32) -> Vec<f32> {
+    let habitable = luminosity.max(1e-4).sqrt();
+    let mut d = habitable * rng.range(0.25f32.ln(), 5.0f32.ln()).exp();
+    (0..n)
+        .map(|_| {
+            let here = d;
+            d *= rng.range(2.0, 6.0);
+            here
+        })
+        .collect()
 }
 
 /// Share of the placement span the bodies may cover; the rest is empty space.

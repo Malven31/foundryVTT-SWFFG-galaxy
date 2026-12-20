@@ -52,7 +52,16 @@ A Foundry VTT module for the Star Wars FFG system: one galaxy scene where the GM
 - Imperial presence (0 none, 1 light, 2 moderate, 3 heavy): region base (Core Worlds, Colonies and Deep Core 2; Inner Rim, Expansion Region, Mid Rim and Outer Rim 1; Hutt Space, Wild Space, Unknown Regions 0), +1 on a major route, +1 for billions of people, a worked valuable resource or a shipyard, −1 when there is little worth holding, then a seeded roll from the ID (−1 30 %, 0 45 %, +1 25 %). Off the major routes, a system of fewer than millions with nothing worth holding is left alone half the time. Asterisk systems and Hutt Space capped at light. Clamped 0–3; GM can override. The kind of presence (garrison, customs, ISB, patrol) may come later from the same roll.
 - Lore of famous worlds (`module/data/lore.json`, by system ID): population, species, government, spaceport, climate, terrain, atmosphere, resources, points of interest, faction, Imperial presence, kind, gravity, day and year, and the same for famous moons by name. Gathered from Wookieepedia (canon first, then Legends) and the FFG sourcebooks it cites, as of the Galactic Civil War; facts only. Each value replaces the generated one; SWGalacticMap's gravity, day and year come first. A world the lore empties or settles gets its people anew unless the lore names them.
   - 121 systems in the first version (2026-12-20): the common-knowledge worlds, species homeworlds and the famous list. Where Wookieepedia was out of reach, figures come from mirrors and other wikis (Jedipedia, the HoloNet encyclopedia); a range gives its lower bound, "fewer than N" just below N. Spaceport grades are judgements from what the articles say (no source grades them).
-  - Era: the Galactic Civil War, about 0–4 ABY, the state just after the Battle of Yavin where the sources date it. Alderaan and Anaxes (canon: destroyed) are kept as whole worlds until the generator can draw a world reduced to debris.
+  - Era: the Galactic Civil War, about 0–4 ABY, the state just after the Battle of Yavin where the sources date it. Populations are given before any destruction; the lore's `ruin` says how far a world was destroyed: Alderaan an asteroid field, Anaxes spread into a belt, the moon Jedha and Scarif struck by the Death Star (Jedha's Imperial presence drops to light).
+- Nearly empty systems: about one system in seven (`random::sparse`, from the seed) has only one or two planets, on wide orbits, sometimes with an outer belt and no main belt. Systems with lore are never emptied.
+- Destruction (`rust/src/ruin.rs`, field `ruin` of a planet's or moon's look; any body, set by the lore or by the GM):
+  - Intact.
+  - Scarred: struck, still whole (a Death Star shot that did not go through: Jedha, Scarif). A glowing wound faces the viewer, with fissures and ash. A hundredth of the people are left; glassed wastes and a "devastated zone" are added.
+  - Shattered: 7 to 10 large chunks drifting apart, still in the world's rough shape, its molten heart glowing between them.
+  - Fragments: 22 to 30 smaller pieces, spread further, cooling.
+  - Field: a cluster of rocks where the world was.
+  - Spread: the field has spread along the orbit. A planet becomes an asteroid belt; a moon becomes a debris ring around its planet.
+  - From Shattered on, nobody lives there: airless, no gravity (light while still in chunks), planetary fragments or asteroids, ores and rare metals, "remains of a destroyed world". The debris takes the world's land colors, never darker than bare rock. The moons of a destroyed planet stay.
 
 ## Storage (trusted table)
 
@@ -99,6 +108,8 @@ Foundry sends world documents to every client; hidden data is hidden in the inte
 ## System window
 
 - Clicking a known system opens a window: the system picture, clickable bodies, game data, markers, and the ships present (players only see tokens they may see).
+  - The picture is fitted and centered in its view every time the window opens (a picture that fails to load is drawn again). The wheel zooms toward the cursor, a drag pans, a double-click or the corner button fits it again. Clicking the selected body again, or empty space, deselects it: the panel keeps the system's data.
+  - Hovering a hyperspace route on the galaxy map shows its name and ends.
   - Located: the system's place only. Charted: the picture (2088 × 1440, half the editor's size) and every body, unnamed except the main world, with its planet kind. Detailed: all names, the game data of each body and the system's faction and Imperial presence. The GM sees everything and whether the system is saved yet.
   - Pictures are saved by the active GM's client when a system is frozen; before that, each client draws it live.
   - While a picture is drawn, it comes in stages, swapped in place: 1/8, 1/4 and 1/2 of its size first (ahead in the render queue), then the full picture; "Refining…" shows until then. Seen from afar, the first stage is enough; it shows in about 0.4 s, the full picture in about 4.5 s.
@@ -113,6 +124,7 @@ Foundry sends world documents to every client; hidden data is hidden in the inte
 - Fine-tuning, from the system window's header (GM; a system not saved yet is saved first):
   - "Edit" opens the generator editor on the frozen settings; "Save to the galaxy" (File menu, Ctrl+S) writes them back and redraws the picture. The game data follows: a body that keeps its type and name keeps its data, and the system keeps its faction and Imperial presence.
   - "Data": a form for the system's faction, Imperial presence and GM notes, and the selected body's data.
+  - "State", in the selected body's panel: its destruction stage (also in the editor, "Destruction"). A body whose stage changes takes the data of its new stage; its moons keep theirs. Players read the stage under the body's kind ("Formerly: crystal world").
   - "Lore": the page's text, in Foundry's page editor.
 
 ## Markers

@@ -25,6 +25,7 @@ use crate::math::{lerp, OrbitArc};
 use crate::nebula::{self, NebulaParams};
 use crate::par::*;
 use crate::planet::{self, Lighting, PlanetParams, RenderedBody};
+use crate::ruin::{self, Ruin};
 use crate::starfield::{self, StarfieldParams};
 use crate::sun::{self, SunParams};
 use crate::text::TextRenderer;
@@ -441,6 +442,8 @@ impl Body {
     /// Visible half-width along the orbit line (units), for layout.
     pub fn half_width(&self) -> f32 {
         match self {
+            // A world spread into a belt is as wide as that belt.
+            Body::Planet(p) if p.look.ruin == Ruin::Spread => ruin::debris_belt(p).half_width(),
             Body::Planet(p) => p.radius * p.look.extents().0,
             Body::Belt(b) => b.belt.half_width(),
         }
@@ -536,17 +539,26 @@ fn positive(v: f32) -> bool {
 }
 
 impl SystemConfig {
-    /// The config as drawn: with [`Adjust`] applied to every planet and moon.
-    /// Borrows when there is nothing to adjust.
+    /// The config as drawn: with [`Adjust`] applied to every planet and moon,
+    /// and the debris ring of a moon spread around its planet
+    /// ([`ruin::debris_ring_for`]). Borrows when there is nothing to change.
     pub fn adjusted(&self) -> Cow<'_, SystemConfig> {
         let a = &self.adjust;
-        if a.is_identity() {
+        let debris = self.bodies.iter().any(|b| matches!(b, Body::Planet(p) if ruin::debris_ring_for(p).is_some()));
+        if a.is_identity() && !debris {
             return Cow::Borrowed(self);
         }
         let mut cfg = self.clone();
         cfg.adjust = Adjust::IDENTITY;
         for body in &mut cfg.bodies {
             if let Body::Planet(p) = body {
+                if let Some(ring) = ruin::debris_ring_for(p) {
+                    p.look.rings = Some(ring);
+                    // Opened enough to be seen.
+                    if p.look.inclination.abs() < 16.0 {
+                        p.look.inclination = 16.0f32.copysign(p.look.inclination);
+                    }
+                }
                 p.radius *= a.planet_size.max(0.01);
                 a.apply(&mut p.look);
                 for m in &mut p.moons {
@@ -711,6 +723,10 @@ pub(crate) fn moon_offsets(p: &PlanetEntry, spacing: f32) -> Vec<f32> {
     p.moons
         .iter()
         .map(|m| {
+            // A moon spread into a ring is around its planet: it takes no place.
+            if m.look.ruin == Ruin::Spread {
+                return 0.0;
+            }
             let edge = match m.side {
                 Side::Below => &mut edge_below,
                 Side::Above => &mut edge_above,
@@ -959,9 +975,13 @@ fn finish_at(
     let u = layout.units;
     draw_cartography(canvas, cfg, layout, &cartography(cfg, layout));
     for (i, body) in cfg.bodies.iter().enumerate() {
-        if let Body::Belt(b) = body {
-            asteroid::render_belt(canvas, &b.belt, &layout.orbit(layout.xs[i]), u, &cfg.lighting);
-        }
+        let belt = match body {
+            Body::Belt(b) => Cow::Borrowed(&b.belt),
+            // A world spread along its orbit.
+            Body::Planet(p) if p.look.ruin == Ruin::Spread => Cow::Owned(ruin::debris_belt(p)),
+            Body::Planet(_) => continue,
+        };
+        asteroid::render_belt(canvas, &belt, &layout.orbit(layout.xs[i]), u, &cfg.lighting);
     }
     sw.lap("orbits + belts");
 
@@ -1173,7 +1193,7 @@ fn moon_lines(cfg: &SystemConfig, layout: &Layout) -> Vec<Vec<[f32; 2]>> {
                 .moons
                 .iter()
                 .zip(&layout.moons[i])
-                .filter(|(m, _)| m.side == side)
+                .filter(|(m, _)| m.side == side && m.look.ruin != Ruin::Spread)
                 .map(|(m, &s)| (s, m.radius * m.look.extents().1))
                 .collect();
             chain.sort_by(|a, b| a.0.abs().total_cmp(&b.0.abs()));
@@ -1242,6 +1262,9 @@ fn keepouts(cfg: &SystemConfig, layout: &Layout) -> Vec<Keepout> {
         });
         let (mut s0, mut s1) = (0.0f32, 0.0f32);
         for (moon, &s) in p.moons.iter().zip(&layout.moons[i]) {
+            if moon.look.ruin == Ruin::Spread {
+                continue;
+            }
             let (ex, ey) = moon.look.extents();
             let r = moon.radius * ex.max(ey) + m;
             let (mx, my) = layout.moon_center(i, s);
@@ -1351,7 +1374,7 @@ fn draw_text(canvas: &mut Canvas, cfg: &SystemConfig, layout: &Layout, text: &mu
             }
         }
         for (m, &s) in p.moons.iter().zip(&layout.moons[i]) {
-            if m.label && !m.name.is_empty() {
+            if m.label && !m.name.is_empty() && m.look.ruin != Ruin::Spread {
                 let (mx, my) = layout.moon_center(i, s);
                 let lx = (mx + m.radius + 10.0) * u;
                 text.draw(canvas, &m.name, lx, my * u + size * 0.28, size * 0.75, t.tracking, t.color);

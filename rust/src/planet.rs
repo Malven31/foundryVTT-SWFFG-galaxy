@@ -15,6 +15,7 @@ use crate::math::{lerp, smoothstep, Mat3, Vec3};
 use crate::noise::Noise;
 use crate::presets::PlanetKind;
 use crate::rng::{derive_seed, Rng};
+use crate::ruin::{self, Ruin, Scar};
 use crate::texture::{self, PlanetTexture};
 
 /// How bodies are lit. Shared by planets, moons and asteroids.
@@ -94,6 +95,9 @@ pub struct PlanetParams {
     pub lights: LightsParams,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rings: Option<RingParams>,
+    /// How far the world has been destroyed (see [`ruin`]).
+    #[serde(skip_serializing_if = "Ruin::is_intact")]
+    pub ruin: Ruin,
 }
 
 /// City lights, glowing on the night side (and by day with `day`). Cities
@@ -539,6 +543,7 @@ impl PlanetParams {
             atmosphere: AtmosphereParams::default(),
             lights: LightsParams::default(),
             rings: None,
+            ruin: Ruin::Intact,
         }
     }
 
@@ -563,14 +568,26 @@ impl PlanetParams {
     /// Half size of the rendered sprite in planet radii: the extents plus the
     /// faint outer glow, which layout ignores.
     pub fn sprite_extent(&self) -> f32 {
+        match self.ruin {
+            Ruin::Spread => return 1.0,
+            r if r.is_broken() => return r.reach(),
+            _ => {}
+        }
         let (ex, ey) = self.extents();
         ex.max(ey).max(1.0 + self.atmosphere.reach())
     }
 
     /// Visual half extents `(horizontal, vertical)` in planet radii, including
     /// the bright part of the atmosphere and the projected rings. Layout uses
-    /// these to keep lines and neighbors clear of the body.
+    /// these to keep lines and neighbors clear of the body. A broken world
+    /// reaches as far as its debris; a spread one is drawn elsewhere (a belt,
+    /// a ring around its planet) and keeps a little room.
     pub fn extents(&self) -> (f32, f32) {
+        match self.ruin {
+            Ruin::Spread => return (0.5, 0.5),
+            r if r.is_broken() => return (r.reach(), r.reach()),
+            _ => {}
+        }
         let atm = if self.atmosphere.intensity > 0.0 {
             1.0 + self.atmosphere.thickness.max(0.0)
         } else {
@@ -598,8 +615,27 @@ pub struct RenderedBody {
 /// Generates the texture and renders a body of `radius` pixels.
 pub fn render_planet(params: &PlanetParams, radius: f32, lighting: &Lighting, supersample: usize) -> RenderedBody {
     let ss = supersample.clamp(1, 8);
-    let tex = texture::generate(params, texture::auto_width(radius * ss as f32));
-    render_with_texture(params, &tex, radius, lighting, ss)
+    let params = ruin::drawn(params);
+    // A field of rocks or a spread world has no surface left to texture.
+    if matches!(params.ruin, Ruin::Field | Ruin::Spread) {
+        return render_ruin(&params, None, radius, lighting, ss);
+    }
+    let tex = texture::generate(&params, texture::auto_width(radius * ss as f32));
+    render_with_texture(&params, &tex, radius, lighting, ss)
+}
+
+/// What remains of a destroyed world: nothing here when it is spread out
+/// (its belt or ring is drawn with the system), else its pieces.
+fn render_ruin(params: &PlanetParams, tex: Option<&PlanetTexture>, radius: f32, lighting: &Lighting, ss: usize) -> RenderedBody {
+    let sprite = match (params.ruin, tex) {
+        (Ruin::Spread, _) => Sprite::new(2, 2),
+        (Ruin::Shattered | Ruin::Fragments, Some(tex)) => {
+            let shader = Shader::new(params, tex, lighting);
+            ruin::render_broken(params, radius, lighting, ss, &|n| shader.surface(n))
+        }
+        _ => ruin::render_broken(params, radius, lighting, ss, &|_| Color::BLACK),
+    };
+    RenderedBody { sprite, radius }
 }
 
 /// Renders a body of `radius` pixels from an existing texture.
@@ -611,6 +647,10 @@ pub fn render_with_texture(
     supersample: usize,
 ) -> RenderedBody {
     let ss = supersample.clamp(1, 8);
+    if params.ruin.is_broken() || params.ruin == Ruin::Spread {
+        let params = ruin::drawn(params);
+        return render_ruin(&params, Some(tex), radius, lighting, ss);
+    }
     let half = (radius * params.sprite_extent()).ceil() as usize + 2;
     let size = half * 2 * ss;
     let r = radius.max(0.5) * ss as f32;
@@ -741,6 +781,7 @@ struct Shader<'a> {
     lights_day: f32,
     atm: Option<AtmosphereLook>,
     ring: Option<RingLook>,
+    scar: Option<Scar>,
 }
 
 #[inline]
@@ -789,6 +830,7 @@ impl<'a> Shader<'a> {
             lights_day: params.lights.day.clamp(0.0, 1.0),
             atm,
             ring: params.rings.as_ref().map(|r| RingLook::new(params, r)),
+            scar: (params.ruin == Ruin::Scarred).then(|| Scar::new(params.seed)),
         }
     }
 
@@ -876,6 +918,9 @@ impl<'a> Shader<'a> {
             // The veil floats above everything else.
             let lit_veil = self.veil_color * (self.light_color * direct + ambient);
             col = col.lerp(lit_veil, t.veil);
+        }
+        if let Some(scar) = &self.scar {
+            col = scar.apply(n, col, self.light_color * direct + ambient);
         }
         if let Some(a) = &self.atm {
             let (air, tau) = a.surface_air(n.z.max(0.0));

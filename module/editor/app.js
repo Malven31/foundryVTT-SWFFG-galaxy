@@ -523,6 +523,7 @@ export class App {
     if (!name) return;
     const look = E.lookOf(entry);
     delete look.seed;
+    delete look.ruin; // how far a world is destroyed is not part of its look
     await this.host.presets.save(name, look);
     this.toast(`Saved look "${name}"`);
     this.editor.key = '';

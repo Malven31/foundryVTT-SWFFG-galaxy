@@ -9,7 +9,7 @@ import { clamp, lerp, roman } from './dom.js';
 /** Fields of a planet entry that are its look (`PlanetParams`). */
 export const LOOK_KEYS = [
   'kind', 'seed', 'tilt', 'inclination', 'rotation', 'hue_shift', 'saturation', 'brightness',
-  'surface', 'clouds', 'atmosphere', 'lights', 'rings',
+  'surface', 'clouds', 'atmosphere', 'lights', 'rings', 'ruin',
 ];
 
 /** Only the look of a planet or moon entry. */
@@ -216,7 +216,8 @@ export function removeMoon(config, i, m) {
 }
 
 /** Fields kept when a body gets a new look: its place, size and orientation. */
-const KEEP_ON_LOOK = ['type', 'name', 'radius', 'x', 'distance', 'label', 'highlight', 'locked', 'moons', 'side', 'tilt', 'inclination'];
+// A new look keeps how far the world is destroyed.
+const KEEP_ON_LOOK = ['type', 'name', 'radius', 'x', 'distance', 'label', 'highlight', 'locked', 'moons', 'side', 'tilt', 'inclination', 'ruin'];
 
 function keep(entry, look, keys = KEEP_ON_LOOK) {
   const out = { ...look };

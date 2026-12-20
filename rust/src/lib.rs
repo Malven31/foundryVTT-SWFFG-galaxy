@@ -32,6 +32,7 @@ pub mod planet;
 pub mod presets;
 pub mod random;
 pub mod rng;
+pub mod ruin;
 pub mod scene;
 pub mod starfield;
 pub mod sun;

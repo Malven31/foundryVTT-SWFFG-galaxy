@@ -157,23 +157,29 @@ export async function ensureFrozen(id) {
 /**
  * Game data for an edited config: generated afresh for it, but a body that
  * keeps its name keeps its data (the GM's edits survive moving it or adding
- * others), and the system keeps its faction and Imperial presence.
+ * others), and the system keeps its faction and Imperial presence. A body
+ * destroyed further (or restored) takes its new data: a world turned to
+ * rocks has nobody left. Its moons keep theirs.
  */
 function carryData(old, oldConfig, fresh, config) {
   if (!old) return fresh;
   const out = { ...fresh, faction: old.faction ?? fresh.faction, imperial: old.imperial ?? fresh.imperial };
+  const stage = (b) => b?.ruin ?? 'intact';
   const oldIndex = new Map((oldConfig?.bodies ?? []).map((b, i) => [`${b.type}|${b.name}`, i]));
   out.bodies = (fresh.bodies ?? []).map((bd, i) => {
     const body = config.bodies[i];
     const j = oldIndex.get(`${body?.type}|${body?.name}`);
     const prev = j === undefined ? null : old.bodies?.[j];
     if (!prev) return bd;
-    const moonIndex = new Map((oldConfig.bodies[j].moons ?? []).map((m, k) => [m.name, k]));
+    const before = oldConfig.bodies[j];
+    const moonIndex = new Map((before.moons ?? []).map((m, k) => [m.name, k]));
     const moons = (bd?.moons ?? []).map((md, k) => {
       const at = moonIndex.get(body.moons?.[k]?.name);
-      return at === undefined ? md : (prev.moons?.[at] ?? md);
+      const same = at !== undefined && stage(before.moons[at]) === stage(body.moons[k]);
+      return same ? (prev.moons?.[at] ?? md) : md;
     });
-    return bd?.moons ? { ...prev, moons } : prev;
+    const own = stage(before) === stage(body) ? prev : bd;
+    return bd?.moons ? { ...own, moons } : own;
   });
   return out;
 }
