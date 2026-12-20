@@ -47,13 +47,14 @@ const STARS: &[((&str, f32), f32)] = &[
     (("#d2defa", 8.0), 0.6), // blue-white
 ];
 
-/// Kinds that form on an orbit of their own: every kind but bare moons.
-const PLANET_KINDS: [PlanetKind; PlanetKind::ALL.len() - 1] = {
-    let mut out = [PlanetKind::Terran; PlanetKind::ALL.len() - 1];
+/// Kinds that form on an orbit of their own: every kind but bare moons and
+/// the bodies placed on purpose ([`PlanetKind::is_special`]).
+const PLANET_KINDS: [PlanetKind; PlanetKind::ALL.len() - 6] = {
+    let mut out = [PlanetKind::Terran; PlanetKind::ALL.len() - 6];
     let mut i = 0;
     let mut j = 0;
     while i < PlanetKind::ALL.len() {
-        if !matches!(PlanetKind::ALL[i], PlanetKind::Moon) {
+        if !matches!(PlanetKind::ALL[i], PlanetKind::Moon) && !PlanetKind::ALL[i].is_special() {
             out[j] = PlanetKind::ALL[i];
             j += 1;
         }
@@ -332,6 +333,23 @@ pub fn random_system(seed: u64) -> SystemConfig {
             && rng.chance(0.7)
         {
             p.look.lights = settle(&mut rng, p.look.kind, coverage);
+        }
+    }
+    if empty.is_none() {
+        let home = cfg.bodies.iter().position(|b| matches!(b, Body::Planet(p) if p.name == cfg.name));
+        crate::extras::add(&mut cfg, seed, home, crate::extras::Known::default());
+        // Dwarf planets go on with the numerals, comets get names of their own.
+        for b in &mut cfg.bodies {
+            if let Body::Planet(p) = b
+                && p.name.is_empty()
+            {
+                p.name = if p.look.kind == PlanetKind::Comet {
+                    names::world_name(&mut rng)
+                } else {
+                    numeral += 1;
+                    format!("{} {}", cfg.name, names::roman(numeral))
+                };
+            }
         }
     }
     fit_system(&mut cfg);
@@ -699,23 +717,27 @@ fn drawn_scales(cfg: &SystemConfig) -> (f32, f32) {
 /// Keeps moons at most half their planet's size (but readable), and drops the
 /// outermost ones when the stack would run off the image. The size cap holds
 /// on the bodies' own sizes, the global adjustments sit on top; the stack is
-/// measured as drawn.
+/// measured as drawn. Stations and wrecks may reach most of their planet's
+/// size: they are drawn in lines that would not read smaller.
 fn fit_moons(cfg: &mut SystemConfig) {
     let spacing = cfg.orbit.moon_spacing;
     let (ps, ms) = drawn_scales(cfg);
     for b in &mut cfg.bodies {
         if let Body::Planet(p) = b {
             let max = (p.radius * 0.5).max(MIN_MOON_RADIUS / ms);
-            let mut edge = p.radius * ps;
-            let mut kept = 0;
+            let built = (p.radius * 0.8).max(MIN_MOON_RADIUS / ms);
             for m in &mut p.moons {
-                m.radius = m.radius.min(max);
-                edge += spacing + 2.0 * m.radius * ms;
-                if edge > MAX_MOON_REACH {
-                    break;
-                }
-                kept += 1;
+                m.radius = m.radius.min(if m.look.kind.is_artificial() { built } else { max });
             }
+            let mut edge = p.radius * ps;
+            let kept = p
+                .moons
+                .iter()
+                .take_while(|m| {
+                    edge += spacing + 2.0 * m.radius * ms;
+                    edge <= MAX_MOON_REACH
+                })
+                .count();
             p.moons.truncate(kept);
         }
     }
@@ -759,7 +781,7 @@ pub fn planet_radius(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> f32 {
 /// hotter ones dry out. Beyond its preset, each kind may take other flora,
 /// seas or band colors, and the features of its relatives: lakes on deserts,
 /// rivers in jungles, canyons, dunes, glowing veins, storms on giants...
-fn random_look_with(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetParams {
+pub(crate) fn random_look_with(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetParams {
     use PlanetKind::*;
     if kind.famous().is_some() {
         return famous_look(rng, kind);
@@ -768,7 +790,7 @@ fn random_look_with(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetParam
     look.seed = rng.seed();
     look.rotation = rng.range(0.0, 360.0);
     look.hue_shift = match kind {
-        Barren | Ice | Moon if rng.chance(0.3) => rng.range(-80.0, 80.0),
+        Barren | Ice | Moon | Dwarf if rng.chance(0.3) => rng.range(-80.0, 80.0),
         Crystal | Fungal => rng.range(-70.0, 70.0),
         Dark | Toxic | Salt => rng.range(-35.0, 35.0),
         GasGiant | IceGiant | CloudGiant | HotGiant => rng.range(-25.0, 25.0),
@@ -942,6 +964,15 @@ fn random_look_with(rng: &mut Rng, kind: PlanetKind, kelvin: f32) -> PlanetParam
             s.cracks = rng.range(0.15, 0.5);
             s.crack_color = hex(rng.pick(GLOWS));
             s.crack_glow = rng.range(0.0, 0.8);
+        }
+        Dwarf => {
+            s.craters = (s.craters * rng.range(0.6, 1.4)).min(1.0);
+            s.biome_mix = rng.range(0.25, 0.65);
+            // Inside the frost line: bare grey rock, little ice (Ceres).
+            if kelvin > FROST_LINE {
+                s.gradient = Gradient::from_hex(&[(0.0, "#2c2a28"), (0.45, "#5c5854"), (0.8, "#8a8580"), (1.0, "#b4aea6")]);
+                s.biome_mix = rng.range(0.1, 0.3);
+            }
         }
         GasGiant | CloudGiant => {
             s.bands = rng.range(4.0, 12.0);
@@ -1410,8 +1441,8 @@ mod tests {
             assert!(!a.name.is_empty() && !a.sector.is_empty());
             for p in planets(&a) {
                 assert!(!p.label && !p.highlight && p.moons.iter().all(|m| !m.label));
-                let max = (p.radius * 0.5).max(MIN_MOON_RADIUS);
-                assert!(p.moons.iter().all(|m| m.radius <= max), "seed {seed}: moon too big");
+                let max = |m: &MoonEntry| (p.radius * if m.look.kind.is_artificial() { 0.8 } else { 0.5 }).max(MIN_MOON_RADIUS);
+                assert!(p.moons.iter().all(|m| m.radius <= max(m)), "seed {seed}: moon too big");
             }
         }
     }
@@ -1512,7 +1543,9 @@ mod tests {
             let cfg = random_system(seed);
             let cfg = cfg.adjusted();
             for p in planets(&cfg) {
-                assert!(p.radius >= MIN_RADIUS - 1e-3, "seed {seed}: planet radius {}", p.radius);
+                // Dwarf planets and comets are smaller on purpose.
+                let least = if p.look.kind.is_special() { 10.0 } else { MIN_RADIUS };
+                assert!(p.radius >= least - 1e-3, "seed {seed}: {} radius {}", p.look.kind, p.radius);
                 smallest = smallest.min(p.radius);
                 largest = largest.max(p.radius);
                 let mut edge = p.radius;

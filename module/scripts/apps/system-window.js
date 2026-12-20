@@ -59,6 +59,8 @@ const windows = new Map();
 const RUINS = ['intact', 'scarred', 'shattered', 'fragments', 'field', 'spread'];
 /** Stages where the world is gone (Ruin::is_destroyed). */
 const DESTROYED = new Set(RUINS.slice(2));
+/** Bodies without a surface, never destroyed in stages (PlanetKind::has_surface). */
+const UNBREAKABLE = new Set(['comet', 'station', 'shipyard', 'wreck']);
 
 /** A destruction stage's name; spread out, a planet becomes a belt and a moon a ring. */
 function ruinLabel(stage, moon) {
@@ -714,7 +716,9 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     if (kindName && DESTROYED.has(stage)) kindName = fmt('Ruins.Formerly', { kind: kindName.toLocaleLowerCase(game.i18n.lang) });
     const kind = kindName ? `<p class="kind">${esc(kindName)}</p>` : '';
     const ruin = stage !== 'intact' ? `<p class="ruin">${esc(ruinLabel(stage, j !== null))}</p>` : '';
-    const head = `<section class="body"><h3>${esc(this.#bodyName(i, j))}</h3>${kind}${ruin}${entry && gmView() ? this.#ruinPicker(stage, j !== null) : ''}`;
+    // Comets, stations, shipyards and wrecks are not destroyed in stages.
+    const breakable = entry && !UNBREAKABLE.has(code);
+    const head = `<section class="body"><h3>${esc(this.#bodyName(i, j))}</h3>${kind}${ruin}${breakable && gmView() ? this.#ruinPicker(stage, j !== null) : ''}`;
     const data = this.def.data;
     const bd = j === null ? data?.bodies?.[i] : data?.bodies?.[i]?.moons?.[j];
     if (!detailed || !bd) return `${head}<p class="hint">${esc(t('Window.NoDetails'))}</p></section>`;

@@ -125,11 +125,14 @@ pub fn game_data(cfg: &SystemConfig, canon: &Canon, seed: u64) -> SystemData {
         .collect();
     // Destruction last: the neighbors keep the people they had beside the
     // world before it was struck.
+    // Comets and what is built in orbit are drawn whole whatever their `ruin`
+    // says (the GM may have changed a destroyed world's kind), so their data is too.
+    let ruin = |l: &PlanetParams| if l.kind.has_surface() { l.ruin } else { Ruin::Intact };
     for (body, d) in cfg.bodies.iter().zip(&mut bodies) {
         if let Body::Planet(p) = body {
-            wreck(d, p.look.ruin);
+            wreck(d, ruin(&p.look));
             for (m, md) in p.moons.iter().zip(&mut d.moons) {
-                wreck(md, m.look.ruin);
+                wreck(md, ruin(&m.look));
             }
         }
     }
@@ -345,6 +348,9 @@ fn world(
     cap: u8,
 ) -> BodyData {
     let kind = look.kind;
+    if kind.is_special() {
+        return minor_body(rng, kind, kelvin, region, cap);
+    }
     let mut pop = population(rng, kind, look.lights.coverage, region, settled).min(cap);
     // A dark moon holds an outpost at most.
     if moon && !settled && look.lights.coverage <= 0.0 {
@@ -375,6 +381,58 @@ fn world(
         d.features.push("mining_colony".into());
     }
     d
+}
+
+/// A dwarf planet, a comet, or what people built or left in orbit
+/// ([`crate::extras`]): a dwarf planet is airless, now and then with a few
+/// miners; a comet is ice and frozen gases; a station or a shipyard holds
+/// thousands to hundreds of thousands (never more than `cap`), with air and
+/// gravity of its own; a wreck is salvage, empty or picked over by a few
+/// scavengers.
+fn minor_body(rng: &mut Rng, kind: PlanetKind, kelvin: f32, region: &str, cap: u8) -> BodyData {
+    use PlanetKind::*;
+    let frozen = kelvin < crate::random::FROST_LINE;
+    let mut features: Vec<&str> = Vec::new();
+    let (climate, terrain, atmosphere, gravity, pop, resources): (&str, &[&str], &str, &str, u8, Vec<&str>) = match kind {
+        Dwarf => {
+            let pop = if rng.chance(0.12) { span(rng, 1, 3) } else { 0 };
+            if pop > 0 && rng.chance(0.5) {
+                features.push("mining_colony");
+            }
+            let (climate, terrain, resources) = if frozen {
+                ("frozen", &["craters", "ice_fields"][..], vec!["ores", "water"])
+            } else {
+                ("airless", &["craters"][..], vec!["ores"])
+            };
+            (climate, terrain, "none", "light", pop, resources)
+        }
+        Comet => ("frozen", &["ice_fields"], "none", "none", 0, vec!["water", "gases"]),
+        Station | Shipyard => {
+            let shipyard = kind == Shipyard;
+            if shipyard {
+                features.push("shipyard");
+            }
+            let resources = if shipyard { vec!["manufacturing"] } else { Vec::new() };
+            ("controlled", &["station_decks"], "breathable", "standard", span(rng, 3, 5), resources)
+        }
+        _ => {
+            features.push("wreck_field");
+            let pop = if rng.chance(0.25) { span(rng, 1, 2) } else { 0 };
+            ("airless", &["wreckage"], "none", "none", pop, vec!["salvage"])
+        }
+    };
+    let pop = pop.min(cap);
+    BodyData {
+        climate: s(climate),
+        terrain: list(terrain),
+        atmosphere: s(atmosphere),
+        gravity: s(gravity),
+        population: Some(pop),
+        species: s(species(rng, pop, region)),
+        resources: list(&resources),
+        features: list(&features),
+        ..BodyData::default()
+    }
 }
 
 /// An asteroid belt: rock and ice, sometimes miners, hundreds to tens of
@@ -458,7 +516,9 @@ fn politics(rng: &mut Rng, d: &mut BodyData, faction: &str, imperial: u8, region
         government(rng, faction, imperial, pop, natives, mined)
     });
     d.spaceport = s(spaceport(rng, pop));
-    let habitable = d.atmosphere.as_deref() == Some("breathable");
+    // Stations and wrecks hold no ruins nor wonders of nature.
+    let built = d.terrain.iter().any(|t| t == "station_decks" || t == "wreckage");
+    let habitable = d.atmosphere.as_deref() == Some("breathable") && !built;
     let surface = d.gravity.as_deref() != Some("none");
     let features = &mut d.features;
     let mut add = |rng: &mut Rng, key: &str, chance: f32| {
@@ -478,7 +538,7 @@ fn politics(rng: &mut Rng, d: &mut BodyData, faction: &str, imperial: u8, region
     if faction == "empire" && pop >= 3 {
         add(rng, "rebel_cell", 0.05);
     }
-    add(rng, "ancient_ruins", if habitable { 0.08 } else { 0.04 });
+    add(rng, "ancient_ruins", if built { 0.0 } else if habitable { 0.08 } else { 0.04 });
     if habitable {
         add(rng, "natural_wonder", 0.06);
     }

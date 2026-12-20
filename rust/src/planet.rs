@@ -16,6 +16,7 @@ use crate::noise::Noise;
 use crate::presets::PlanetKind;
 use crate::rng::{derive_seed, Rng};
 use crate::ruin::{self, Ruin, Scar};
+use crate::special;
 use crate::texture::{self, PlanetTexture};
 
 /// How bodies are lit. Shared by planets, moons and asteroids.
@@ -568,6 +569,9 @@ impl PlanetParams {
     /// Half size of the rendered sprite in planet radii: the extents plus the
     /// faint outer glow, which layout ignores.
     pub fn sprite_extent(&self) -> f32 {
+        if let Some(reach) = special::sprite_reach(self) {
+            return reach;
+        }
         match self.ruin {
             Ruin::Spread => return 1.0,
             r if r.is_broken() => return r.reach(),
@@ -583,6 +587,9 @@ impl PlanetParams {
     /// reaches as far as its debris; a spread one is drawn elsewhere (a belt,
     /// a ring around its planet) and keeps a little room.
     pub fn extents(&self) -> (f32, f32) {
+        if let Some(e) = special::extents(self) {
+            return e;
+        }
         match self.ruin {
             Ruin::Spread => return (0.5, 0.5),
             r if r.is_broken() => return (r.reach(), r.reach()),
@@ -615,6 +622,10 @@ pub struct RenderedBody {
 /// Generates the texture and renders a body of `radius` pixels.
 pub fn render_planet(params: &PlanetParams, radius: f32, lighting: &Lighting, supersample: usize) -> RenderedBody {
     let ss = supersample.clamp(1, 8);
+    // Comets and what people built have no surface to texture.
+    if let Some(sprite) = special::render(params, radius, lighting, ss) {
+        return RenderedBody { sprite, radius };
+    }
     let params = ruin::drawn(params);
     // A field of rocks or a spread world has no surface left to texture.
     if matches!(params.ruin, Ruin::Field | Ruin::Spread) {
@@ -647,6 +658,9 @@ pub fn render_with_texture(
     supersample: usize,
 ) -> RenderedBody {
     let ss = supersample.clamp(1, 8);
+    if let Some(sprite) = special::render(params, radius, lighting, ss) {
+        return RenderedBody { sprite, radius };
+    }
     if params.ruin.is_broken() || params.ruin == Ruin::Spread {
         let params = ruin::drawn(params);
         return render_ruin(&params, Some(tex), radius, lighting, ss);

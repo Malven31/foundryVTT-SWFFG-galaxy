@@ -143,6 +143,11 @@
     "BodyNames": {
       "Forest Moon of Endor": "Forest Moon of Endor"
     },
+    "Orbiters": {
+      "Station": "{name} Station",
+      "Shipyards": "{name} Shipyards",
+      "Wreck": "{name} Wreck"
+    },
     "Search": {
       "Title": "Search for a system",
       "Placeholder": "System name…",
@@ -421,7 +426,8 @@
         "tropical": "Tropical",
         "hot": "Hot",
         "arid": "Arid",
-        "temperate": "Temperate"
+        "temperate": "Temperate",
+        "controlled": "Controlled"
       },
       "Terrain": {
         "oceans": "oceans",
@@ -461,7 +467,9 @@
         "glassed_wastes": "glassed wastes",
         "gas": "gas layers",
         "asteroids": "asteroids",
-        "planet_fragments": "planetary fragments"
+        "planet_fragments": "planetary fragments",
+        "station_decks": "decks and corridors",
+        "wreckage": "wreckage"
       },
       "Atmosphere": {
         "breathable": "Breathable",
@@ -511,7 +519,8 @@
         "rare_metals": "rare metals",
         "crystals": "crystals",
         "gases": "gases",
-        "manufacturing": "manufacturing"
+        "manufacturing": "manufacturing",
+        "salvage": "salvage"
       },
       "Features": {
         "shipyard": "shipyards",
@@ -593,7 +602,12 @@
       "rain_jungle": "Rainforest world",
       "magma_world": "Magma world",
       "glass_desert": "Glass desert",
-      "island_sea": "Island world"
+      "island_sea": "Island world",
+      "dwarf": "Dwarf planet",
+      "comet": "Comet",
+      "station": "Space station",
+      "shipyard": "Orbital shipyard",
+      "wreck": "Derelict wreck"
     },
     "Common": {
       "Title": "Common knowledge",

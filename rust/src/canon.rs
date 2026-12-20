@@ -16,12 +16,16 @@
 //!   famous moons with names of their own ([`FAMOUS_MOONS`]: Nar Shaddaa);
 //! - a second sun is drawn up and to the right of the first;
 //! - a world the lore says was destroyed is drawn so ([`Lore::ruin`]);
+//! - dwarf planets, a comet, stations and wrecks now and then ([`extras`]):
+//!   stations and wrecks bear their world's name ("Kuat Shipyards") and
+//!   leave its moons' numbers alone;
 //! - the game data follows ([`gamedata`]).
 
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::extras;
 use crate::gamedata::{self, SystemData};
 use crate::names;
 use crate::presets::PlanetKind;
@@ -383,6 +387,19 @@ pub fn system_config(seed: u64, canon: &Canon) -> SystemConfig {
         let line_y = cfg.orbit.y.unwrap_or(UNITS_PER_HEIGHT / 2.0);
         cfg.companion = Some(companion(&mut rng, &cfg.sun, line_y));
     }
+    // Dwarf planets, a comet, stations and wrecks, now and then; what the
+    // lore puts in orbit of the main world always.
+    let home = if empty.is_some() {
+        home
+    } else {
+        let lore = canon.lore.as_ref();
+        let has = |key: &str| lore.and_then(|l| l.features.as_ref()).is_some_and(|f| f.iter().any(|x| x == key));
+        let known = extras::Known {
+            shipyard: has("shipyard"),
+            wreck: has("wreck_field") || lore.and_then(|l| l.ruin) == Some(Ruin::Scarred),
+        };
+        extras::add(&mut cfg, seed, home, known)
+    };
     let mut cfg = fit_keeping_famous(cfg, home);
     name_bodies(seed, &mut cfg, home);
     cfg
@@ -425,30 +442,37 @@ fn name_bodies(seed: u64, cfg: &mut SystemConfig, home: Option<usize>) {
     let famous = famous_moons(&cfg.name);
     let mut used = HashSet::from([cfg.name.to_lowercase(), main_planet(&cfg.name).to_lowercase()]);
     used.extend(famous.iter().map(|f| f.name.to_lowercase()));
+    // Planets first, then the dwarf planets and comets: the extras never
+    // change the planets' names.
+    let special = |i: usize| matches!(&cfg.bodies[i], Body::Planet(p) if p.look.kind.is_special());
     let planets: Vec<usize> = (0..cfg.bodies.len())
-        .filter(|&i| Some(i) != home && matches!(cfg.bodies[i], Body::Planet(_)))
+        .filter(|&i| Some(i) != home && matches!(cfg.bodies[i], Body::Planet(_)) && !special(i))
         .collect();
+    let extras: Vec<usize> = (0..cfg.bodies.len()).filter(|&i| special(i)).collect();
     let moonless = |i: usize| matches!(&cfg.bodies[i], Body::Planet(p) if p.moons.is_empty());
+    // Neighbors: nothing but dwarf planets or comets between them.
+    let neighbors = |a: usize, b: usize| a < b && (a + 1..b).all(special);
 
     // A numbered family: two or three neighboring orbits.
     let mut family: Vec<usize> = Vec::new();
     if rng.chance(FAMILY_CHANCE) {
-        let starts: Vec<usize> = planets
-            .windows(2)
-            .filter(|w| w[1] == w[0] + 1 && moonless(w[0]) && moonless(w[1]))
-            .map(|w| w[0])
+        let starts: Vec<usize> = (0..planets.len().saturating_sub(1))
+            .filter(|&k| neighbors(planets[k], planets[k + 1]) && moonless(planets[k]) && moonless(planets[k + 1]))
             .collect();
         if !starts.is_empty() {
-            let first = *rng.pick(&starts);
-            family = vec![first, first + 1];
-            let third = first + 2;
-            if planets.contains(&third) && moonless(third) && rng.chance(0.5) {
+            let k = *rng.pick(&starts);
+            family = vec![planets[k], planets[k + 1]];
+            if let Some(&third) = planets.get(k + 2)
+                && neighbors(planets[k + 1], third)
+                && moonless(third)
+                && rng.chance(0.5)
+            {
                 family.push(third);
             }
         }
     }
     let base = (!family.is_empty()).then(|| fresh_name(&mut rng, &mut used));
-    for &i in &planets {
+    for &i in planets.iter().chain(&extras) {
         let name = match family.iter().position(|&f| f == i) {
             Some(k) => format!("{}-{}", base.as_deref().expect("a family has a name"), k + 1),
             None => fresh_name(&mut rng, &mut used),
@@ -461,30 +485,34 @@ fn name_bodies(seed: u64, cfg: &mut SystemConfig, home: Option<usize>) {
     // moons too small to draw, so the numbers of the drawn ones skip some.
     // The main world's famous moons keep their names and take their place
     // in the count; the moons before a numbered one stay below its number.
+    // Stations, shipyards and wrecks bear their world's name, out of the count.
     for (i, body) in cfg.bodies.iter_mut().enumerate() {
         if let Body::Planet(p) = body {
             let giant = p.look.kind.is_giant();
-            let fixed: Vec<Option<&FamousMoon>> = p
-                .moons
+            let natural: Vec<usize> = (0..p.moons.len()).filter(|&j| !p.moons[j].look.kind.is_artificial()).collect();
+            let fixed: Vec<Option<&FamousMoon>> = natural
                 .iter()
-                .map(|m| if Some(i) == home { famous.iter().find(|f| f.name == m.name) } else { None })
+                .map(|&j| if Some(i) == home { famous.iter().find(|f| f.name == p.moons[j].name) } else { None })
                 .collect();
             let mut number = 0;
-            for j in 0..p.moons.len() {
-                number = match fixed[j] {
+            for (q, &j) in natural.iter().enumerate() {
+                number = match fixed[q] {
                     Some(FamousMoon { number: Some(n), .. }) => *n,
                     _ => {
                         let step = if giant { rng.range_usize(1, 3) } else { 1 };
-                        let room = fixed[j + 1..]
+                        let room = fixed[q + 1..]
                             .iter()
                             .enumerate()
                             .find_map(|(d, f)| f.and_then(|f| f.number).map(|n| n.saturating_sub(d + 1)));
                         (number + step).min(room.unwrap_or(usize::MAX)).max(number + 1)
                     }
                 };
-                if fixed[j].is_none() {
+                if fixed[q].is_none() {
                     p.moons[j].name = format!("{} {number}", p.name);
                 }
+            }
+            for m in p.moons.iter_mut().filter(|m| m.look.kind.is_artificial()) {
+                m.name = extras::orbiter_name(&p.name, m.look.kind);
             }
         }
     }
@@ -542,14 +570,20 @@ mod tests {
         }
     }
 
+    /// The planets, not the dwarf planets and comets ([`extras`]).
     fn planets(cfg: &SystemConfig) -> Vec<&crate::system::PlanetEntry> {
         cfg.bodies
             .iter()
             .filter_map(|b| match b {
-                Body::Planet(p) => Some(p),
-                Body::Belt(_) => None,
+                Body::Planet(p) if !p.look.kind.is_special() => Some(p),
+                _ => None,
             })
             .collect()
+    }
+
+    /// A planet's moons, not its stations and wrecks.
+    fn natural(p: &crate::system::PlanetEntry) -> impl Iterator<Item = &MoonEntry> {
+        p.moons.iter().filter(|m| !m.look.kind.is_artificial())
     }
 
     fn home<'a>(cfg: &'a SystemConfig, name: &str) -> &'a crate::system::PlanetEntry {
@@ -610,7 +644,7 @@ mod tests {
             let list = planets(&cfg);
             assert!(list.len() >= 6);
             assert_eq!(list[5].name, "Tatooine");
-            assert_eq!(list[5].moons.len(), 3);
+            assert_eq!(natural(list[5]).count(), 3);
             let comp = cfg.companion.as_ref().expect("a second sun");
             assert!(comp.radius < cfg.sun.radius);
             assert!(comp.y.unwrap() > 0.0 && comp.y.unwrap() < UNITS_PER_HEIGHT / 2.0);
@@ -631,7 +665,7 @@ mod tests {
                 // Only the main world bears the system's name; no "Tatooine II".
                 assert!(p.name == "Tatooine" || !p.name.starts_with("Tatooine"), "seed {seed}: {}", p.name);
                 let mut last = 0;
-                for (j, m) in p.moons.iter().enumerate() {
+                for (j, m) in natural(p).enumerate() {
                     let number: usize = m
                         .name
                         .strip_prefix(&format!("{} ", p.name))
@@ -665,7 +699,7 @@ mod tests {
             assert_eq!(yavin.look.kind, PlanetKind::GasGiant);
             let at = yavin.moons.iter().position(|m| m.name == "Yavin 4").expect("Yavin 4 is drawn");
             assert_eq!(yavin.moons[at].look.kind, PlanetKind::Jungle);
-            let numbers: Vec<usize> = yavin.moons.iter().map(|m| m.name.trim_start_matches("Yavin ").parse().unwrap()).collect();
+            let numbers: Vec<usize> = natural(yavin).map(|m| m.name.trim_start_matches("Yavin ").parse().unwrap()).collect();
             assert!(numbers.windows(2).all(|w| w[0] < w[1]), "seed {seed}: {numbers:?}");
             positions.insert(at);
         }

@@ -66,12 +66,18 @@ pub enum PlanetKind {
     MagmaWorld,
     GlassDesert,
     IslandSea,
+    // Placed on purpose ([`crate::extras`]), never by the placement rule.
+    Dwarf,
+    Comet,
+    Station,
+    Shipyard,
+    Wreck,
 }
 
 impl PlanetKind {
     /// Every kind, grouped by family (see [`PlanetKind::group`]), famous
     /// worlds first.
-    pub const ALL: [PlanetKind; 50] = [
+    pub const ALL: [PlanetKind; 55] = [
         PlanetKind::WorldCity,
         PlanetKind::Garden,
         PlanetKind::ForestMoon,
@@ -118,10 +124,15 @@ impl PlanetKind {
         PlanetKind::Barren,
         PlanetKind::Moon,
         PlanetKind::Dark,
+        PlanetKind::Dwarf,
+        PlanetKind::Comet,
         PlanetKind::GasGiant,
         PlanetKind::CloudGiant,
         PlanetKind::HotGiant,
         PlanetKind::IceGiant,
+        PlanetKind::Station,
+        PlanetKind::Shipyard,
+        PlanetKind::Wreck,
     ];
 
     pub fn name(self) -> &'static str {
@@ -176,7 +187,32 @@ impl PlanetKind {
             PlanetKind::MagmaWorld => "magma_world",
             PlanetKind::GlassDesert => "glass_desert",
             PlanetKind::IslandSea => "island_sea",
+            PlanetKind::Dwarf => "dwarf",
+            PlanetKind::Comet => "comet",
+            PlanetKind::Station => "station",
+            PlanetKind::Shipyard => "shipyard",
+            PlanetKind::Wreck => "wreck",
         }
+    }
+
+    /// Bodies the generator places on purpose ([`crate::extras`]), never by
+    /// the placement rule: dwarf planets, comets, stations, shipyards, wrecks.
+    pub const fn is_special(self) -> bool {
+        use PlanetKind::*;
+        matches!(self, Dwarf | Comet | Station | Shipyard | Wreck)
+    }
+
+    /// Built, not formed: stations, shipyards and wrecks.
+    pub const fn is_artificial(self) -> bool {
+        use PlanetKind::*;
+        matches!(self, Station | Shipyard | Wreck)
+    }
+
+    /// A sphere of land and air. Comets and what people built are drawn
+    /// otherwise ([`crate::special`]), and cannot be destroyed in stages.
+    pub const fn has_surface(self) -> bool {
+        use PlanetKind::*;
+        !matches!(self, Comet | Station | Shipyard | Wreck)
     }
 
     /// The iconic planet a famous kind is modeled on; `None` for the others.
@@ -282,6 +318,11 @@ impl PlanetKind {
             PlanetKind::MagmaWorld => "Sullust: ochre ash plains split by a red-hot network of lava, smoking volcanoes",
             PlanetKind::GlassDesert => "Mandalore: pale grey-beige wasteland of glassed sand under dust",
             PlanetKind::IslandSea => "Ahch-To: grey ocean dotted with rocky islets under heavy grey clouds",
+            PlanetKind::Dwarf => "Dwarf planet: a small world of ice and tan rock far out, cratered, airless (Pluto-like)",
+            PlanetKind::Comet => "Comet: a bright head in a glowing coma, its tails streaming away from the star",
+            PlanetKind::Station => "Space station: rings of hull plating on a central spindle, windows lit",
+            PlanetKind::Shipyard => "Orbital shipyard: a lattice of docks around a hull under construction, work lights",
+            PlanetKind::Wreck => "Derelict: a warship hull broken in pieces, scorched, still smouldering",
         }
     }
 
@@ -296,7 +337,9 @@ impl PlanetKind {
             Lava | Volcanic | Toxic => "hot",
             Tundra | Ice | Crystal => "frozen",
             Barren | Moon | Dark => "rock",
+            Dwarf | Comet => "minor",
             GasGiant | CloudGiant | HotGiant | IceGiant => "giant",
+            Station | Shipyard | Wreck => "built",
             _ => "famous",
         }
     }
@@ -334,6 +377,7 @@ impl PlanetKind {
     /// | gas giant, cloud giant | 40-320 | past the frost line; rarely warm |
     /// | ice giant | < 110 | outer system (Uranus, Neptune) |
     /// | barren, moon, dark | any | airless or lifeless rock forms everywhere |
+    /// | dwarf, comet, station, shipyard, wreck | any | placed on purpose ([`crate::extras`]) |
     ///
     /// Famous worlds follow their family (see [`PlanetKind::base`]).
     pub fn temperature_range(self) -> (f32, f32) {
@@ -359,6 +403,7 @@ impl PlanetKind {
             GasGiant | CloudGiant => (40.0, 320.0),
             IceGiant => (0.0, 110.0),
             Barren | Moon | Dark => (0.0, 5000.0),
+            Dwarf | Comet | Station | Shipyard | Wreck => (0.0, 5000.0),
             famous => unreachable!("{famous} has no family"),
         }
     }
@@ -1171,6 +1216,48 @@ pub fn planet(kind: PlanetKind) -> PlanetParams {
             p.atmosphere.haze = 0.15;
             p.atmosphere.glow = 0.07;
             p.atmosphere.glow_size = 0.08;
+        }
+        PlanetKind::Dwarf => {
+            // Pale ice over tan and rust-brown plains, craters, no air.
+            let s = &mut p.surface;
+            s.warp = 0.35;
+            s.ridged = 0.2;
+            s.ocean_coverage = 0.0;
+            s.specular = 0.0;
+            s.land_specular = 0.1;
+            s.craters = 0.55;
+            s.crater_scale = 4.0;
+            s.crater_depth = 0.45;
+            s.bump = 0.6;
+            s.gradient = g(&[(0.0, "#4a3528"), (0.35, "#8a6a52"), (0.7, "#c8b49c"), (1.0, "#efe6da")]);
+            s.biome_gradient = g(&[(0.0, "#6a3a24"), (1.0, "#e8dcc8")]);
+            s.biome_mix = 0.45;
+            s.biome_scale = 1.3;
+            no_ice(&mut p);
+            p.clouds.opacity = 0.0;
+            p.atmosphere.intensity = 0.0;
+            p.atmosphere.haze = 0.0;
+            p.atmosphere.glow = 0.0;
+        }
+        // Drawn without a surface ([`crate::special`]): the gradient gives the
+        // hull (or the comet's dust), the lights their windows.
+        PlanetKind::Comet | PlanetKind::Station | PlanetKind::Shipyard | PlanetKind::Wreck => {
+            let s = &mut p.surface;
+            s.ocean_coverage = 0.0;
+            s.specular = 0.0;
+            s.craters = 0.0;
+            s.gradient = match kind {
+                PlanetKind::Comet => g(&[(0.0, "#5a5048"), (0.6, "#e8dcc0"), (1.0, "#fff4e0")]),
+                PlanetKind::Wreck => g(&[(0.0, "#2a2a2c"), (0.6, "#6a6866"), (1.0, "#8a8682")]),
+                _ => g(&[(0.0, "#3a3e44"), (0.6, "#a4a8ae"), (1.0, "#d4d6da")]),
+            };
+            no_ice(&mut p);
+            p.clouds.opacity = 0.0;
+            p.atmosphere.intensity = 0.0;
+            p.atmosphere.haze = 0.0;
+            p.atmosphere.glow = 0.0;
+            p.lights.color = c("#ffd49a");
+            p.lights.color2 = c("#bfe0ff");
         }
         _ => return famous_world(kind),
     }

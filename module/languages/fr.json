@@ -143,6 +143,11 @@
     "BodyNames": {
       "Forest Moon of Endor": "Lune forestière d'Endor"
     },
+    "Orbiters": {
+      "Station": "Station {de}",
+      "Shipyards": "Chantiers navals {de}",
+      "Wreck": "Épave {de}"
+    },
     "Search": {
       "Title": "Rechercher un système",
       "Placeholder": "Nom du système…",
@@ -421,7 +426,8 @@
         "tropical": "Tropical",
         "hot": "Chaud",
         "arid": "Aride",
-        "temperate": "Tempéré"
+        "temperate": "Tempéré",
+        "controlled": "Contrôlé"
       },
       "Terrain": {
         "oceans": "océans",
@@ -461,7 +467,9 @@
         "glassed_wastes": "terres vitrifiées",
         "gas": "couches de gaz",
         "asteroids": "astéroïdes",
-        "planet_fragments": "fragments planétaires"
+        "planet_fragments": "fragments planétaires",
+        "station_decks": "ponts et coursives",
+        "wreckage": "carcasse"
       },
       "Atmosphere": {
         "breathable": "Respirable",
@@ -511,7 +519,8 @@
         "rare_metals": "métaux rares",
         "crystals": "cristaux",
         "gases": "gaz",
-        "manufacturing": "industrie"
+        "manufacturing": "industrie",
+        "salvage": "récupération"
       },
       "Features": {
         "shipyard": "chantiers navals",
@@ -593,7 +602,12 @@
       "rain_jungle": "Monde de forêts pluviales",
       "magma_world": "Monde de magma",
       "glass_desert": "Désert de verre",
-      "island_sea": "Monde d'îles"
+      "island_sea": "Monde d'îles",
+      "dwarf": "Planète naine",
+      "comet": "Comète",
+      "station": "Station spatiale",
+      "shipyard": "Chantier naval orbital",
+      "wreck": "Épave"
     },
     "Common": {
       "Title": "Connaissances communes",

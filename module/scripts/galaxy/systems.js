@@ -16,10 +16,23 @@ import { knowledgeOf, players } from './knowledge.js';
 import { routesThrough } from './routes.js';
 import { galaxyEntry, meta, systems } from './store.js';
 
-/** A body's name for display: a few famous names are translated (Forest Moon of Endor). */
+/** Stations, shipyards and wrecks bear their world's name ("Kuat Shipyards", rust/src/extras.rs). */
+const ORBITER = /^(.+) (Station|Shipyards|Wreck)$/;
+
+/**
+ * A body's name for display: a few famous names are translated (Forest Moon
+ * of Endor), and what orbits a world after it ("Chantiers navals de Kuat";
+ * `{de}` gives the French "de Kuat" or "d'Eriadu").
+ */
 export function bodyLabel(name) {
   const key = `SWFFG_GALAXY.BodyNames.${name}`;
-  return name && game.i18n.has(key) ? game.i18n.localize(key) : name;
+  if (!name) return name;
+  if (game.i18n.has(key)) return game.i18n.localize(key);
+  const orbiter = ORBITER.exec(name);
+  if (!orbiter) return name;
+  const world = bodyLabel(orbiter[1]);
+  const de = /^[aeiouyàâäéèêëîïôöùûü]/i.test(world) ? `d'${world}` : `de ${world}`;
+  return game.i18n.format(`SWFFG_GALAXY.Orbiters.${orbiter[2]}`, { name: world, de });
 }
 
 /** Size of saved and on-the-fly pictures: half the full map, same layout. */
