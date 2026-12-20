@@ -17,12 +17,21 @@ const SLICE_MS = 12; // generating time per slice, between frames
 const storageKey = () => `${MODULE}.populations.${game.world.id}`;
 
 const populations = new Map(); // system id -> order of magnitude of its most populated body
-let listener = null;
-let running = null;
-let again = null;
+const listeners = new Set();
+let queue = Promise.resolve();
 
 /** A system's population, as an order of magnitude (9: billions), or undefined while unknown. */
 export const populationOf = (id) => populations.get(id);
+
+/** Calls `fn` when some populations changed. Returns the function that stops it. */
+export function onPopulationChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+const changed = () => {
+  for (const fn of listeners) fn();
+};
 
 /** The population of a system's game data: its most populated body's. */
 function topPopulation(data) {
@@ -59,30 +68,27 @@ function writeCache(version, cache) {
   }
 }
 
+/** The galaxy's systems with at least 10^`min` inhabitants, outside regions `exclude` (populations generated if needed). */
+export async function populousSystems(all, min, exclude = []) {
+  const ids = Object.keys(all).filter((id) => !exclude.includes(all[id].r));
+  await ensurePopulations(ids);
+  return ids.filter((id) => (populations.get(id) ?? 0) >= min);
+}
+
 /**
  * Makes the populations of systems `ids` known: at once for frozen and
- * already kept ones, in the background for the others. `onChange` runs once
- * at the end when some changed (and when a frozen system's data changes).
- * A new call while one runs takes over its list.
+ * already kept ones, in the background for the others; resolves when they
+ * are. The listeners (onPopulationChange) are called once at the end when
+ * some changed. Calls run one after the other. Populations known already
+ * are kept, unless `fresh` (a route changed: the generator's input too).
  */
-export function ensurePopulations(ids, onChange) {
-  listener = onChange;
-  if (running) {
-    again = ids;
-    return running;
-  }
-  running = run(ids).finally(() => {
-    running = null;
-    if (again) {
-      const next = again;
-      again = null;
-      ensurePopulations(next, listener);
-    }
-  });
-  return running;
+export function ensurePopulations(ids, { fresh = false } = {}) {
+  queue = queue.then(() => run(fresh ? ids : ids.filter((id) => !populations.has(id)))).catch((e) => console.error(`${MODULE} | populations`, e));
+  return queue;
 }
 
 async function run(ids) {
+  if (!ids.length) return;
   const entry = galaxyEntry();
   if (!entry) return;
   const frozen = new Map();
@@ -94,10 +100,10 @@ async function run(ids) {
   const eng = await engine();
   const version = eng.version;
   const cache = readCache(version);
-  let changed = false;
+  let moved = false;
   let generated = 0;
   const set = (id, pop) => {
-    if (populations.get(id) !== pop) changed = true;
+    if (populations.get(id) !== pop) moved = true;
     populations.set(id, pop);
   };
   let slice = performance.now();
@@ -129,7 +135,7 @@ async function run(ids) {
     }
   }
   if (generated) writeCache(version, cache);
-  if (changed) listener?.();
+  if (moved) changed();
 }
 
 /** A frozen system's data changed (the GM's edits): its population follows. */
@@ -140,7 +146,7 @@ export function registerProminenceHooks() {
     const pop = topPopulation(f.data);
     if (populations.get(f.system) === pop) return;
     populations.set(f.system, pop);
-    listener?.();
+    changed();
   };
   Hooks.on('createJournalEntryPage', onPage);
   Hooks.on('updateJournalEntryPage', onPage);

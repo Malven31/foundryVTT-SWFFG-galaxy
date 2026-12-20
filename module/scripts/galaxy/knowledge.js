@@ -9,9 +9,11 @@
 //   commonGiven = 1, once they had the common knowledge.
 // Common knowledge: what every character knows, as a knowledge pack (the
 // shape of a datapad's). The shipped list (data/common-knowledge.json: famous
-// systems, the routes of the published map and the systems along them)
-// unless the GM edited it: then the galaxy's flags `common`. New players get
-// it automatically. Its order also ranks the systems labelled first on the map.
+// systems and playable species' homeworlds, the major routes and a few lanes
+// with their key stops) unless the GM edited it: then the galaxy's flags
+// `common`. Besides the list, the most populated worlds (commonPopulous).
+// New players get it automatically. Its order also ranks the systems
+// labelled first on the map.
 
 import { LEVELS, MODULE, MODULE_PATH } from '../constants.js';
 import { sectorKey } from './sectors.js';
@@ -100,6 +102,7 @@ export async function teach(users, field, keys, { forget = false } = {}) {
 let shipped = null; // the shipped list, as a knowledge pack
 let famous = []; // famous systems nobody knows at first (labelled early all the same)
 let routeOnly = new Set(); // systems known only for lying on a common route (labelled after the famous)
+let populous = { min: 0, exclude: [] }; // the shipped rule for populated worlds (see commonPopulous)
 
 /**
  * Loads the shipped common-knowledge list (once), as a knowledge pack:
@@ -111,6 +114,7 @@ export async function loadCommonKnowledge() {
   const response = await fetch(`${MODULE_PATH}/data/common-knowledge.json`);
   const data = await response.json();
   famous = data.famous ?? [];
+  populous = { min: data.populous?.min ?? 0, exclude: data.populous?.exclude ?? [] };
   const sys = Object.entries(data.systems ?? {});
   const listed = new Set(sys.map(([id]) => id));
   routeOnly = new Set((data.routeSystems ?? []).filter((id) => !listed.has(id)));
@@ -134,6 +138,24 @@ export function commonPack() {
 
 /** Is the common knowledge the GM's own list (not the shipped one)? */
 export const commonEdited = () => !!galaxyFlags()?.common;
+
+/**
+ * The populated worlds everyone knows besides the list: those of at least
+ * 10^min inhabitants (min 0: none), outside regions `exclude`. The GM's
+ * choice (galaxy flag `commonPopulous`), else the shipped one.
+ */
+export function commonPopulous() {
+  const own = galaxyFlags()?.commonPopulous;
+  return { min: Number.isInteger(own) ? own : populous.min, exclude: populous.exclude };
+}
+
+/** Saves the GM's choice of populated worlds everyone knows (10^min inhabitants, 0: none; null: the shipped one). GM. */
+export async function saveCommonPopulous(min) {
+  const entry = game.journal?.find((j) => j.flags?.[MODULE]?.galaxy === true);
+  if (!entry) return null;
+  if (min === null) return entry.update({ [`flags.${MODULE}.-=commonPopulous`]: null });
+  return entry.update({ [`flags.${MODULE}.commonPopulous`]: min });
+}
 
 let ranked = null; // [pack.sys, famous list, Map id -> rank, {id: level}]
 
@@ -169,10 +191,11 @@ export function famousRank(id) {
 }
 
 /**
- * Gives `users` the common knowledge, raising only: its systems, and its
- * routes, markers and sectors that the galaxy has. Marks them as given
- * (`commonGiven`), so new players get it once. Returns the number of users
- * changed.
+ * Gives `users` the common knowledge, raising only: its systems, the
+ * populated worlds (commonPopulous, located; their populations are generated
+ * first if needed), and its routes, markers and sectors that the galaxy has.
+ * Marks them as given (`commonGiven`), so new players get it once. Returns
+ * the number of users changed.
  */
 export async function applyCommonKnowledge(users, galaxySystems, galaxyRoutes = {}) {
   await loadCommonKnowledge();
@@ -182,6 +205,14 @@ export async function applyCommonKnowledge(users, galaxySystems, galaxyRoutes = 
     if (!galaxySystems[id]) continue;
     if (!byLevel.has(level)) byLevel.set(level, []);
     byLevel.get(level).push(id);
+  }
+  const rule = commonPopulous();
+  if (rule.min > 0) {
+    const { populousSystems } = await import('./prominence.js');
+    const listed = new Set(pack.sys.map(([id]) => id));
+    const secret = new Set(famous);
+    const ids = (await populousSystems(galaxySystems, rule.min, rule.exclude)).filter((id) => !listed.has(id) && !secret.has(id));
+    if (ids.length) byLevel.set(LEVELS.LOCATED, [...(byLevel.get(LEVELS.LOCATED) ?? []), ...ids]);
   }
   let changed = 0;
   for (const [level, ids] of byLevel) changed = Math.max(changed, await setLevel(users, ids, level, { raise: true }));
@@ -195,6 +226,21 @@ export async function applyCommonKnowledge(users, galaxySystems, galaxyRoutes = 
   const mark = users.filter((u) => !u.flags?.[MODULE]?.commonGiven).map((u) => ({ _id: u.id, [`flags.${MODULE}.commonGiven`]: 1 }));
   if (mark.length && game.user.isGM) await User.updateDocuments(mark);
   return changed;
+}
+
+/**
+ * Makes `users` forget all they know (systems, body names, routes, sectors,
+ * markers), then gives them the common knowledge again: a fresh start, for a
+ * new campaign or once the common knowledge changed (giving it only adds).
+ * GM. Returns the number of users reset.
+ */
+export async function resetKnowledge(users, galaxySystems, galaxyRoutes = {}) {
+  if (!game.user.isGM || !users.length) return 0;
+  const fields = ['known', 'bodies', 'routes', 'sectors', 'markers', 'commonGiven'];
+  const clear = Object.fromEntries(fields.map((f) => [`flags.${MODULE}.-=${f}`, null]));
+  await User.updateDocuments(users.map((u) => ({ _id: u.id, ...clear })));
+  await applyCommonKnowledge(users, galaxySystems, galaxyRoutes);
+  return users.length;
 }
 
 /**

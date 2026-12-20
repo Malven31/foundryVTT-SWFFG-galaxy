@@ -8,7 +8,17 @@ import { normalizeEntries, parseAppendix } from '../import/appendix.js';
 import { enrichFromSWGalacticMap } from '../import/swgalacticmap.js';
 import { exportGalaxy, importGalaxy } from '../galaxy/backup.js';
 import { buildSystems, hashSeed } from '../galaxy/build.js';
-import { applyCommonKnowledge, commonEdited, commonPack, knownSet, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
+import {
+  applyCommonKnowledge,
+  commonEdited,
+  commonPack,
+  commonPopulous,
+  knownSet,
+  loadCommonKnowledge,
+  players,
+  resetKnowledge,
+  saveCommonPopulous,
+} from '../galaxy/knowledge.js';
 import { addShippedRoutes, deleteRoute, routeColor, routeName, routes as galaxyRoutes, shippedRouteLists } from '../galaxy/routes.js';
 import { createGalaxyScene, galaxyScene, referenceTile, setReferenceMap } from '../galaxy/scene.js';
 import { CHANGED_HOOK, meta as galaxyMeta, saveImport, systems as galaxySystems } from '../galaxy/store.js';
@@ -23,6 +33,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 // 4: the systems labelled on the official map placed on their dot.
 const GENERATION = 4;
 const hex = (c) => `#${(c ?? 0).toString(16).padStart(6, '0')}`;
+/** The populated worlds everyone may know: none, or from 10^min inhabitants. */
+const POPULOUS_CHOICES = [0, 9, 10, 11, 12];
 
 /**
  * The famous systems, whose SWGalacticMap position is kept on import (the
@@ -80,6 +92,7 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
       scene: GalaxyManager.#onScene,
       reference: GalaxyManager.#onReference,
       common: GalaxyManager.#onCommon,
+      resetKnowledge: GalaxyManager.#onResetKnowledge,
       editCommon: () => openCommonEditor(),
       bulk: () => openBulkReveal(),
       exportGalaxy: GalaxyManager.#onExport,
@@ -97,7 +110,8 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
     super._onFirstRender?.(context, options);
     // The route list follows the galaxy (the route editor saves while this is open).
     this.#hook = Hooks.on(CHANGED_HOOK, (change) => {
-      if (change && ('routes' in change || 'meta' in change || 'common' in change || '-=common' in change || change.systems === null)) this.render();
+      const keys = ['routes', 'meta', 'common', '-=common', 'commonPopulous', '-=commonPopulous'];
+      if (change && (keys.some((k) => k in change) || change.systems === null)) this.render();
     });
   }
 
@@ -145,10 +159,14 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
           <legend>${esc(t('Manager.CommonTitle'))}</legend>
           <p class="hint">${esc(t('Manager.CommonHint'))}</p>
           <p class="status-line">${esc(t(commonEdited() ? 'Manager.CommonOwn' : 'Manager.CommonShipped', { n: commonPack().sys.filter(([id]) => galaxySystems()[id]).length }))}</p>
+          <div class="form-group"><label>${esc(t('Manager.CommonPopulous'))}</label>
+            <select name="commonPopulous" ${m ? '' : 'disabled'}>${POPULOUS_CHOICES.map((min) => `<option value="${min}" ${min === commonPopulous().min ? 'selected' : ''}>${esc(t(`Manager.Populous${min}`))}</option>`).join('')}</select></div>
           <div class="buttons">
             <button type="button" data-action="editCommon" ${m ? '' : 'disabled'}><i class="fas fa-pen"></i> ${esc(t('Manager.CommonEdit'))}</button>
             <button type="button" data-action="common" ${m ? '' : 'disabled'}><i class="fas fa-users"></i> ${esc(t('Manager.CommonApply'))}</button>
           </div>
+          <p class="hint">${esc(t('Manager.ResetHint'))}</p>
+          <button type="button" data-action="resetKnowledge" ${m ? '' : 'disabled'}><i class="fas fa-rotate-left"></i> ${esc(t('Manager.Reset'))}</button>
         </fieldset>
         <fieldset>
           <legend>${esc(t('Bulk.Title'))}</legend>
@@ -283,6 +301,30 @@ class GalaxyManager extends foundry.applications.api.ApplicationV2 {
     const users = players();
     const changed = await applyCommonKnowledge(users, galaxySystems(), galaxyRoutes());
     ui.notifications.info(t('Manager.CommonDone', { count: changed }));
+  }
+
+  /** Every player forgets all they know and gets the common knowledge again (confirmed first). */
+  static async #onResetKnowledge(_event, button) {
+    const users = players();
+    if (!users.length) return;
+    const ok = await foundry.applications.api.DialogV2.confirm({
+      window: { title: t('Manager.Reset') },
+      content: `<p>${esc(t('Manager.ResetConfirm', { names: users.map((u) => u.name).join(', ') }))}</p>`,
+      rejectClose: false,
+    });
+    if (!ok) return;
+    button.disabled = true;
+    try {
+      const count = await resetKnowledge(users, galaxySystems(), galaxyRoutes());
+      ui.notifications.info(t('Manager.ResetDone', { count }));
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  _onRender(context, options) {
+    super._onRender?.(context, options);
+    this.element.querySelector('select[name=commonPopulous]')?.addEventListener('change', (event) => saveCommonPopulous(Number(event.target.value)));
   }
 
   static #onExport() {

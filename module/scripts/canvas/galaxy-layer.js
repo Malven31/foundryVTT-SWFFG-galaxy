@@ -14,7 +14,7 @@ import { GRID, LEVEL_KEYS, LEVELS, MODULE, REGIONS } from '../constants.js';
 import { chooseViewAs, gmView, VIEW_HOOK, viewer } from '../galaxy/view-as.js';
 import { openBulkReveal } from '../apps/bulk-reveal.js';
 import { fameRank, famousRank, knowledgeOf, knownByAnyPlayer, knownSet, isImportant, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
-import { ensurePopulations, populationOf } from '../galaxy/prominence.js';
+import { ensurePopulations, onPopulationChange, populationOf } from '../galaxy/prominence.js';
 import { MARKER_KINDS, canSee, markerIcon, markerPlace, markerTint, markers as galaxyMarkers, moveMarker, openMarkerLink } from '../galaxy/markers.js';
 import { labelSpots, ROUTE_COLORS, routeColor, routeHasName, routeKind, routeName, routes as galaxyRoutes, SMOOTH_STEPS, smoothPath } from '../galaxy/routes.js';
 import { arcPoint, regionOutlines, textArc } from '../galaxy/regions.js';
@@ -41,16 +41,17 @@ const FAME_WEIGHT = [
   [90, 0.85],
   [Infinity, 0.7], // …any other famous system
 ];
-const POP_WEIGHT = { 12: 1, 11: 0.9, 10: 0.75, 9: 0.45 }; // by order of population (12: trillions; billions are common); fewer: 0
+const POP_WEIGHT = { 12: 1, 11: 0.85, 10: 0.7, 9: 0.45 }; // by order of population (12: trillions; billions are common); fewer: 0
 const ROUTE_WEIGHT = { major: 0.5, lane: 0.35, other: 0.35 }; // on a route the viewer knows
 const DOT_FAR = [0.6, 1.7]; // dot size from weight 0 to 1, zoomed out…
 const DOT_NEAR = [0.9, 1.3]; // …and zoomed in close
 const DOT_ZOOM = [50, 400]; // from far to close: grid squares of this many screen pixels
 const FAINT_ALPHA = 0.5; // weight 0, zoomed out: faint
 const LABEL_WEIGHT = 0.22; // labels grow by this share at weight 1…
-const LABEL_TINT = [0xc4c9d4, 0xe6e9ef, 0xffffff]; // …and are grey at weight 0, light below GLOW_FROM, white from it
-const FIRST_WEIGHT = 0.6; // from this weight (famous, billions), labels show with the most important
-const GLOW_FROM = 0.8; // weight from which a system glows (the 90 most famous, hundreds of billions)…
+const LABEL_TINT = [0xc4c9d4, 0xe6e9ef, 0xffffff]; // …and are grey at weight 0, light below WHITE_FROM, white from it
+const WHITE_FROM = 0.8; // from this weight (the 90 most famous, hundreds of billions), white labels and whiter dots
+const FIRST_WEIGHT = 0.6; // from this weight (famous, tens of billions), labels show with the most important
+const GLOW_FROM = 1; // weight from which a system is ringed (the 30 most famous, trillions)…
 const GLOW_SIZE = 3.6; // …a ring and halo this many dot radii wide…
 const GLOW_ALPHA = [0.85, 0.4]; // …its strength at weight 1, zoomed out and close
 const GLOW_TEX = 64; // the glow texture's radius
@@ -390,6 +391,7 @@ class GalaxyView extends PIXI.Container {
   #fading = new Set(); // entries whose label is fading in or out
   #routeFading = new Set(); // route names fading in or out
   #sectorsQueued = null;
+  #offPopulations = null;
   #tick;
   #onMove;
   #onLeave;
@@ -431,10 +433,17 @@ class GalaxyView extends PIXI.Container {
     canvas.app.view.addEventListener('pointerleave', this.#onLeave);
     this.#tick = () => this.#fadeLabels(canvas.app.ticker.deltaMS);
     canvas.app.ticker.add(this.#tick);
+    // Populations known (or changed): the systems are weighed again.
+    this.#offPopulations = onPopulationChange(() => {
+      if (this.destroyed) return;
+      this.#weigh();
+      this.refresh();
+    });
   }
 
   dispose() {
     canvas.app?.ticker?.remove(this.#tick);
+    this.#offPopulations?.();
     clearTimeout(this.#sectorsQueued);
     this.#fading.clear();
     canvas.app?.view?.removeEventListener('pointermove', this.#onMove);
@@ -511,7 +520,7 @@ class GalaxyView extends PIXI.Container {
       e.weight = w;
       const color = foundry.utils.Color.from(REGION_COLORS[e.sys.r] ?? 0xffffff);
       // The brightest systems shine whiter, ringed by a halo of their region's color.
-      e.dot.tint = w > GLOW_FROM ? Number(color.mix(white, (w - GLOW_FROM) * 1.5)) : Number(color);
+      e.dot.tint = w > WHITE_FROM ? Number(color.mix(white, (w - WHITE_FROM) * 1.5)) : Number(color);
       e.glow = null;
       if (w >= GLOW_FROM) {
         e.glow = this.glows.addChild(new PIXI.Sprite(this.glowTexture));
@@ -527,13 +536,9 @@ class GalaxyView extends PIXI.Container {
     this.order = [...this.entries.values()].sort((a, b) => a.tier - b.tier || b.weight - a.weight || byRank(a, b) || b.level - a.level);
   }
 
-  /** The shown systems' populations: from the generator, in the background the first time; weighed again when known. */
-  #loadPopulations() {
-    ensurePopulations([...this.entries.keys()], () => {
-      if (this.destroyed) return;
-      this.#weigh();
-      this.refresh();
-    });
+  /** The shown systems' populations: from the generator, in the background the first time (weighed again when known, see the constructor). */
+  #loadPopulations(fresh = false) {
+    ensurePopulations([...this.entries.keys()], { fresh });
   }
 
   /** The best kind of route through each system ('major', 'lane', 'other'), among the routes the viewer sees. */
@@ -569,7 +574,7 @@ class GalaxyView extends PIXI.Container {
     if (change.routes || change.systems) this.#buildRoutes();
     if (change.routes) {
       this.#weigh(); // systems on a route stand out…
-      this.#loadPopulations(); // …and a major route brings people
+      this.#loadPopulations(true); // …and a major route brings people
     }
     if (change.markers || change.systems) this.#buildMarkers();
     if (change.systems) this.#queueSectors();
@@ -1608,7 +1613,7 @@ function systemWeight(id, sys, kind) {
 }
 
 /** A system label's letters' tint for its weight. */
-const labelTint = (w) => (w >= GLOW_FROM ? LABEL_TINT[2] : w > 0 ? LABEL_TINT[1] : LABEL_TINT[0]);
+const labelTint = (w) => (w >= WHITE_FROM ? LABEL_TINT[2] : w > 0 ? LABEL_TINT[1] : LABEL_TINT[0]);
 
 /**
  * The mark of a system that stands out most: a thin ring around its dot, as
