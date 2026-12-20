@@ -22,7 +22,8 @@
 //
 // Ships in the system (galaxy/ships.js) show in the picture: at the arrival
 // point (top right) or beside the body they orbit. The GM drags one next to
-// a body to put it in orbit; its crew then learns the body's name.
+// a body to put it in orbit (also while viewing as a player); its crew then
+// learns the body's name.
 //
 // The GM's tools: who knows the system (levels to change), "Edit" (the
 // generator editor on its saved settings; saving draws the picture again),
@@ -209,7 +210,8 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
     this.#applyView();
     const img = this.element.querySelector('.swffg-sys-picture img.backdrop');
     img?.addEventListener('error', () => this.#pictureBroken(), { once: true });
-    if (!gmView()) return;
+    // Moving ships is the GM's, even while viewing as a player.
+    if (!game.user.isGM) return;
     for (const ship of this.element.querySelectorAll('.swffg-sys-picture .ship')) {
       ship.addEventListener('pointerdown', (event) => this.#dragShip(event, ship));
     }
@@ -480,7 +482,7 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
   /** The ships in the system, at the arrival point (top right) or beside the body they orbit. */
   #shipMarkers() {
     const L = this.layout;
-    const gm = gmView();
+    const mover = game.user.isGM; // even while viewing as a player
     const ships = shipsIn(this.systemId, viewer());
     this.#shownShips = new Set(ships.map((tok) => tok.id));
     const count = new Map(); // place -> ships already there
@@ -494,7 +496,7 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
         // The arrival point is the top-right corner: ships there line up
         // leftward; beside a body, rightward (CSS, by --k).
         const at = p ?? { x: L.width * 0.98, y: L.height * 0.03 };
-        const cls = ['ship', p ? '' : 'arrival', tok.hidden ? 'hidden' : '', gm ? 'draggable' : ''].filter(Boolean).join(' ');
+        const cls = ['ship', p ? '' : 'arrival', tok.hidden ? 'hidden' : '', mover ? 'draggable' : ''].filter(Boolean).join(' ');
         const tip = `${tok.name} — ${orbitText(tok, viewer()) || t('Ships.Arrival')}`;
         const style = `left:${pct(at.x, L.width)};top:${pct(at.y, L.height)};--k:${k}`;
         return `<img class="${cls}" data-token="${esc(tok.id)}" src="${esc(tok.texture.src)}" style="${style}" data-tooltip="${esc(tip)}" alt="" draggable="false">`;
@@ -623,7 +625,7 @@ class SystemWindow extends foundry.applications.api.ApplicationV2 {
       (tok) =>
         `<li${tok.hidden ? ' class="hidden"' : ''}><img src="${esc(tok.texture.src)}" alt=""><span><strong>${esc(tok.name)}</strong>${esc(orbitText(tok, viewer()) || t('Ships.Arrival'))}</span></li>`,
     );
-    const hint = gmView() ? `<p class="hint">${esc(t('Ships.DragHint'))}</p>` : '';
+    const hint = game.user.isGM ? `<p class="hint">${esc(t('Ships.DragHint'))}</p>` : '';
     return `<section class="ships"><h4>${esc(t('Ships.Title'))}</h4><ul>${rows.join('')}</ul>${hint}</section>`;
   }
 

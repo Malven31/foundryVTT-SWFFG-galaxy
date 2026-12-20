@@ -117,7 +117,7 @@ Foundry sends world documents to every client; hidden data is hidden in the inte
 - GM tools:
   - Bulk reveal (galaxy manager, or the galaxy controls): a region, a sector, a route, or every system within a distance of one (5,000 light-years per grid square); a level, or "unknown" to make them forget; chosen players; only raising by default; with a route or a sector, its route or borders too. Charting more than 50 unsaved systems asks first, with the time the pictures will take (about 2 s each).
   - "Known by" panel in each system window: every player's level, to change.
-  - "View as a player" (galaxy controls, this client only): the map, the ships' name plates and the system windows show what one player sees, with a banner to go back. Foundry still shows the GM hidden tokens.
+  - "View as a player" (galaxy controls, this client only): the map, the ships' name plates and the system windows show what one player sees, with a banner to go back. Foundry still shows the GM hidden tokens, and the GM still moves the ships shown in a system window.
 
 ## Galaxy scene
 
