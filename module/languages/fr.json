@@ -66,7 +66,8 @@
         "MarkerDrag": "Outil « Repères », glisser un repère",
         "RouteTool": "Bouton « Tracer une route », puis clic gauche sur des systèmes",
         "BulkTool": "Bouton « Révéler en masse »",
-        "ViewAsTool": "Bouton « Voir comme un joueur »"
+        "ViewAsTool": "Bouton « Voir comme un joueur »",
+        "PlayersMapTool": "Interrupteur « Carte des joueurs »"
       },
       "Actions": {
         "Search": "Rechercher un système par son nom et y aller. Entrée choisit le premier résultat, les flèches parcourent la liste, Échap ferme.",
@@ -83,7 +84,8 @@
         "MoveMarker": "Le déplacer : lâché sur un système, il le suit ; ailleurs, il reste à cet endroit.",
         "DrawRoute": "Chaque système cliqué s'ajoute à la route, dans l'ordre ; la fenêtre de la route permet de retirer, annuler, inverser et enregistrer.",
         "BulkReveal": "Révéler d'un coup une région, un secteur, une route ou les systèmes autour d'un système.",
-        "ViewAs": "Voir la carte et les systèmes exactement comme un joueur les voit."
+        "ViewAs": "Voir la carte et les systèmes exactement comme un joueur les voit.",
+        "PlayersMap": "N'afficher sur la carte que ce que les joueurs connaissent à eux tous, chaque système comme le voit le joueur le mieux informé. Les fenêtres des systèmes montrent toujours tout."
       }
     },
     "Editor": {
@@ -123,7 +125,8 @@
       "Reference": "Afficher la carte de référence (MJ seulement)",
       "Manager": "Gestion de la galaxie",
       "BulkReveal": "Révéler en masse (région, secteur, route, distance)",
-      "ViewAs": "Voir comme un joueur"
+      "ViewAs": "Voir comme un joueur",
+      "PlayersMap": "Carte des joueurs (seulement ce que les joueurs connaissent à eux tous)"
     },
     "Layer": {
       "NoSector": "Aucun secteur",
@@ -696,6 +699,10 @@
       "Banner": "Vue de {name}",
       "Back": "Revenir à la vue du MJ",
       "NoPlayers": "Aucun joueur dans ce monde."
+    },
+    "PlayersMap": {
+      "Banner": "Carte des joueurs : ce qu'ils connaissent à eux tous",
+      "Back": "Revenir à la carte du MJ"
     }
   }
 }

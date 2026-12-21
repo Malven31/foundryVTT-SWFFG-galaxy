@@ -66,7 +66,8 @@
         "MarkerDrag": "\"Markers\" tool, drag a marker",
         "RouteTool": "\"Draw a route\" button, then left-click systems",
         "BulkTool": "\"Bulk reveal\" button",
-        "ViewAsTool": "\"View as a player\" button"
+        "ViewAsTool": "\"View as a player\" button",
+        "PlayersMapTool": "\"Players' map\" switch"
       },
       "Actions": {
         "Search": "Search for a system by name and go there. Enter picks the first result, the arrows move through the list, Escape closes.",
@@ -83,7 +84,8 @@
         "MoveMarker": "Move it: dropped on a system, it follows the system; elsewhere, it stays at that spot.",
         "DrawRoute": "Each system clicked joins the route, in order; the route's window removes, undoes, reverses and saves.",
         "BulkReveal": "Reveal a region, a sector, a route or the systems around a system at once.",
-        "ViewAs": "See the map and the systems exactly as a player sees them."
+        "ViewAs": "See the map and the systems exactly as a player sees them.",
+        "PlayersMap": "Show on the map only what the players know between them, each system as the best-informed player sees it. System windows still show everything."
       }
     },
     "Editor": {
@@ -123,7 +125,8 @@
       "Reference": "Show the reference map (GM only)",
       "Manager": "Galaxy manager",
       "BulkReveal": "Bulk reveal (region, sector, route, distance)",
-      "ViewAs": "View as a player"
+      "ViewAs": "View as a player",
+      "PlayersMap": "Players' map (only what the players know between them)"
     },
     "Layer": {
       "NoSector": "No sector",
@@ -696,6 +699,10 @@
       "Banner": "Viewing as {name}",
       "Back": "Back to the GM view",
       "NoPlayers": "No players in this world."
+    },
+    "PlayersMap": {
+      "Banner": "Players' map: what the players know between them",
+      "Back": "Back to the GM map"
     }
   }
 }

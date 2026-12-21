@@ -2,10 +2,16 @@
 // plates and the system windows show what one player sees, to check a reveal
 // before the players do. Nothing is saved; a reload ends it. Foundry itself
 // still shows the GM hidden tokens (faded).
+//
+// The players' map (GM, this client, kept across reloads): the galaxy map
+// shows only what the players know between them, each system at the best
+// level any of them has, as they would see it; the system windows, hover
+// cards and tools stay the GM's. Viewing as a player wins while it lasts.
 
+import { MODULE } from '../constants.js';
 import { players } from './knowledge.js';
 
-/** Fired (Hooks.callAll) with the user viewed as, or null back to the GM view. */
+/** Fired (Hooks.callAll) with the user viewed as, or null back to the GM view; also when the players' map is turned on or off. */
 export const VIEW_HOOK = 'swffgGalaxy.viewAs';
 
 const t = (key) => game.i18n.localize(`SWFFG_GALAXY.${key}`);
@@ -24,6 +30,34 @@ export const viewer = () => viewAs() ?? game.user;
 
 /** Does this client show the GM's view (everything, and the GM's tools)? */
 export const gmView = () => !!game.user?.isGM && !viewAs();
+
+/** Does the GM's galaxy map show only what the players know between them? */
+export const playersMap = () => gmView() && !!game.settings.get(MODULE, 'playersMap');
+
+/** Turns the players' map on or off (this client). GM. */
+export function setPlayersMap(on) {
+  if (!game.user.isGM) return;
+  return game.settings.set(MODULE, 'playersMap', !!on);
+}
+
+/** Registers the players' map switch (at init). */
+export function registerViewSettings() {
+  game.settings.register(MODULE, 'playersMap', {
+    scope: 'client',
+    config: false,
+    type: Boolean,
+    default: false,
+    onChange: (on) => {
+      // Asking for the players' map ends viewing as one player.
+      if (on) viewing = null;
+      showBanner();
+      // The galaxy controls' switch follows (also when turned off from the banner).
+      if (canvas?.ready && ui.controls) ui.controls.initialize();
+      Hooks.callAll(VIEW_HOOK, viewAs());
+    },
+  });
+  Hooks.on('canvasReady', () => showBanner());
+}
 
 /** Views the galaxy as player `userId` (null: back to the GM view). GM. */
 export function setViewAs(userId) {
@@ -56,16 +90,24 @@ export async function chooseViewAs() {
   setViewAs(id || null);
 }
 
-/** While viewing as a player: a banner, with the way back to the GM view. */
+/**
+ * While viewing as a player, or on the galaxy scene with the players' map: a
+ * banner, with the way back to the GM's view.
+ */
 function showBanner() {
   document.getElementById('swffg-galaxy-viewas')?.remove();
   const user = viewAs();
-  if (!user) return;
+  const party = !user && playersMap() && canvas?.scene?.flags?.[MODULE]?.galaxyScene === true;
+  if (!user && !party) return;
   const el = document.createElement('div');
   el.id = 'swffg-galaxy-viewas';
-  el.innerHTML = `<i class="fas fa-user-secret"></i>
+  el.innerHTML = user
+    ? `<i class="fas fa-user-secret"></i>
     <span>${esc(game.i18n.format('SWFFG_GALAXY.ViewAs.Banner', { name: user.name }))}</span>
-    <button type="button"><i class="fas fa-eye"></i> ${esc(t('ViewAs.Back'))}</button>`;
-  el.querySelector('button').addEventListener('click', () => setViewAs(null));
+    <button type="button"><i class="fas fa-eye"></i> ${esc(t('ViewAs.Back'))}</button>`
+    : `<i class="fas fa-users"></i>
+    <span>${esc(t('PlayersMap.Banner'))}</span>
+    <button type="button"><i class="fas fa-eye"></i> ${esc(t('PlayersMap.Back'))}</button>`;
+  el.querySelector('button').addEventListener('click', () => (user ? setViewAs(null) : setPlayersMap(false)));
   document.body.append(el);
 }

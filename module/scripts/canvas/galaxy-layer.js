@@ -11,7 +11,7 @@
 // player knows it, or with "View as" exactly what one player sees.
 
 import { GRID, LEVEL_KEYS, LEVELS, MODULE, REGIONS } from '../constants.js';
-import { chooseViewAs, gmView, VIEW_HOOK, viewer } from '../galaxy/view-as.js';
+import { chooseViewAs, gmView, playersMap, setPlayersMap, VIEW_HOOK, viewer } from '../galaxy/view-as.js';
 import { openBulkReveal } from '../apps/bulk-reveal.js';
 import { fameRank, famousRank, knowledgeOf, knownByAnyPlayer, knownSet, isImportant, loadCommonKnowledge, players } from '../galaxy/knowledge.js';
 import { ensurePopulations, onPopulationChange, populationOf } from '../galaxy/prominence.js';
@@ -201,6 +201,15 @@ export class GalaxyLayer extends InteractionLayer {
           button: true,
           visible: gm,
           onClick: () => chooseViewAs(),
+        },
+        {
+          name: 'playersMap',
+          title: 'SWFFG_GALAXY.Controls.PlayersMap',
+          icon: 'fas fa-users',
+          toggle: true,
+          visible: gm,
+          active: gm && game.settings.get(MODULE, 'playersMap'),
+          onClick: (active) => setPlayersMap(active),
         },
         {
           name: 'reference',
@@ -491,15 +500,29 @@ class GalaxyView extends PIXI.Container {
     this.dots.onChildrenChange(0);
   }
 
-  /** What this client may see: GM everything; a player (or the GM viewing as one) what they know. */
+  /**
+   * What this client may see: GM everything; a player (or the GM viewing as
+   * one) what they know; the GM's players' map what they know between them,
+   * each system at the best level any of them has.
+   */
   #viewer() {
     if (gmView()) {
       // The best level any player has, to dim what nobody knows.
       const best = {};
       for (const u of players()) for (const [id, lvl] of Object.entries(knowledgeOf(u))) best[id] = Math.max(best[id] ?? 0, lvl);
-      return { gm: true, levels: best };
+      return { gm: !playersMap(), levels: best };
     }
     return { gm: false, levels: knowledgeOf(viewer()) };
+  }
+
+  /**
+   * The keys of `field` ('routes', 'sectors', 'markers') the map shows only
+   * when known: the viewer's, the players' between them (players' map), or
+   * null for the GM's map (all of them, dimmed where nobody knows them).
+   */
+  #knownOnMap(field) {
+    if (!gmView()) return knownSet(viewer(), field);
+    return playersMap() ? knownByAnyPlayer(field) : null;
   }
 
   /**
@@ -598,7 +621,7 @@ class GalaxyView extends PIXI.Container {
 
   /** The best kind of route through each system ('major', 'lane', 'other'), among the routes the viewer sees. */
   #routeKinds() {
-    const known = gmView() ? null : knownSet(viewer(), 'routes');
+    const known = this.#knownOnMap('routes');
     const rank = { major: 2, lane: 1, other: 1 };
     const kinds = new Map();
     for (const [id, r] of Object.entries(galaxyRoutes())) {
@@ -809,8 +832,9 @@ class GalaxyView extends PIXI.Container {
     this.sectorNames = [];
     if (!game.settings.get(MODULE, 'showSectors')) return pool.done();
     const data = cachedSectors(galaxySystems());
-    const gm = gmView();
-    const known = gm ? knownByAnyPlayer('sectors') : knownSet(viewer(), 'sectors');
+    const only = this.#knownOnMap('sectors');
+    const gm = !only; // the GM's map: all, dimmed where nobody knows them
+    const known = only ?? knownByAnyPlayer('sectors');
     const shown = (key) => !!key && (gm || !!known[key]);
     for (const g of [this.sectorLines, this.sectorLinesDim]) g.lineStyle({ width: 1, color: SECTOR_COLOR, alpha: 1, native: true });
     for (const b of data.borders) {
@@ -851,8 +875,9 @@ class GalaxyView extends PIXI.Container {
       return this.#strokeRoutes();
     }
     const all = galaxySystems();
-    const gm = gmView();
-    const known = gm ? knownByAnyPlayer('routes') : knownSet(viewer(), 'routes');
+    const only = this.#knownOnMap('routes');
+    const gm = !only; // the GM's map: all, dimmed where nobody knows them
+    const known = only ?? knownByAnyPlayer('routes');
     const every = ROUTE_LABEL_EVERY * pxPerSquare();
     for (const [id, r] of Object.entries(galaxyRoutes())) {
       if (!gm && !known[id]) continue;
@@ -958,8 +983,9 @@ class GalaxyView extends PIXI.Container {
     this.#card.dataset.id = '';
     const all = galaxySystems();
     const slots = new Map(); // system -> markers on it so far
+    const party = playersMap() ? knownByAnyPlayer('markers') : null; // the players' map: those shown to some player
     for (const [id, m] of Object.entries(galaxyMarkers())) {
-      if (!canSee(viewer(), id, m)) continue;
+      if (party ? !(m.all || party[id]) : !canSee(viewer(), id, m)) continue;
       const place = markerPlace(m, all);
       if (!place) continue;
       const c = this.markerLayer.addChild(new PIXI.Container());
@@ -1439,8 +1465,8 @@ class GalaxyView extends PIXI.Container {
       const r = galaxyRoutes()[line.id];
       const all = galaxySystems();
       const gm = gmView();
-      // Its ends: the first and last systems this user has located along it.
-      const canSee = (s) => gm || (knowledgeOf(viewer())[s] ?? 0) >= LEVELS.LOCATED;
+      // Its ends: the first and last systems shown on this map along it.
+      const canSee = (s) => this.entries.has(s);
       const seen = (r?.sys ?? []).filter((s) => all[s] && canSee(s));
       const kind = t({ major: 'Routes.Major', lane: 'Routes.Lane', other: 'Routes.Route' }[routeKind(r)]);
       const lines = [`<strong>${esc(routeName(line.id, r ?? {}, canSee))}</strong>`, `<span>${esc(kind)} · ${esc(fmt('Routes.Systems', { n: r?.sys?.length ?? 0 }))}</span>`];

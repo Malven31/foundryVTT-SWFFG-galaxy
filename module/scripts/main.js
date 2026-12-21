@@ -19,11 +19,12 @@ import { isGalaxyScene, migrateGalaxyScene, registerReferenceHooks, registerRefe
 import { registerShipHooks } from './galaxy/ships.js';
 import { galaxyEntry, registerStoreHooks } from './galaxy/store.js';
 import { createSystemScene, registerSystemHooks, systemDefinition } from './galaxy/systems.js';
-import { setViewAs, viewAs } from './galaxy/view-as.js';
+import { playersMap, registerViewSettings, setPlayersMap, setViewAs, viewAs } from './galaxy/view-as.js';
 import { registerGalaxySettings } from './settings.js';
 
 Hooks.once('init', () => {
   registerGalaxySettings();
+  registerViewSettings();
   registerEditorSettings();
   registerReferenceSettings();
   registerEditorEntryPoints();
@@ -61,6 +62,8 @@ Hooks.once('init', () => {
     importGalaxy,
     viewAs,
     setViewAs,
+    playersMap,
+    setPlayersMap,
   };
 });
 

@@ -143,6 +143,7 @@ const SHORTCUTS = [
   ['ShipOrbit', 'Orbit', true],
   ['BulkTool', 'BulkReveal', true],
   ['ViewAsTool', 'ViewAs', true],
+  ['PlayersMapTool', 'PlayersMap', true],
 ];
 
 class ShortcutsHelp extends foundry.applications.api.ApplicationV2 {
